@@ -100,7 +100,7 @@ private:
         SUPPORT_COUNT,
     };
 
-    static constexpr int32_t BUCKET_LIMIT = 16;
+    static constexpr int32_t BUCKET_LIMIT = 32;
     static constexpr int32_t BUCKET_COUNT =
         static_cast<int32_t>(CLASS_COUNT) * static_cast<int32_t>(GROUP_COUNT) * BUCKET_LIMIT;
     static constexpr int32_t SIGHT_PLANE_COUNT = static_cast<int32_t>(PLAYER_TEAM_MAX) * HORIZON_COUNT;
