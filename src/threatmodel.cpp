@@ -224,6 +224,10 @@ void ThreatModel::Reset() {
     column_sums.clear();
     column_sums.shrink_to_fit();
 
+    block_rows = 0;
+    defender_blocks.clear();
+    defender_blocks.shrink_to_fit();
+
     for (auto& changes : fire_changes) {
         changes.clear();
     }
@@ -285,6 +289,9 @@ void ThreatModel::Allocate() {
     belief_changes.assign(width, 0);
 
     column_sums.assign(GROUP_COUNT * height, 0);
+
+    block_rows = (height + DEFENDER_BLOCK_SIZE - 1) / DEFENDER_BLOCK_SIZE;
+    defender_blocks.assign(((width + DEFENDER_BLOCK_SIZE - 1) / DEFENDER_BLOCK_SIZE) * block_rows, {});
 }
 
 bool ThreatModel::IsBuilt() const { return is_built; }
@@ -380,6 +387,14 @@ void ThreatModel::Update(const SmartList<SpottedUnit>& records, uint32_t epoch,
 
         built_tick = ThreatModel_Tick;
     }
+
+#if !defined(NDEBUG)
+    if (defender_checked_tick != ThreatModel_Tick) {
+        CheckDefenders();
+
+        defender_checked_tick = ThreatModel_Tick;
+    }
+#endif
 }
 
 // sight first, since the fire of a clipped source follows its team's sight
@@ -890,10 +905,14 @@ void ThreatModel::Stamp(Source& source) {
             }
         }
     }
+
+    ListDefender(source);
 }
 
 void ThreatModel::Unstamp(Source& source) {
     THREATMODEL_TIME(THREATMODEL_TIMING_FIRE);
+
+    UnlistDefender(source);
 
     for (const Run& run : source.runs) {
         Bucket& bucket = buckets[run.bucket];
@@ -975,6 +994,110 @@ void ThreatModel::AddRun(Source& source, uint16_t bucket, int32_t grid_x, int32_
 
     source.runs.push_back({bucket, static_cast<int16_t>(grid_x), static_cast<int16_t>(grid_y_first),
                            static_cast<int16_t>(grid_y_last), static_cast<int16_t>(weight)});
+}
+
+int32_t ThreatModel::GetDefenderBlock(int32_t grid_x, int32_t grid_y) const {
+    return (grid_x / DEFENDER_BLOCK_SIZE) * block_rows + grid_y / DEFENDER_BLOCK_SIZE;
+}
+
+void ThreatModel::ListDefender(Source& source) {
+    Bounds cover;
+
+    for (const Run& run : source.runs) {
+        cover.first_x = std::min(cover.first_x, static_cast<int32_t>(run.grid_x));
+        cover.last_x = std::max(cover.last_x, static_cast<int32_t>(run.grid_x));
+        cover.first_y = std::min(cover.first_y, static_cast<int32_t>(run.grid_y_first));
+        cover.last_y = std::max(cover.last_y, static_cast<int32_t>(run.grid_y_last));
+    }
+
+    source.cover = cover;
+
+    for (int32_t grid_x = cover.first_x / DEFENDER_BLOCK_SIZE * DEFENDER_BLOCK_SIZE; grid_x <= cover.last_x;
+         grid_x += DEFENDER_BLOCK_SIZE) {
+        for (int32_t grid_y = cover.first_y / DEFENDER_BLOCK_SIZE * DEFENDER_BLOCK_SIZE; grid_y <= cover.last_y;
+             grid_y += DEFENDER_BLOCK_SIZE) {
+            defender_blocks[GetDefenderBlock(grid_x, grid_y)].push_back(source.record.Get());
+        }
+    }
+}
+
+void ThreatModel::UnlistDefender(Source& source) {
+    const Bounds& cover = source.cover;
+
+    for (int32_t grid_x = cover.first_x / DEFENDER_BLOCK_SIZE * DEFENDER_BLOCK_SIZE; grid_x <= cover.last_x;
+         grid_x += DEFENDER_BLOCK_SIZE) {
+        for (int32_t grid_y = cover.first_y / DEFENDER_BLOCK_SIZE * DEFENDER_BLOCK_SIZE; grid_y <= cover.last_y;
+             grid_y += DEFENDER_BLOCK_SIZE) {
+            std::vector<SpottedUnit*>& block = defender_blocks[GetDefenderBlock(grid_x, grid_y)];
+            const auto entry = std::find(block.begin(), block.end(), source.record.Get());
+
+            SDL_assert(entry != block.end());
+
+            block.erase(entry);
+        }
+    }
+
+    source.cover = Bounds();
+}
+
+/* The source's shots at a unit of the class on the site, summed over its runs as the planes hold them: reaction fire
+ * now, or next turn's direct fire and fire after an approach.
+ */
+int32_t ThreatModel::GetCellShots(const Source& source, Point site, int32_t target_class, int32_t horizon) const {
+    int32_t now_shots = 0;
+    int32_t next_turn_shots = 0;
+
+    for (const Run& run : source.runs) {
+        if (run.grid_x == site.x && run.grid_y_first <= site.y && site.y <= run.grid_y_last &&
+            run.bucket / CLASS_BUCKET_COUNT == target_class) {
+            const int32_t group = (run.bucket % CLASS_BUCKET_COUNT) / BUCKET_LIMIT;
+
+            if (group == GROUP_REACTION) {
+                now_shots += run.weight;
+
+            } else if (group != GROUP_MINE) {
+                next_turn_shots += run.weight;
+            }
+        }
+    }
+
+    return horizon == HORIZON_NOW ? now_shots : next_turn_shots;
+}
+
+ThreatModel::Defender ThreatModel::MakeDefender(const Source& source, int32_t cell_shots) {
+    Defender defender;
+
+    defender.record = source.record.Get();
+    defender.unit_type = source.key.unit_type;
+    defender.team = source.key.team;
+    defender.position = source.key.position;
+    defender.attack = source.key.attack;
+    defender.range = source.key.range;
+    defender.rounds = source.key.rounds;
+    defender.ammo = source.key.ammo;
+    defender.shots = source.key.shots;
+    defender.cell_shots = cell_shots;
+
+    return defender;
+}
+
+void ThreatModel::FindDefenders(Point site, int32_t target_class, int32_t horizon,
+                                const std::vector<const SpottedUnit*>& excluded,
+                                std::vector<Defender>& defenders) const {
+    defenders.clear();
+
+    if (site.x >= 0 && site.x < width && site.y >= 0 && site.y < height) {
+        for (SpottedUnit* const record : defender_blocks[GetDefenderBlock(site.x, site.y)]) {
+            if (std::find(excluded.begin(), excluded.end(), record) == excluded.end()) {
+                const Source& source = sources.find(record)->second;
+                const int32_t cell_shots = GetCellShots(source, site, target_class, horizon);
+
+                if (cell_shots > 0) {
+                    defenders.push_back(MakeDefender(source, cell_shots));
+                }
+            }
+        }
+    }
 }
 
 // the bucket of an attack value; beyond the limit the two closest values share the bucket of the larger one
@@ -1469,6 +1592,49 @@ void ThreatModel::CheckView(View& view, const int8_t* const* mine_map) const {
 
         view.checked_tick = ThreatModel_Tick;
         ++view.checks;
+    }
+}
+
+/* Debug builds compare the defenders of one cell per tick, in another block each time, with every source whose fire
+ * bounds hold the cell, which a missed or repeated listing would break.
+ */
+void ThreatModel::CheckDefenders() {
+    THREATMODEL_TIME(THREATMODEL_TIMING_CHECKS);
+
+    const uint32_t block_count = static_cast<uint32_t>(defender_blocks.size());
+    const uint32_t round = defender_checks / block_count;
+    const int32_t block = static_cast<int32_t>(defender_checks % block_count);
+    const int32_t target_class = static_cast<int32_t>(round % CLASS_COUNT);
+    const int32_t horizon = static_cast<int32_t>(round / CLASS_COUNT % HORIZON_COUNT);
+    const uint32_t combinations = static_cast<uint32_t>(CLASS_COUNT) * static_cast<uint32_t>(HORIZON_COUNT);
+    const int32_t offset = static_cast<int32_t>(round / combinations % (DEFENDER_BLOCK_SIZE * DEFENDER_BLOCK_SIZE));
+    const Point site(block / block_rows * DEFENDER_BLOCK_SIZE + offset / DEFENDER_BLOCK_SIZE,
+                     block % block_rows * DEFENDER_BLOCK_SIZE + offset % DEFENDER_BLOCK_SIZE);
+
+    ++defender_checks;
+
+    if (site.x < width && site.y < height) {
+        std::vector<Defender> defenders;
+        size_t count = 0;
+
+        FindDefenders(site, target_class, horizon, {}, defenders);
+
+        for (const auto& entry : sources) {
+            const Bounds& cover = entry.second.cover;
+
+            if (cover.first_x <= site.x && site.x <= cover.last_x && cover.first_y <= site.y &&
+                site.y <= cover.last_y && GetCellShots(entry.second, site, target_class, horizon) > 0) {
+                ++count;
+            }
+        }
+
+        SDL_assert(count == defenders.size());
+
+        for (size_t index = 0; index < defenders.size(); ++index) {
+            for (size_t other = index + 1; other < defenders.size(); ++other) {
+                SDL_assert(defenders[index].record != defenders[other].record);
+            }
+        }
     }
 }
 #endif
