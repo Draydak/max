@@ -221,6 +221,9 @@ void ThreatModel::Reset() {
     disabled_plane.clear();
     disabled_plane.shrink_to_fit();
 
+    column_sums.clear();
+    column_sums.shrink_to_fit();
+
     for (auto& changes : fire_changes) {
         changes.clear();
     }
@@ -280,6 +283,8 @@ void ThreatModel::Allocate() {
     support_changes.assign(width, 0);
     disabled_changes.assign(width, 0);
     belief_changes.assign(width, 0);
+
+    column_sums.assign(GROUP_COUNT * height, 0);
 }
 
 bool ThreatModel::IsBuilt() const { return is_built; }
@@ -1102,25 +1107,78 @@ int32_t ThreatModel::SumTerms(const GroupTerms& group, int32_t index) {
     return result;
 }
 
-/* The damage on the cell for a unit of the risk level and armor at the caution level: the known mines on it, reaction
- * fire, and from avoid next turn's fire on the direct fire and the approach that own support does not offset. Fire at a
- * stealthy unit counts only where an enemy is thought to detect it. Points and views both read it, so they agree.
+/* The sums of the groups over a run of cells, one pass per bucket over its contiguous shot counts, so that the compiler
+ * can use vector instructions.
+ */
+void ThreatModel::SumColumn(const GroupTerms& group, int32_t index, int32_t count, int32_t* sums) {
+    std::fill(sums, sums + count, 0);
+
+    for (int32_t term = 0; term < group.count; ++term) {
+        const int16_t* const shots = group.terms[term].shots + index;
+        const int32_t damage = group.terms[term].damage;
+
+        for (int32_t cell = 0; cell < count; ++cell) {
+            sums[cell] += shots[cell] * damage;
+        }
+    }
+}
+
+/* The groups that a query at the caution level reads.
+ */
+bool ThreatModel::IsGroupRead(int32_t group, int32_t caution_level) {
+    bool result;
+
+    switch (group) {
+        case GROUP_MINE: {
+            result = true;
+        } break;
+
+        case GROUP_REACTION: {
+            result = caution_level >= CAUTION_LEVEL_AVOID_REACTION_FIRE;
+        } break;
+
+        default: {
+            result = caution_level > CAUTION_LEVEL_AVOID_REACTION_FIRE;
+        } break;
+    }
+
+    return result;
+}
+
+/* The damage on the cell for a unit of the risk level and armor at the caution level.
  */
 int32_t ThreatModel::GetCellDamage(const ClassTerms& terms, int32_t risk_level, int32_t armor, int32_t caution_level,
                                    int32_t grid_x, int32_t grid_y, const int8_t* const* mine_map) const {
     const int32_t index = grid_x * height + grid_y;
-    const int32_t gate = GetGate(risk_level, index);
-    int32_t result = SumTerms(terms.groups[GROUP_MINE], index);
+    GroupSums sums{};
 
-    if (caution_level >= CAUTION_LEVEL_AVOID_REACTION_FIRE && IsDetected(gate, HORIZON_NOW, index)) {
-        result += SumTerms(terms.groups[GROUP_REACTION], index);
+    for (int32_t group = 0; group < GROUP_COUNT; ++group) {
+        if (IsGroupRead(group, caution_level)) {
+            sums[group] = SumTerms(terms.groups[group], index);
+        }
     }
 
-    if (caution_level > CAUTION_LEVEL_AVOID_REACTION_FIRE && IsDetected(gate, HORIZON_NEXT_TURN, index)) {
-        result += SumTerms(terms.groups[GROUP_DIRECT], index);
-        result += std::max(0, SumTerms(terms.groups[GROUP_APPROACH_GROUND], index) -
-                                  support_planes[SUPPORT_GROUND][index]);
-        result += std::max(0, SumTerms(terms.groups[GROUP_APPROACH_AIR], index) - support_planes[SUPPORT_AIR][index]);
+    return CombineDamage(sums, risk_level, armor, caution_level, grid_x, grid_y, mine_map);
+}
+
+/* The damage on the cell from the sums of its groups: the known mines on it, reaction fire, and from avoid next turn's
+ * fire on the direct fire and the approach that own support does not offset. Fire at a stealthy unit counts only where
+ * an enemy is thought to detect it. Points and views both end here, so they agree.
+ */
+int32_t ThreatModel::CombineDamage(const GroupSums& sums, int32_t risk_level, int32_t armor, int32_t caution_level,
+                                   int32_t grid_x, int32_t grid_y, const int8_t* const* mine_map) const {
+    const int32_t index = grid_x * height + grid_y;
+    const int32_t gate = GetGate(risk_level, index);
+    int32_t result = sums[GROUP_MINE];
+
+    if (IsGroupRead(GROUP_REACTION, caution_level) && IsDetected(gate, HORIZON_NOW, index)) {
+        result += sums[GROUP_REACTION];
+    }
+
+    if (IsGroupRead(GROUP_DIRECT, caution_level) && IsDetected(gate, HORIZON_NEXT_TURN, index)) {
+        result += sums[GROUP_DIRECT];
+        result += std::max(0, sums[GROUP_APPROACH_GROUND] - support_planes[SUPPORT_GROUND][index]);
+        result += std::max(0, sums[GROUP_APPROACH_AIR] - support_planes[SUPPORT_AIR][index]);
     }
 
     if (mine_map && IsMineBeliefRead(risk_level) && mine_map[grid_x][grid_y] > 0) {
@@ -1356,15 +1414,39 @@ void ThreatModel::RefreshView(View& view, const int8_t* const* mine_map) {
                 has_terms = true;
             }
 
-            for (int32_t grid_y = 0; grid_y < height; ++grid_y) {
-                column[grid_y] = static_cast<int16_t>(
-                    GetCellDamage(terms, view.risk_level, view.armor, view.caution_level, grid_x, grid_y, mine_map));
-            }
+            ComputeColumn(terms, view, grid_x, column, mine_map);
         }
     }
 
     view.is_complete = true;
     view.built_sequence = change_sequence;
+}
+
+/* A column of the view: the sums of the groups it reads for the whole column, then the damage of each cell.
+ */
+void ThreatModel::ComputeColumn(const ClassTerms& terms, const View& view, int32_t grid_x, int16_t* column,
+                                const int8_t* const* mine_map) {
+    for (int32_t group = 0; group < GROUP_COUNT; ++group) {
+        int32_t* const sums = &column_sums[group * height];
+
+        if (IsGroupRead(group, view.caution_level)) {
+            SumColumn(terms.groups[group], grid_x * height, height, sums);
+
+        } else {
+            std::fill(sums, sums + height, 0);
+        }
+    }
+
+    for (int32_t grid_y = 0; grid_y < height; ++grid_y) {
+        GroupSums sums;
+
+        for (int32_t group = 0; group < GROUP_COUNT; ++group) {
+            sums[group] = column_sums[group * height + grid_y];
+        }
+
+        column[grid_y] = static_cast<int16_t>(
+            CombineDamage(sums, view.risk_level, view.armor, view.caution_level, grid_x, grid_y, mine_map));
+    }
 }
 
 #if !defined(NDEBUG)

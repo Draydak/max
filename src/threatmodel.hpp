@@ -131,6 +131,8 @@ private:
         std::array<GroupTerms, GROUP_COUNT> groups;
     };
 
+    using GroupSums = std::array<int32_t, GROUP_COUNT>;
+
     /* The damage map of one risk level, armor and caution level. Only the columns that changed since its last use are
      * computed again.
      */
@@ -264,6 +266,10 @@ private:
     std::vector<std::unique_ptr<View>> views;
     uint32_t view_order{0};
 
+    /* The sums of the groups over one column while a view computes it.
+     */
+    std::vector<int32_t> column_sums;
+
     void Allocate();
     void Reconcile(const SmartList<SpottedUnit>& records);
     void RefreshVisible(const SmartList<SpottedUnit>& records);
@@ -296,15 +302,21 @@ private:
     void MakeTerms(ClassTerms& terms, int32_t target_class, int32_t armor) const;
     int32_t GetCellDamage(const ClassTerms& terms, int32_t risk_level, int32_t armor, int32_t caution_level,
                           int32_t grid_x, int32_t grid_y, const int8_t* const* mine_map) const;
+    int32_t CombineDamage(const GroupSums& sums, int32_t risk_level, int32_t armor, int32_t caution_level,
+                          int32_t grid_x, int32_t grid_y, const int8_t* const* mine_map) const;
     View* FindView(int32_t risk_level, int32_t armor, int32_t caution_level) const;
     View* AddView(int32_t risk_level, int32_t armor, int32_t caution_level);
     uint32_t GetColumnChange(const View& view, int32_t grid_x) const;
     void RefreshView(View& view, const int8_t* const* mine_map);
+    void ComputeColumn(const ClassTerms& terms, const View& view, int32_t grid_x, int16_t* column,
+                       const int8_t* const* mine_map);
 #if !defined(NDEBUG)
     void CheckView(View& view, const int8_t* const* mine_map) const;
 #endif
 
     static int32_t SumTerms(const GroupTerms& group, int32_t index);
+    static void SumColumn(const GroupTerms& group, int32_t index, int32_t count, int32_t* sums);
+    static bool IsGroupRead(int32_t group, int32_t caution_level);
     static int32_t GetTargetClass(int32_t risk_level);
     static bool IsMineBeliefRead(int32_t risk_level);
     static SightKey MakeSightKey(const SpottedUnit& record);
