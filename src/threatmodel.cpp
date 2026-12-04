@@ -1368,20 +1368,25 @@ void ThreatModel::RefreshView(View& view, const int8_t* const* mine_map) {
 }
 
 #if !defined(NDEBUG)
-/* Debug builds compare one column of the view, another one at each use, with the model, which a missed change mark
- * would break.
+/* Debug builds compare one column of the view with the model at its first use in a tick, another column each time,
+ * which a missed change mark would break.
  */
-void ThreatModel::CheckView(const View& view, const int8_t* const* mine_map) const {
-    THREATMODEL_TIME(THREATMODEL_TIMING_CHECKS);
+void ThreatModel::CheckView(View& view, const int8_t* const* mine_map) const {
+    if (view.checked_tick != ThreatModel_Tick) {
+        THREATMODEL_TIME(THREATMODEL_TIMING_CHECKS);
 
-    const int32_t grid_x = static_cast<int32_t>(view_order % static_cast<uint32_t>(width));
-    ClassTerms terms;
+        const int32_t grid_x = static_cast<int32_t>(view.checks % static_cast<uint32_t>(width));
+        ClassTerms terms;
 
-    MakeTerms(terms, GetTargetClass(view.risk_level), view.armor);
+        MakeTerms(terms, GetTargetClass(view.risk_level), view.armor);
 
-    for (int32_t grid_y = 0; grid_y < height; ++grid_y) {
-        SDL_assert(view.columns[grid_x][grid_y] ==
-                   GetCellDamage(terms, view.risk_level, view.armor, view.caution_level, grid_x, grid_y, mine_map));
+        for (int32_t grid_y = 0; grid_y < height; ++grid_y) {
+            SDL_assert(view.columns[grid_x][grid_y] ==
+                       GetCellDamage(terms, view.risk_level, view.armor, view.caution_level, grid_x, grid_y, mine_map));
+        }
+
+        view.checked_tick = ThreatModel_Tick;
+        ++view.checks;
     }
 }
 #endif

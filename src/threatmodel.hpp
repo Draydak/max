@@ -142,6 +142,10 @@ private:
         uint32_t built_sequence{0};
         uint32_t used_tick{0};
         uint32_t used_order{0};
+#if !defined(NDEBUG)
+        uint32_t checked_tick{UINT32_MAX};
+        uint32_t checks{0};
+#endif
         std::vector<int16_t> damage;
         std::vector<int16_t*> columns;
     };
@@ -297,7 +301,7 @@ private:
     uint32_t GetColumnChange(const View& view, int32_t grid_x) const;
     void RefreshView(View& view, const int8_t* const* mine_map);
 #if !defined(NDEBUG)
-    void CheckView(const View& view, const int8_t* const* mine_map) const;
+    void CheckView(View& view, const int8_t* const* mine_map) const;
 #endif
 
     static int32_t SumTerms(const GroupTerms& group, int32_t index);
