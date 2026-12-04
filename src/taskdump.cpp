@@ -121,8 +121,8 @@ void TaskDump::Search() {
 
             if (Access_IsAccessible(passenger->GetUnitType(), m_team, site.x, site.y,
                                     AccessModifier_EnemySameClassBlocks) &&
-                !Ai_IsDangerousLocation(&*passenger, site, CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE) &&
-                IsReachable(reachable, site)) {
+                IsReachable(reachable, site) &&
+                !Ai_IsDangerousLocation(&*passenger, site, CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE)) {
                 AILOG_LOG(log, "Position [{},{}].", site.x + 1, site.y + 1);
 
                 task_move->SetDestination(site);
