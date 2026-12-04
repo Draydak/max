@@ -34,15 +34,48 @@
 #include "world.hpp"
 
 TaskExplore::TaskExplore(uint16_t team_, Point point_)
-    : TaskAbstractSearch(team_, nullptr, TASK_PRIORITY_EXPLORE, point_) {
-    memset(obtain_requests, 0, sizeof(obtain_requests));
+    : TaskAbstractSearch(team_, nullptr, TASK_PRIORITY_EXPLORE, point_), home(point_) {
+    memset(explore_types, 0, sizeof(explore_types));
 
-    obtain_requests[SCOUT] = 1;
-    obtain_requests[AWAC] = Builder_IsBuildable(m_team, AWAC);
-    obtain_requests[SUBMARNE] = Builder_IsBuildable(m_team, SUBMARNE) &&
-                                ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE;
-    obtain_requests[COMMANDO] = Builder_IsBuildable(m_team, COMMANDO) &&
-                                ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_EXPERT;
+    explore_types[SCOUT] = true;
+    explore_types[AWAC] = Builder_IsBuildable(m_team, AWAC);
+    explore_types[SUBMARNE] = Builder_IsBuildable(m_team, SUBMARNE) &&
+                              ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE;
+    explore_types[COMMANDO] = Builder_IsBuildable(m_team, COMMANDO) &&
+                              ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_EXPERT;
+
+    memcpy(obtain_requests, explore_types, sizeof(obtain_requests));
+}
+
+bool TaskExplore::HasShipyard() const {
+    bool result = false;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+         it != it_end && !result; ++it) {
+        result = (*it).team == m_team && (*it).GetUnitType() == SHIPYARD;
+    }
+
+    return result;
+}
+
+/* A search for an enemy team takes the task's unit types back at each turn start, with Fast Boats where the team has a
+ * Shipyard, and heads for the newest lost contact. Without a search a type stays dropped once it found nothing.
+ */
+void TaskExplore::BeginTurn() {
+    AiPlayer& player = AiPlayer_Teams[m_team];
+
+    if (player.IsSearching()) {
+        memcpy(obtain_requests, explore_types, sizeof(obtain_requests));
+
+        obtain_requests[FASTBOAT] = Builder_IsBuildable(m_team, FASTBOAT) && HasShipyard();
+
+        point = player.GetSearchPoint(home);
+
+    } else {
+        point = home;
+    }
+
+    TaskAbstractSearch::BeginTurn();
 }
 
 TaskExplore::~TaskExplore() {}
@@ -105,20 +138,33 @@ void TaskExplore::OnUnitReleased(UnitInfo& unit) {
     TaskManager.ClearUnitTasksAndRemindAvailable(&unit);
 }
 
+/* Land units explore land, ships water and aircraft every surface.
+ */
 bool TaskExplore::IsVisited(UnitInfo& unit, Point point) {
-    auto info_map = AiPlayer_Teams[m_team].GetInfoMap();
-    auto world = ResourceManager_GetActiveWorld();
+    uint32_t surfaces = SURFACE_TYPE_NONE;
+    bool result;
 
-    if (unit.GetUnitType() == FASTBOAT || unit.GetUnitType() == SUBMARNE) {
-        if (world->GetSurfaceType(point.x, point.y) != SURFACE_TYPE_WATER) {
-            return true;
+    if (unit.flags & MOBILE_AIR_UNIT) {
+        surfaces = SURFACE_TYPE_LAND | SURFACE_TYPE_WATER | SURFACE_TYPE_COAST;
+
+    } else {
+        if (unit.flags & MOBILE_LAND_UNIT) {
+            surfaces |= SURFACE_TYPE_LAND;
         }
 
-    } else if (world->GetSurfaceType(point.x, point.y) != SURFACE_TYPE_LAND) {
-        return true;
+        if (unit.flags & MOBILE_SEA_UNIT) {
+            surfaces |= SURFACE_TYPE_WATER;
+        }
     }
 
-    return info_map && (info_map[point.x][point.y] & INFO_MAP_EXPLORED);
+    if (ResourceManager_GetActiveWorld()->GetSurfaceType(point.x, point.y) & surfaces) {
+        result = AiPlayer_Teams[m_team].IsSearched(point, surfaces);
+
+    } else {
+        result = true;
+    }
+
+    return result;
 }
 
 void TaskExplore::ObtainUnit() {

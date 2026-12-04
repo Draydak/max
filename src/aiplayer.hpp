@@ -52,6 +52,22 @@ class AiPlayer {
     static constexpr int32_t AttackTaskLimitMax{8};
     static constexpr int32_t AttackValue{600};
 
+    /* While the search runs, a cell not seen for this many turns counts as not searched, and a lost contact older than
+     * this is given up.
+     */
+    static constexpr int32_t SearchMemoryTurns{20};
+    static constexpr int32_t LostContactRadius{10};
+    static constexpr size_t LostContactLimit{8};
+
+    /* The last-seen cell of an enemy whose record the team forgot, and the surfaces around it not seen since.
+     */
+    struct LostContact {
+        Point position;
+        uint16_t team;
+        int32_t turn;
+        uint32_t open_surfaces;
+    };
+
     uint16_t player_team;
     uint8_t strategy;
     int16_t greenhouse_ratio;
@@ -93,6 +109,13 @@ class AiPlayer {
     uint8_t** info_map;
     int8_t** mine_map;
 
+    /* The search for enemy teams in play of which the team holds no record. Not saved: after a load the explored cells
+     * count as seen in the turn of the load.
+     */
+    std::vector<int32_t> sight_turns;
+    std::vector<LostContact> lost_contacts;
+    uint32_t searched_teams{0};
+
     SmartList<TransportOrder> transport_orders;
 
     Point target_location;
@@ -126,6 +149,10 @@ class AiPlayer {
     void UpdatePriorityTasks();
     bool IsSpottedUnitDisproved(SpottedUnit& spotted_unit) const;
     void ForgetSpottedUnits();
+    void InitSearch();
+    void UpdateSearch();
+    void AddLostContact(const SpottedUnit& record);
+    uint32_t GetOpenSurfaces(const LostContact& contact) const;
     void UpdateBaseCircles();
     int32_t GetMilitaryValue() const;
     void DetermineTargetLocation(Point position);
@@ -208,6 +235,20 @@ public:
     void WithdrawZone(Zone* zone);
     WeightTable GetFilteredWeightTable(ResourceID unit_type, uint16_t flags);
     void SetInfoMapPoint(Point site);
+
+    /* Whether the team searches for an enemy team in play of which it holds no record.
+     */
+    bool IsSearching() const;
+
+    /* The last-seen cell of the newest lost contact, otherwise the given site.
+     */
+    Point GetSearchPoint(Point site) const;
+
+    /* Whether an explorer that moves over the surfaces has searched the site. While the search runs, the cells near a
+     * lost contact come first.
+     */
+    bool IsSearched(Point site, uint32_t surfaces) const;
+
     void UpdateMineMap(Point site);
     void MarkMineMapPoint(Point site);
     int8_t GetMineMapEntry(Point site);

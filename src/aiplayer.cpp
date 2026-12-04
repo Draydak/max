@@ -22,6 +22,8 @@
 #include "aiplayer.hpp"
 
 #include <algorithm>
+#include <format>
+#include <string>
 
 #include "access.hpp"
 #include "ai.hpp"
@@ -1945,6 +1947,8 @@ void AiPlayer::BeginTurn() {
                 }
             }
 
+            InitSearch();
+
             if (position.x || position.y) {
                 SmartPointer<Task> survey(new (std::nothrow) TaskSurvey(player_team, position));
 
@@ -2069,6 +2073,7 @@ void AiPlayer::BeginTurn() {
         }
 
         UpdateBaseCircles();
+        UpdateSearch();
 
         for (auto it = spotted_units.Begin(), it_end = spotted_units.End(); it != it_end; ++it) {
             if (!(*it).GetTask()) {
@@ -2549,6 +2554,9 @@ void AiPlayer::Init(uint16_t team) {
     ChangeRecords();
     own_bases.clear();
     enemy_bases.clear();
+    sight_turns.clear();
+    lost_contacts.clear();
+    searched_teams = 0;
     air_force.Clear();
     ground_forces.Clear();
 
@@ -3107,6 +3115,165 @@ void AiPlayer::SetInfoMapPoint(Point site) {
     if (info_map) {
         info_map[site.x][site.y] |= INFO_MAP_EXPLORED;
     }
+
+    if (!sight_turns.empty()) {
+        sight_turns[site.x * ResourceManager_MapSize.y + site.y] = GameManager_TurnCounter;
+    }
+}
+
+bool AiPlayer::IsSearching() const { return searched_teams != 0; }
+
+Point AiPlayer::GetSearchPoint(Point site) const {
+    Point result = site;
+
+    if (!lost_contacts.empty()) {
+        result = lost_contacts.back().position;
+    }
+
+    return result;
+}
+
+bool AiPlayer::IsSearched(Point site, uint32_t surfaces) const {
+    bool result;
+
+    if (!info_map || !(info_map[site.x][site.y] & INFO_MAP_EXPLORED)) {
+        result = false;
+
+    } else if (!searched_teams || sight_turns.empty()) {
+        result = true;
+
+    } else {
+        const int32_t sight_turn = sight_turns[site.x * ResourceManager_MapSize.y + site.y];
+        bool has_contact = false;
+
+        result = true;
+
+        for (const LostContact& contact : lost_contacts) {
+            if (contact.open_surfaces & surfaces) {
+                const int32_t delta_x = site.x - contact.position.x;
+                const int32_t delta_y = site.y - contact.position.y;
+
+                has_contact = true;
+
+                if (sight_turn < contact.turn &&
+                    delta_x * delta_x + delta_y * delta_y <= LostContactRadius * LostContactRadius) {
+                    result = false;
+                }
+            }
+        }
+
+        if (!has_contact) {
+            result = GameManager_TurnCounter - sight_turn < SearchMemoryTurns;
+        }
+    }
+
+    return result;
+}
+
+/* The explored cells count as seen now, at the start of a game and after a load.
+ */
+void AiPlayer::InitSearch() {
+    sight_turns.assign(ResourceManager_MapSize.x * ResourceManager_MapSize.y, 0);
+
+    for (int32_t grid_x = 0; grid_x < ResourceManager_MapSize.x; ++grid_x) {
+        for (int32_t grid_y = 0; grid_y < ResourceManager_MapSize.y; ++grid_y) {
+            if (info_map[grid_x][grid_y] & INFO_MAP_EXPLORED) {
+                sight_turns[grid_x * ResourceManager_MapSize.y + grid_y] = GameManager_TurnCounter;
+            }
+        }
+    }
+}
+
+/* Computers know which teams are still in play. The search runs while one of them is an enemy of which the team holds
+ * no record, and gives up a lost contact once its team is found again, its surroundings are seen or it is old.
+ */
+void AiPlayer::UpdateSearch() {
+    const HeatMap* const heat_map = UnitsManager_TeamInfo[player_team].heat_map.get();
+
+    if (heat_map) {
+        for (int32_t grid_x = 0; grid_x < ResourceManager_MapSize.x; ++grid_x) {
+            for (int32_t grid_y = 0; grid_y < ResourceManager_MapSize.y; ++grid_y) {
+                if (heat_map->GetComplete(grid_x, grid_y)) {
+                    sight_turns[grid_x * ResourceManager_MapSize.y + grid_y] = GameManager_TurnCounter;
+                }
+            }
+        }
+    }
+
+    searched_teams = 0;
+
+    for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
+        if (IsEnemyTeam(team)) {
+            searched_teams |= 1u << team;
+        }
+    }
+
+    for (auto it = spotted_units.Begin(), it_end = spotted_units.End(); it != it_end; ++it) {
+        if (!(*it).IsArea() && (*it).GetUnitTeam() < PLAYER_TEAM_MAX - 1) {
+            searched_teams &= ~(1u << (*it).GetUnitTeam());
+        }
+    }
+
+    for (size_t index = lost_contacts.size(); index > 0; --index) {
+        LostContact& contact = lost_contacts[index - 1];
+
+        contact.open_surfaces = GetOpenSurfaces(contact);
+
+        if (!(searched_teams & (1u << contact.team)) || !contact.open_surfaces ||
+            GameManager_TurnCounter - contact.turn >= SearchMemoryTurns) {
+            lost_contacts.erase(lost_contacts.begin() + (index - 1));
+        }
+    }
+
+    if (searched_teams) {
+        std::string teams;
+
+        for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
+            if (searched_teams & (1u << team)) {
+                teams += std::format("{}{}", teams.empty() ? "" : " ", team);
+            }
+        }
+
+        AILOG(log, "Team {}: search for teams {}, {} lost contacts.", player_team, teams, lost_contacts.size());
+    }
+}
+
+void AiPlayer::AddLostContact(const SpottedUnit& record) {
+    LostContact contact;
+
+    contact.position = record.GetLastPosition();
+    contact.team = record.GetUnitTeam();
+    contact.turn = GameManager_TurnCounter;
+    contact.open_surfaces = 0;
+
+    lost_contacts.push_back(contact);
+
+    if (lost_contacts.size() > LostContactLimit) {
+        lost_contacts.erase(lost_contacts.begin());
+    }
+}
+
+/* The surfaces of the cells near the contact that the team has not seen since it lost the contact.
+ */
+uint32_t AiPlayer::GetOpenSurfaces(const LostContact& contact) const {
+    const World* const world = ResourceManager_GetActiveWorld();
+    uint32_t result = SURFACE_TYPE_NONE;
+
+    for (int32_t grid_x = std::max(0, contact.position.x - LostContactRadius);
+         grid_x <= std::min(ResourceManager_MapSize.x - 1, contact.position.x + LostContactRadius); ++grid_x) {
+        for (int32_t grid_y = std::max(0, contact.position.y - LostContactRadius);
+             grid_y <= std::min(ResourceManager_MapSize.y - 1, contact.position.y + LostContactRadius); ++grid_y) {
+            const int32_t delta_x = grid_x - contact.position.x;
+            const int32_t delta_y = grid_y - contact.position.y;
+
+            if (delta_x * delta_x + delta_y * delta_y <= LostContactRadius * LostContactRadius &&
+                sight_turns[grid_x * ResourceManager_MapSize.y + grid_y] < contact.turn) {
+                result |= world->GetSurfaceType(grid_x, grid_y);
+            }
+        }
+    }
+
+    return result;
 }
 
 void AiPlayer::UpdateMineMap(Point site) {
@@ -3560,6 +3727,10 @@ void AiPlayer::ForgetSpottedUnits() {
 
                 if (task) {
                     task->EventTargetLost(*spotted_unit);
+                }
+
+                if (is_mobile && !is_explained && IsEnemyTeam(spotted_unit->GetUnitTeam())) {
+                    AddLostContact(*spotted_unit);
                 }
 
                 ChangeRecords();
