@@ -21,10 +21,15 @@
 
 #include "threatmodel.hpp"
 
+#include <SDL3/SDL_timer.h>
+
 #include <algorithm>
 #include <cstdlib>
+#include <format>
+#include <string>
 
 #include "access.hpp"
+#include "ailog.hpp"
 #include "game_manager.hpp"
 #include "resource_manager.hpp"
 #include "units_manager.hpp"
@@ -34,8 +39,136 @@ static const ResourceID ThreatModel_ClassTypes[ThreatModel::CLASS_COUNT] = {TANK
 
 static uint32_t ThreatModel_Tick;
 
+#if !defined(NDEBUG)
+enum : uint8_t {
+    THREATMODEL_TIMING_RECORDS,
+    THREATMODEL_TIMING_VISIBLE,
+    THREATMODEL_TIMING_FORCES,
+    THREATMODEL_TIMING_FIRE,
+    THREATMODEL_TIMING_SIGHT,
+    THREATMODEL_TIMING_SUPPORT,
+    THREATMODEL_TIMING_VIEWS,
+    THREATMODEL_TIMING_CHECKS,
+    THREATMODEL_TIMING_DAMAGE,
+    THREATMODEL_TIMING_SEEN,
+    THREATMODEL_TIMING_COUNT,
+};
+
+/* The time, calls and cells of one kind of operation of every team's model since the last tick.
+ */
+struct ThreatModelTiming {
+    uint64_t time{0};
+    uint32_t calls{0};
+    uint64_t cells{0};
+};
+
+static std::array<ThreatModelTiming, THREATMODEL_TIMING_COUNT> ThreatModel_Timings;
+static uint32_t ThreatModel_Merges;
+static bool ThreatModel_IsTimerMeasured;
+static uint64_t ThreatModel_TimerCost;
+
+/* Adds the time of its scope to one kind of operation while the AI log is open.
+ */
+class ThreatModelTimer {
+public:
+    explicit ThreatModelTimer(ThreatModelTiming& timing) noexcept
+        : m_timing(timing), m_start(AiLog_IsEnabled() ? SDL_GetPerformanceCounter() : 0) {}
+
+    ~ThreatModelTimer() noexcept {
+        if (m_start) {
+            m_timing.time += SDL_GetPerformanceCounter() - m_start;
+            ++m_timing.calls;
+        }
+    }
+
+private:
+    ThreatModelTiming& m_timing;
+    uint64_t m_start;
+};
+
+#define THREATMODEL_TIME(kind) ThreatModelTimer threat_model_timer(ThreatModel_Timings[kind])
+#define THREATMODEL_CELLS(kind, count) (ThreatModel_Timings[kind].cells += static_cast<uint64_t>(count))
+#define THREATMODEL_MERGE() (++ThreatModel_Merges)
+
+static uint64_t ThreatModel_GetMicroseconds(uint64_t time) {
+    return (time * 1000000u + SDL_GetPerformanceFrequency() / 2) / SDL_GetPerformanceFrequency();
+}
+
+/* The time a timer measures for an empty scope, which every call of a kind adds to the kind's time.
+ */
+static uint64_t ThreatModel_MeasureTimerCost() {
+    constexpr uint64_t samples = 10000;
+    ThreatModelTiming timing;
+
+    for (uint64_t sample = 0; sample < samples; ++sample) {
+        ThreatModelTimer timer(timing);
+    }
+
+    return (timing.time * 1000000000u / samples + SDL_GetPerformanceFrequency() / 2) / SDL_GetPerformanceFrequency();
+}
+
+static std::string ThreatModel_FormatTiming(const ThreatModelTiming& timing) {
+    return std::format("{}us/{}", ThreatModel_GetMicroseconds(timing.time), timing.calls);
+}
+
+static std::string ThreatModel_FormatKernelTiming(const ThreatModelTiming& timing) {
+    return std::format("{}us/{}/{}", ThreatModel_GetMicroseconds(timing.time), timing.calls, timing.cells);
+}
+
+/* One AI log line per tick, for the benchmark of the kernels: time in microseconds, calls and, for the kernels, cells.
+ * Records, visible and forces include the stamps they make.
+ */
+static void ThreatModel_LogTimings() {
+    bool is_used = false;
+
+    for (const ThreatModelTiming& timing : ThreatModel_Timings) {
+        if (timing.calls > 0) {
+            is_used = true;
+            break;
+        }
+    }
+
+    if (is_used) {
+        if (!ThreatModel_IsTimerMeasured) {
+            ThreatModel_TimerCost = ThreatModel_MeasureTimerCost();
+            ThreatModel_IsTimerMeasured = true;
+        }
+
+        AILOG(log,
+              "Threat model timing: records={} visible={} forces={} fire={} merges={} sight={} support={} views={} "
+              "checks={} damage={} seen={} timer={}ns",
+              ThreatModel_FormatTiming(ThreatModel_Timings[THREATMODEL_TIMING_RECORDS]),
+              ThreatModel_FormatTiming(ThreatModel_Timings[THREATMODEL_TIMING_VISIBLE]),
+              ThreatModel_FormatTiming(ThreatModel_Timings[THREATMODEL_TIMING_FORCES]),
+              ThreatModel_FormatKernelTiming(ThreatModel_Timings[THREATMODEL_TIMING_FIRE]), ThreatModel_Merges,
+              ThreatModel_FormatKernelTiming(ThreatModel_Timings[THREATMODEL_TIMING_SIGHT]),
+              ThreatModel_FormatKernelTiming(ThreatModel_Timings[THREATMODEL_TIMING_SUPPORT]),
+              ThreatModel_FormatKernelTiming(ThreatModel_Timings[THREATMODEL_TIMING_VIEWS]),
+              ThreatModel_FormatTiming(ThreatModel_Timings[THREATMODEL_TIMING_CHECKS]),
+              ThreatModel_FormatTiming(ThreatModel_Timings[THREATMODEL_TIMING_DAMAGE]),
+              ThreatModel_FormatTiming(ThreatModel_Timings[THREATMODEL_TIMING_SEEN]), ThreatModel_TimerCost);
+    }
+
+    ThreatModel_Timings.fill(ThreatModelTiming());
+    ThreatModel_Merges = 0;
+}
+
+#else
+
+#define THREATMODEL_TIME(kind)
+#define THREATMODEL_CELLS(kind, count)
+#define THREATMODEL_MERGE()
+
+#endif
+
 // visible enemies may have moved, fired or been hit since the last tick
-void ThreatModel_BeginTick() { ++ThreatModel_Tick; }
+void ThreatModel_BeginTick() {
+#if !defined(NDEBUG)
+    ThreatModel_LogTimings();
+#endif
+
+    ++ThreatModel_Tick;
+}
 
 // the half height of a disc's column, as the threat maps count a disc's cells
 static int32_t ThreatModel_GetHalfHeight(int32_t radius, int32_t distance_x) {
@@ -246,6 +379,8 @@ void ThreatModel::Update(const SmartList<SpottedUnit>& records, uint32_t epoch,
 
 // sight first, since the fire of a clipped source follows its team's sight
 void ThreatModel::Reconcile(const SmartList<SpottedUnit>& records) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_RECORDS);
+
     ++pass;
 
     visible_records.clear();
@@ -292,6 +427,8 @@ void ThreatModel::Reconcile(const SmartList<SpottedUnit>& records) {
 
 // a record in sight changes its sight and fire; a changed sight also reaches the clipped sources of its team
 void ThreatModel::RefreshVisible(const SmartList<SpottedUnit>& records) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_VISIBLE);
+
     for (SpottedUnit* const record : visible_records) {
         auto entry = sources.find(record);
 
@@ -330,6 +467,8 @@ void ThreatModel::RefreshVisible(const SmartList<SpottedUnit>& records) {
 /* Own armed units are stamped again when their cell, shots or order changed, and taken out when they left the forces.
  */
 void ThreatModel::ReconcileSupport(const SmartList<UnitInfo>& ground_forces, const SmartList<UnitInfo>& air_force) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_FORCES);
+
     ++support_pass;
 
     UpdateSupporters(ground_forces, SUPPORT_GROUND);
@@ -392,6 +531,8 @@ ThreatModel::SupportKey ThreatModel::MakeSupportKey(const UnitInfo& unit, uint8_
 
 void ThreatModel::StampSupport(const SupportKey& key, int32_t weight) {
     if (key.is_support) {
+        THREATMODEL_TIME(THREATMODEL_TIMING_SUPPORT);
+
         std::vector<int32_t>& plane = support_planes[key.support];
         const int32_t first_x = std::max(key.position.x - key.radius, 0);
         const int32_t last_x = std::min(key.position.x + key.radius, width - 1);
@@ -402,6 +543,8 @@ void ThreatModel::StampSupport(const SupportKey& key, int32_t weight) {
             const int32_t first_y = std::max(key.position.y - half_height, 0);
             const int32_t last_y = std::min(key.position.y + half_height, height - 1);
             int32_t* const column = &plane[grid_x * height];
+
+            THREATMODEL_CELLS(THREATMODEL_TIMING_SUPPORT, std::max(last_y - first_y + 1, 0));
 
             for (int32_t grid_y = first_y; grid_y <= last_y; ++grid_y) {
                 column[grid_y] += value;
@@ -447,6 +590,8 @@ ThreatModel::DisabledKey ThreatModel::MakeDisabledKey(const SpottedUnit& record)
 
 void ThreatModel::StampDisabled(const DisabledKey& key, int32_t weight) {
     if (key.is_disabled) {
+        THREATMODEL_TIME(THREATMODEL_TIMING_SIGHT);
+
         AddSightDisc(disabled_plane, key.position, DISABLED_RADIUS, weight);
         MarkColumns(disabled_changes, key.position.x - DISABLED_RADIUS, key.position.x + DISABLED_RADIUS);
     }
@@ -494,6 +639,8 @@ ThreatModel::SightKey ThreatModel::MakeSightKey(const SpottedUnit& record) {
 // the record's scan now and after a turn's move, on its team's sight and on the detection planes it adds to
 void ThreatModel::StampSight(const SightKey& key, int32_t weight) {
     if (key.is_sight) {
+        THREATMODEL_TIME(THREATMODEL_TIMING_SIGHT);
+
         Bounds& bounds = sight_changes[key.team];
 
         for (int32_t horizon = 0; horizon < HORIZON_COUNT; ++horizon) {
@@ -536,6 +683,8 @@ void ThreatModel::AddSightDisc(std::vector<int16_t>& plane, Point center, int32_
         const int32_t first_y = std::max(center.y - half_height, 0);
         const int32_t last_y = std::min(center.y + half_height, height - 1);
         int16_t* const column = &plane[grid_x * height];
+
+        THREATMODEL_CELLS(THREATMODEL_TIMING_SIGHT, std::max(last_y - first_y + 1, 0));
 
         for (int32_t grid_y = first_y; grid_y <= last_y; ++grid_y) {
             column[grid_y] += weight;
@@ -674,6 +823,8 @@ static int32_t ThreatModel_GetShotsAfterMove(bool is_move_and_fire, int32_t roun
 /* A known mine hits on its own cell, and counts for every class but aircraft, as the threat maps counted it.
  */
 void ThreatModel::StampMine(Source& source) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_FIRE);
+
     for (int32_t target_class = 0; target_class < CLASS_COUNT; ++target_class) {
         if (target_class != CLASS_AIR) {
             AddDisc(source, target_class, GROUP_MINE, std::max(source.key.attack, 1), 0, 1, false, nullptr);
@@ -684,6 +835,8 @@ void ThreatModel::StampMine(Source& source) {
 // the source's reaction fire, next turn's direct fire and next turn's fire after an approach, for each class it can hit;
 // fire at aircraft is not clipped, as their threat maps keep every known threat
 void ThreatModel::Stamp(Source& source) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_FIRE);
+
     const SourceKey& key = source.key;
     const bool is_water_only = key.unit_type == SUBMARNE || key.unit_type == CORVETTE;
     const int32_t range = key.range + key.widening;
@@ -735,9 +888,13 @@ void ThreatModel::Stamp(Source& source) {
 }
 
 void ThreatModel::Unstamp(Source& source) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_FIRE);
+
     for (const Run& run : source.runs) {
         Bucket& bucket = buckets[run.bucket];
         int16_t* const column = &bucket.shots[run.grid_x * height];
+
+        THREATMODEL_CELLS(THREATMODEL_TIMING_FIRE, run.grid_y_last - run.grid_y_first + 1);
 
         for (int32_t grid_y = run.grid_y_first; grid_y <= run.grid_y_last; ++grid_y) {
             column[grid_y] -= run.weight;
@@ -800,6 +957,8 @@ void ThreatModel::AddDisc(Source& source, int32_t target_class, int32_t group, i
 void ThreatModel::AddRun(Source& source, uint16_t bucket, int32_t grid_x, int32_t grid_y_first, int32_t grid_y_last,
                          int32_t weight) {
     int16_t* const column = &buckets[bucket].shots[grid_x * height];
+
+    THREATMODEL_CELLS(THREATMODEL_TIMING_FIRE, grid_y_last - grid_y_first + 1);
 
     for (int32_t grid_y = grid_y_first; grid_y <= grid_y_last; ++grid_y) {
         column[grid_y] += weight;
@@ -890,6 +1049,8 @@ uint16_t ThreatModel::FindBucket(int32_t target_class, int32_t group, int32_t at
 void ThreatModel::MergeBucket(uint16_t from, uint16_t to) {
     Bucket& source_bucket = buckets[from];
     Bucket& target_bucket = buckets[to];
+
+    THREATMODEL_MERGE();
 
     for (size_t index = 0; index < source_bucket.shots.size(); ++index) {
         target_bucket.shots[index] += source_bucket.shots[index];
@@ -1008,6 +1169,8 @@ bool ThreatModel::IsMineBeliefRead(int32_t risk_level) { return risk_level != 2 
  */
 int32_t ThreatModel::GetDamage(Point site, int32_t risk_level, int32_t armor, int32_t caution_level,
                                const int8_t* const* mine_map) const {
+    THREATMODEL_TIME(THREATMODEL_TIMING_DAMAGE);
+
     int32_t result = 0;
 
     if (is_built && site.x >= 0 && site.x < width && site.y >= 0 && site.y < height) {
@@ -1061,6 +1224,8 @@ int32_t ThreatModel::GetViewDamage(Point site, int32_t risk_level, int32_t armor
  * to detect it, any other unit where the sight of an enemy team is thought to reach.
  */
 bool ThreatModel::IsSeen(Point site, int32_t risk_level) const {
+    THREATMODEL_TIME(THREATMODEL_TIMING_SEEN);
+
     bool result = false;
 
     if (is_built && site.x >= 0 && site.x < width && site.y >= 0 && site.y < height) {
@@ -1174,12 +1339,16 @@ uint32_t ThreatModel::GetColumnChange(const View& view, int32_t grid_x) const {
 /* Computes the columns that changed since the view's last use, or every column of a new view.
  */
 void ThreatModel::RefreshView(View& view, const int8_t* const* mine_map) {
+    THREATMODEL_TIME(THREATMODEL_TIMING_VIEWS);
+
     ClassTerms terms;
     bool has_terms = false;
 
     for (int32_t grid_x = 0; grid_x < width; ++grid_x) {
         if (!view.is_complete || GetColumnChange(view, grid_x) > view.built_sequence) {
             int16_t* const column = view.columns[grid_x];
+
+            THREATMODEL_CELLS(THREATMODEL_TIMING_VIEWS, height);
 
             if (!has_terms) {
                 MakeTerms(terms, GetTargetClass(view.risk_level), view.armor);
@@ -1203,6 +1372,8 @@ void ThreatModel::RefreshView(View& view, const int8_t* const* mine_map) {
  * would break.
  */
 void ThreatModel::CheckView(const View& view, const int8_t* const* mine_map) const {
+    THREATMODEL_TIME(THREATMODEL_TIMING_CHECKS);
+
     const int32_t grid_x = static_cast<int32_t>(view_order % static_cast<uint32_t>(width));
     ClassTerms terms;
 
