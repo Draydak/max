@@ -22,6 +22,7 @@
 #include "taskmovehome.hpp"
 
 #include <cstdlib>
+#include <vector>
 
 #include "access.hpp"
 #include "accessmap.hpp"
@@ -29,10 +30,12 @@
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "base_circles.hpp"
+#include "game_manager.hpp"
+#include "pathfill.hpp"
 #include "task_manager.hpp"
+#include "taskactivate.hpp"
 #include "taskattackreserve.hpp"
 #include "taskdefensereserve.hpp"
-#include "pathfill.hpp"
 #include "taskmove.hpp"
 #include "units_manager.hpp"
 #include "zonewalker.hpp"
@@ -365,6 +368,98 @@ int32_t TaskMoveHome::MoveToRally(TaskAttackReserve& reserve) {
     return result;
 }
 
+/* A member of the defense reserve waits stored in a repair shop of its area that takes it. Next to such a shop it
+ * boards, otherwise it goes to the free cell next to one that it reaches over safe cells, the nearest to it.
+ */
+bool TaskMoveHome::MoveToStation(TaskDefenseReserve& reserve) {
+    const int32_t area = reserve.GetHomeArea(*unit);
+    std::vector<UnitInfo*> stations;
+    UnitInfo* adjacent_station = nullptr;
+    bool result = false;
+
+    if (area >= 0) {
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+             ++it) {
+            if ((*it).team == m_team && reserve.IsStation(*unit, *it, area)) {
+                stations.push_back(it->Get());
+
+                if (Task_IsAdjacent(it->Get(), unit->grid_x, unit->grid_y)) {
+                    adjacent_station = it->Get();
+                }
+            }
+        }
+    }
+
+    if (adjacent_station) {
+        if (GameManager_IsActiveTurn(m_team)) {
+            SmartPointer<Task> task(this);
+
+            AILOG(log, "Station: {} {} boards {} at [{},{}].",
+                  ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), unit->unit_id,
+                  ResourceManager_GetUnit(adjacent_station->GetUnitType()).GetSingularName().data(),
+                  adjacent_station->grid_x + 1, adjacent_station->grid_y + 1);
+
+            Task_EnterShop(&*unit, adjacent_station);
+
+            unit->RemoveTask(this, false);
+            unit = nullptr;
+            TaskManager.RemoveTask(*this);
+        }
+
+        result = true;
+
+    } else if (!stations.empty()) {
+        AccessMap free_cells(ResourceManager_GetActiveWorld());
+        AccessMap reachable(ResourceManager_GetActiveWorld());
+        auto info_map = AiPlayer_Teams[m_team].GetInfoMap();
+        UnitInfo* station = nullptr;
+        Point destination;
+        int32_t minimum_distance = INT32_MAX;
+
+        free_cells.Init(&*unit, AccessModifier_SameClassBlocks, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
+
+        for (const Point& claimed_site : TaskMove::GetClaimedSites(&*unit)) {
+            free_cells(claimed_site.x, claimed_site.y) = 0;
+        }
+
+        FillSafeCells(reachable);
+
+        for (UnitInfo* shop : stations) {
+            for (const Point& cell : TaskActivate_GetExitCells(shop)) {
+                if (cell.x >= 0 && cell.x < ResourceManager_MapSize.x && cell.y >= 0 &&
+                    cell.y < ResourceManager_MapSize.y && free_cells(cell.x, cell.y) > 0 &&
+                    (reachable(cell.x, cell.y) & 0x20) && !(info_map[cell.x][cell.y] & INFO_MAP_CLEAR_OUT_ZONE)) {
+                    const int32_t distance =
+                        Access_GetApproximateDistance(unit->grid_x - cell.x, unit->grid_y - cell.y);
+
+                    if (distance < minimum_distance) {
+                        minimum_distance = distance;
+                        destination = cell;
+                        station = shop;
+                    }
+                }
+            }
+        }
+
+        if (station) {
+            AILOG(log, "Station: {} {} to [{},{}] next to {} at [{},{}].",
+                  ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), unit->unit_id,
+                  destination.x + 1, destination.y + 1,
+                  ResourceManager_GetUnit(station->GetUnitType()).GetSingularName().data(), station->grid_x + 1,
+                  station->grid_y + 1);
+
+            SmartPointer<Task> move_task = new (std::nothrow)
+                TaskMove(&*unit, this, 0, CAUTION_LEVEL_AVOID_ALL_DAMAGE, destination, &MoveFinishedCallback);
+
+            TaskManager.AppendTask(*move_task);
+
+            result = true;
+        }
+    }
+
+    return result;
+}
+
 std::string TaskMoveHome::WriteStatusLog() const { return "Move back to complex"; }
 
 uint8_t TaskMoveHome::GetType() const { return TaskType_TaskMoveHome; }
@@ -484,16 +579,21 @@ bool TaskMoveHome::MoveToBase() {
     return result;
 }
 
-/* A member of the attack reserve goes to a rally point. Without one, and for every other owner, the unit goes home.
+/* A member of the attack reserve goes to a rally point and a member of the defense reserve to a repair shop. Without
+ * one, and for every other owner, the unit goes home.
  */
 bool TaskMoveHome::Execute(UnitInfo& unit_) {
     bool result;
 
     if (unit == unit_ && unit->IsReadyForOrders(this) && unit->speed > 0) {
         TaskAttackReserve* const attack_reserve = GetAttackReserve();
+        TaskDefenseReserve* const defense_reserve = GetDefenseReserve();
         const int32_t rally = attack_reserve ? MoveToRally(*attack_reserve) : RALLY_NONE;
 
-        if (rally == RALLY_NONE) {
+        if (defense_reserve && MoveToStation(*defense_reserve)) {
+            result = true;
+
+        } else if (rally == RALLY_NONE) {
             result = MoveToBase();
 
         } else {

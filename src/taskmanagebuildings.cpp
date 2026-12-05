@@ -1008,15 +1008,22 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
             cargo_total = -Access_GetApproximateDistance(site, building_site);
         }
 
-        if (!TaskManageBuildings_IsRepairShop(unit_type)) {
-            const int32_t front_distance = GetFrontDistance(site, front.zones);
+        if (TaskManageBuildings_IsRepairShop(unit_type)) {
+            const int32_t zone_distance = TaskManageBuildings_GetZoneDistance(site, front.zones);
 
-            cargo_total -= AiPlayer_Teams[m_team].GetKillZones().GetLoss(site, SiteKillZoneRange);
+            if (zone_distance >= 0) {
+                cargo_total -= zone_distance;
+            }
+
+        } else {
+            const int32_t front_distance = GetFrontDistance(site, front.zones);
 
             if (front_distance >= 0) {
                 cargo_total += std::min(front_distance, front.limit) / 2;
             }
         }
+
+        cargo_total -= AiPlayer_Teams[m_team].GetKillZones().GetLoss(site, SiteKillZoneRange);
 
         marker = construction_map[site.x][site.y];
 
@@ -1360,6 +1367,14 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
                     log, "{} site [{},{}] faces the enemy base of team {} at [{},{}], about {} cells from its edge.",
                     ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1, base.team,
                     base.center.x + 1, base.center.y + 1, TaskManageBuildings_GetEdgeDistance(site, base) / 2);
+            }
+
+            const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+
+            if (!zones.empty()) {
+                AILOG_LOG(log, "{} site [{},{}] lies about {} cells from the nearest of {} kill zones.",
+                          ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1,
+                          TaskManageBuildings_GetZoneDistance(site, zones) / 2, zones.size());
             }
 #endif /* !defined(NDEBUG) */
         }

@@ -34,6 +34,11 @@ class TaskDefenseReserve : public Task {
     static constexpr int32_t RingDistance{2};
     static constexpr int32_t PostDistance{5};
 
+    /* A repair shop that defenders wait in keeps this many slots free for units that need repairs, reloads or
+     * upgrades.
+     */
+    static constexpr int32_t StationFreeSlots{1};
+
     /* The team's 2x2 buildings and radars that lie close together: the enemy threats and own turrets assigned to
      * them, and what each defense manager needs and holds there.
      */
@@ -80,8 +85,12 @@ class TaskDefenseReserve : public Task {
     static bool IsAdjacentToWater(UnitInfo* unit);
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
     static void PlanNeeds(DefenseArea& area);
+    static bool IsStationed(UnitInfo& unit);
+    static bool IsAlarm(UnitInfo& unit, UnitInfo& shop, Point site, ResourceID target_type);
 
     void SendHome(UnitInfo* unit);
+    bool IsStationAlarmed(UnitInfo& unit, UnitInfo& shop);
+    void LeaveStation(UnitInfo& unit);
     bool IsReleasable(UnitInfo& unit);
     int32_t FindHome(int32_t manager, UnitInfo& unit);
     void BuildAreas();
@@ -98,6 +107,7 @@ public:
     bool IsInsideArea(int32_t area, Point cell) const;
     bool IsTurretRing(int32_t area, Point cell) const;
     uint8_t GetPostScore(int32_t area, Point cell) const;
+    bool IsStation(UnitInfo& unit, UnitInfo& shop, int32_t area);
 
     bool IsUnitUsable(UnitInfo& unit);
     std::string WriteStatusLog() const;
@@ -108,6 +118,7 @@ public:
     bool Execute(UnitInfo& unit);
     void RemoveSelf();
     void RemoveUnit(UnitInfo& unit);
+    void EventEnemyUnitSpotted(UnitInfo& unit);
 };
 
 #endif /* TASKDEFENSERESERVE_HPP */

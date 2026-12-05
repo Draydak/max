@@ -307,6 +307,19 @@ bool Task_IsAdjacent(const SpottedUnit& target, int16_t grid_x, int16_t grid_y) 
     return bounds.ulx - 1 <= grid_x && bounds.lrx >= grid_x && bounds.uly - 1 <= grid_y && bounds.lry >= grid_y;
 }
 
+/* Orders a unit next to a repair shop into the shop.
+ */
+void Task_EnterShop(UnitInfo* unit, UnitInfo* shop) {
+    unit->move_to_grid_x = shop->grid_x;
+    unit->move_to_grid_y = shop->grid_y;
+
+    if (unit->move_to_grid_x == unit->grid_x && unit->move_to_grid_y == unit->grid_y) {
+        ++unit->move_to_grid_x;
+    }
+
+    UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT);
+}
+
 bool Task_IsRepairDue(UnitInfo* unit, bool is_lead_unit) {
     const int32_t base_hits = unit->GetBaseValues()->GetAttribute(ATTRIB_HITS);
 

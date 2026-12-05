@@ -30,6 +30,7 @@
 #include "aiplayer.hpp"
 #include "resource_manager.hpp"
 #include "task_manager.hpp"
+#include "taskactivate.hpp"
 #include "taskmove.hpp"
 #include "taskmovehome.hpp"
 #include "units_manager.hpp"
@@ -258,13 +259,74 @@ void TaskDefenseReserve::PlanNeeds(DefenseArea& area) {
     area.needs[DEFENSE_TYPE_SEA_ANTIAIR] = air - land_air_need;
 }
 
-/* Only an idle member leaves: one in repair, reload, upgrade or an attack stays until that is over.
+/* Only an idle member leaves, a member that waits in a repair shop too: one in repair, reload, upgrade or an attack
+ * stays until that is over.
  */
 bool TaskDefenseReserve::IsReleasable(UnitInfo& unit) {
     Task* const task = unit.GetTask();
 
-    return Task_IsReadyToTakeOrders(&unit) &&
+    return (Task_IsReadyToTakeOrders(&unit) || IsStationed(unit)) &&
            (task == this || (task && task->GetParent() == this && task->GetType() == TaskType_TaskMoveHome));
+}
+
+/* Whether the unit waits stored in a repair shop.
+ */
+bool TaskDefenseReserve::IsStationed(UnitInfo& unit) {
+    return unit.GetOrder() == ORDER_IDLE && unit.GetOrderState() == ORDER_STATE_STORE && unit.GetParent() &&
+           (unit.GetParent()->flags & STATIONARY);
+}
+
+/* An enemy of the type at the site alarms a member that waits in the shop when the member can fire at it and the site
+ * lies within the member's range plus speed of the shop.
+ */
+bool TaskDefenseReserve::IsAlarm(UnitInfo& unit, UnitInfo& shop, Point site, ResourceID target_type) {
+    const int32_t reach =
+        unit.GetBaseValues()->GetAttribute(ATTRIB_RANGE) + unit.GetBaseValues()->GetAttribute(ATTRIB_SPEED);
+
+    return Access_IsValidAttackTargetType(unit.GetUnitType(), target_type) &&
+           Access_GetSquaredDistance(&shop, site) <= reach * reach;
+}
+
+/* Whether an enemy in sight alarms the member at the shop.
+ */
+bool TaskDefenseReserve::IsStationAlarmed(UnitInfo& unit, UnitInfo& shop) {
+    for (auto it = AiPlayer_Teams[m_team].GetSpottedUnits().Begin(),
+              it_end = AiPlayer_Teams[m_team].GetSpottedUnits().End();
+         it != it_end; ++it) {
+        if (AiPlayer_Teams[m_team].IsEnemyTeam((*it).GetUnitTeam()) && (*it).IsVisible() &&
+            IsAlarm(unit, shop, (*it).GetLastPosition(), (*it).GetUnitType())) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* Whether a member of the area can wait stored in the shop: the shop stands in the area and takes the member, it keeps
+ * StationFreeSlots slots free, and no enemy in sight alarms the member there. A member that can fire at aircraft, which
+ * strike and leave within a turn, or that is damaged waits outside.
+ */
+bool TaskDefenseReserve::IsStation(UnitInfo& unit, UnitInfo& shop, int32_t area) {
+    return shop.team == m_team && shop.hits > 0 && (shop.flags & STATIONARY) &&
+           unit.hits == unit.GetBaseValues()->GetAttribute(ATTRIB_HITS) &&
+           !(Access_GetValidAttackTargetTypes(unit.GetUnitType()) & MOBILE_AIR_UNIT) &&
+           IsInsideArea(area, Point(shop.grid_x, shop.grid_y)) &&
+           Access_GetReceiverUnit(&unit, shop.grid_x, shop.grid_y) == &shop &&
+           Access_GetStoredUnitCount(&shop) + StationFreeSlots < shop.GetBaseValues()->GetAttribute(ATTRIB_STORAGE) &&
+           !IsStationAlarmed(unit, shop);
+}
+
+/* Takes a unit out of the repair shop it waits in.
+ */
+void TaskDefenseReserve::LeaveStation(UnitInfo& unit) {
+    SmartPointer<Task> task(new (std::nothrow) TaskActivate(&unit, this, unit.GetParent()));
+
+    AILOG(log, "Station: {} {} leaves {} at [{},{}].",
+          ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data(), unit.unit_id,
+          ResourceManager_GetUnit(unit.GetParent()->GetUnitType()).GetSingularName().data(),
+          unit.GetParent()->grid_x + 1, unit.GetParent()->grid_y + 1);
+
+    TaskManager.AppendTask(*task);
 }
 
 /* The nearest area that needs more of what the manager holds, or -1.
@@ -699,7 +761,14 @@ void TaskDefenseReserve::UpdateMembers() {
     }
 
     for (auto& unit : releases) {
-        TaskManager.ClearUnitTasksAndRemindAvailable(&*unit);
+        if (IsStationed(*unit)) {
+            unit->RemoveTasks();
+
+            LeaveStation(*unit);
+
+        } else {
+            TaskManager.ClearUnitTasksAndRemindAvailable(&*unit);
+        }
     }
 }
 
@@ -857,6 +926,12 @@ void TaskDefenseReserve::EndTurn() {
 
     for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
         managers[i].MaintainDefences(this);
+
+        for (auto it = managers[i].GetUnits().Begin(), it_end = managers[i].GetUnits().End(); it != it_end; ++it) {
+            if (IsStationed(*it) && (*it).GetTask() == this) {
+                Task_RemindMoveFinished(it->Get());
+            }
+        }
     }
 
     obtain_units_task = new (std::nothrow) TaskObtainUnits(this, site);
@@ -902,11 +977,31 @@ bool TaskDefenseReserve::Execute(UnitInfo& unit) {
 
         result = true;
 
+    } else if (IsStationed(unit) && unit.GetTask() == this && IsStationAlarmed(unit, *unit.GetParent())) {
+        LeaveStation(unit);
+
+        result = true;
+
     } else {
         result = false;
     }
 
     return result;
+}
+
+/* A member that waits in a repair shop and that the spotted enemy alarms is reminded, so that it comes out.
+ */
+void TaskDefenseReserve::EventEnemyUnitSpotted(UnitInfo& unit) {
+    if (AiPlayer_Teams[m_team].IsEnemyTeam(unit.team) && unit.IsVisibleToTeam(m_team)) {
+        for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
+            for (auto it = managers[i].GetUnits().Begin(), it_end = managers[i].GetUnits().End(); it != it_end; ++it) {
+                if (IsStationed(*it) && (*it).GetTask() == this &&
+                    IsAlarm(*it, *(*it).GetParent(), Point(unit.grid_x, unit.grid_y), unit.GetUnitType())) {
+                    Task_RemindMoveFinished(it->Get());
+                }
+            }
+        }
+    }
 }
 
 void TaskDefenseReserve::RemoveSelf() {

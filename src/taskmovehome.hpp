@@ -52,6 +52,7 @@ class TaskMoveHome : public Task {
     bool FindRallySite(const RallyPoint& rally, AccessMap& free_cells, AccessMap& reachable, bool is_inside,
                        Point& destination);
     int32_t MoveToRally(TaskAttackReserve& reserve);
+    bool MoveToStation(TaskDefenseReserve& reserve);
     bool MoveToBase();
 
 public:
