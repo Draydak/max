@@ -63,6 +63,32 @@ public:
         int32_t cell_shots;
     };
 
+    /* A unit that stops where enemies can react, with the shots it keeps after its move, which human defenders in
+     * simultaneous play wait for.
+     */
+    struct Stop {
+        Point site;
+        int32_t risk_level;
+        int32_t armor;
+        int32_t hits;
+        int32_t shots;
+    };
+
+    /* The reaction fire that a stop draws.
+     */
+    struct StopResult {
+        int32_t damage;
+        int32_t shots;
+        bool is_destroyed;
+    };
+
+    /* The reaction shots that a defender has left in a simulation.
+     */
+    struct Reactor {
+        const SpottedUnit* record;
+        int32_t shots;
+    };
+
     ThreatModel();
     ~ThreatModel();
 
@@ -82,6 +108,18 @@ public:
      */
     void FindDefenders(Point site, int32_t target_class, int32_t horizon,
                        const std::vector<const SpottedUnit*>& excluded, std::vector<Defender>& defenders) const;
+
+    /* Reaction fire at units that stop one after the other, by the game's rules and the values the model holds. The
+     * reactors carry the shots the defenders have left from stop to stop and from one call to the next.
+     */
+    void SimulateReactions(const std::vector<Stop>& stops, std::vector<Reactor>& reactors,
+                           std::vector<StopResult>& results) const;
+
+    /* Next turn's fire at a unit of the risk level and armor on the site from the defenders not excluded, without the
+     * offset of own support.
+     */
+    int32_t GetNextTurnFire(Point site, int32_t risk_level, int32_t armor,
+                            const std::vector<const SpottedUnit*>& excluded) const;
 
     /* The risk level of a unit type or a unit, the kind of unit a view or a point query is for.
      */
@@ -353,6 +391,9 @@ private:
     int32_t GetDefenderBlock(int32_t grid_x, int32_t grid_y) const;
     int32_t GetCellShots(const Source& source, Point site, int32_t target_class, int32_t horizon) const;
     static Defender MakeDefender(const Source& source, int32_t cell_shots);
+    static bool IsReactingFirst(const Defender& defender, const Defender& other);
+    static bool IsProvoked(const Defender& defender, const Stop& stop);
+    static int32_t GetShotDamage(const Defender& defender, int32_t target_class, int32_t armor);
 
     static int32_t SumTerms(const GroupTerms& group, int32_t index);
     static void SumColumn(const GroupTerms& group, int32_t index, int32_t count, int32_t* sums);

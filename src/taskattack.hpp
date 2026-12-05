@@ -54,6 +54,15 @@ class TaskAttack : public Task {
     const SpottedUnit* fire_target{nullptr};
     int32_t fire_turn{-1};
     int32_t defenders_fire{0};
+    SmartList<UnitInfo> fodder_units;
+    int32_t fodder_turn{-1};
+    int32_t fodder_cost{0};
+
+    enum : uint8_t {
+        STRIKE_NONE,
+        STRIKE_MOVE,
+        STRIKE_HOLD,
+    };
 
     bool EvaluateLandAttack();
     void Finish();
@@ -84,6 +93,12 @@ class TaskAttack : public Task {
     void AssessEnemyUnits();
     void HandOverUnit(UnitInfo& unit, TaskKillUnit& task);
     void AddTargetsWithinReach(SmartList<UnitInfo>& units);
+    uint8_t Strike(Task* task, UnitInfo* unit, Point site);
+    bool SendFodder(UnitInfo* unit, Point site, int32_t site_damage);
+    bool IsFodderMoving();
+    int32_t GetStrikeDamage();
+
+    static void FodderMoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
 public:
     TaskAttack(SpottedUnit* spotted_unit, uint16_t task_priority);

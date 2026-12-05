@@ -231,6 +231,21 @@ public:
      */
     bool IsInEnemySight(UnitInfo* unit, Point site);
 
+    /* Reaction fire at units that stop one after the other, from the threat model; the reactors carry the defenders'
+     * shots left from one call to the next.
+     */
+    void SimulateReactions(const std::vector<ThreatModel::Stop>& stops, std::vector<ThreatModel::Reactor>& reactors,
+                           std::vector<ThreatModel::StopResult>& results);
+
+    /* Next turn's fire at the unit on the site from the threat model, without the excluded records.
+     */
+    int32_t GetNextTurnFire(UnitInfo* unit, Point site, const std::vector<const SpottedUnit*>& excluded);
+
+    /* The damage of the mines that the team knows or suspects on the site to the unit, the threat model's damage
+     * without fire.
+     */
+    int32_t GetMineDamage(UnitInfo* unit, Point site);
+
     void ClearZone(Zone* zone);
     void WithdrawZone(Zone* zone);
     WeightTable GetFilteredWeightTable(ResourceID unit_type, uint16_t flags);

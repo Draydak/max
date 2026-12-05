@@ -3033,6 +3033,44 @@ bool AiPlayer::IsInEnemySight(UnitInfo* unit, Point site) {
     return UpdateThreatModel() && threat_model.IsSeen(site, ThreatModel::GetRiskLevel(unit));
 }
 
+void AiPlayer::SimulateReactions(const std::vector<ThreatModel::Stop>& stops,
+                                 std::vector<ThreatModel::Reactor>& reactors,
+                                 std::vector<ThreatModel::StopResult>& results) {
+    if (UpdateThreatModel()) {
+        threat_model.SimulateReactions(stops, reactors, results);
+
+    } else {
+        results.assign(stops.size(), ThreatModel::StopResult{0, 0, false});
+    }
+}
+
+int32_t AiPlayer::GetNextTurnFire(UnitInfo* unit, Point site, const std::vector<const SpottedUnit*>& excluded) {
+    int32_t result;
+
+    if (UpdateThreatModel()) {
+        result = threat_model.GetNextTurnFire(site, ThreatModel::GetRiskLevel(unit),
+                                              unit->GetBaseValues()->GetAttribute(ATTRIB_ARMOR), excluded);
+
+    } else {
+        result = 0;
+    }
+
+    return result;
+}
+
+int32_t AiPlayer::GetMineDamage(UnitInfo* unit, Point site) {
+    int32_t result;
+
+    if (UpdateThreatModel()) {
+        result = QueryThreatModel(unit, site, CAUTION_LEVEL_NONE);
+
+    } else {
+        result = 0;
+    }
+
+    return result;
+}
+
 // the model's damage on the site; fire at a stealthy unit counts only where an enemy is thought to detect it
 int32_t AiPlayer::QueryThreatModel(UnitInfo* unit, Point site, int32_t caution_level) const {
     return threat_model.GetDamage(site, ThreatModel::GetRiskLevel(unit),

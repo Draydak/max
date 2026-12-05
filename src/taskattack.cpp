@@ -21,7 +21,9 @@
 
 #include "taskattack.hpp"
 
+#include <algorithm>
 #include <format>
+#include <vector>
 
 #include "access.hpp"
 #include "accessmap.hpp"
@@ -668,6 +670,16 @@ bool TaskAttack::MoveCombatUnit(Task* task, UnitInfo* unit) {
                         return true;
                     }
 
+                    const uint8_t strike = Strike(task, unit, site);
+
+                    if (strike == STRIKE_MOVE) {
+                        return true;
+                    }
+
+                    if (strike == STRIKE_HOLD) {
+                        return false;
+                    }
+
                     AILOG_LOG(log, "Attack square found, but it's too dangerous.");
 
                 } else {
@@ -740,6 +752,253 @@ bool TaskAttack::MoveCombatUnit(Task* task, UnitInfo* unit) {
     }
 
     return result;
+}
+
+/* A member that can stop on a strike site ahead of the strike, valued by the reaction shots it draws per cost.
+ */
+struct TaskAttack_Fodder {
+    UnitInfo* unit;
+    Task* task;
+    int32_t cost;
+    int32_t value;
+};
+
+static bool TaskAttack_IsBetterFodder(const TaskAttack_Fodder& fodder, const TaskAttack_Fodder& other) {
+    return fodder.value > other.value || (fodder.value == other.value && fodder.unit->GetId() < other.unit->GetId());
+}
+
+/* The squares of the unit's move to the site, as its speed counts them.
+ */
+static int32_t TaskAttack_GetMoveDistance(UnitInfo* unit, Point site) {
+    return (Access_GetApproximateDistance(Point(unit->grid_x, unit->grid_y), site) + 1) / 2;
+}
+
+/* The shots a unit keeps after its move to the site in this turn, none if the site is beyond its speed.
+ */
+static int32_t TaskAttack_GetShotsAfterMove(UnitInfo* unit, Point site) {
+    UnitValues* const values = unit->GetBaseValues();
+    const int32_t distance = TaskAttack_GetMoveDistance(unit, site);
+    int32_t result = 0;
+
+    if (distance <= unit->speed) {
+        result = unit->shots;
+
+        if (!values->GetAttribute(ATTRIB_MOVE_AND_FIRE) && values->GetAttribute(ATTRIB_SPEED) > 0) {
+            result = std::min(result, ((unit->speed - distance) * values->GetAttribute(ATTRIB_ROUNDS)) /
+                                          values->GetAttribute(ATTRIB_SPEED));
+        }
+    }
+
+    return result;
+}
+
+/* The reaction fire that the unit draws when it stops on the site, after the shots the reactors have spent so far.
+ */
+static ThreatModel::StopResult TaskAttack_SimulateStop(uint16_t team, UnitInfo* unit, Point site,
+                                                       std::vector<ThreatModel::Reactor>& reactors) {
+    const std::vector<ThreatModel::Stop> stops{{site, ThreatModel::GetRiskLevel(unit),
+                                                unit->GetBaseValues()->GetAttribute(ATTRIB_ARMOR), unit->hits,
+                                                TaskAttack_GetShotsAfterMove(unit, site)}};
+    std::vector<ThreatModel::StopResult> results;
+
+    AiPlayer_Teams[team].SimulateReactions(stops, reactors, results);
+
+    return results.front();
+}
+
+/* The team sees the shots of the defenders in its sight fall; the others count with all their shots again.
+ */
+static void TaskAttack_ForgetHiddenReactors(std::vector<ThreatModel::Reactor>& reactors) {
+    std::vector<ThreatModel::Reactor> visible_reactors;
+
+    for (const ThreatModel::Reactor& reactor : reactors) {
+        if (reactor.record->IsVisible()) {
+            visible_reactors.push_back(reactor);
+        }
+    }
+
+    reactors.swap(visible_reactors);
+}
+
+/* A strike on the current target from a site whose fire the unit cannot take otherwise: the unit moves in and fires in
+ * this turn when the mines on the site, the reaction fire it draws there and next turn's fire stay below its hits,
+ * next turn's fire without the target if the attack can destroy it in this turn. While the defenders' reaction shots
+ * are too many, other members stop there first to draw them.
+ */
+uint8_t TaskAttack::Strike(Task* task, UnitInfo* unit, Point site) {
+    SpottedUnit* const target = kill_unit_task->GetSpottedUnit();
+    uint8_t result = STRIKE_NONE;
+
+    if (fodder_turn != GameManager_TurnCounter) {
+        fodder_units.Clear();
+        fodder_turn = GameManager_TurnCounter;
+        fodder_cost = 0;
+    }
+
+    if (TaskAttack_GetShotsAfterMove(unit, site) > 0 && AiAttack_IsValidAttackTarget(unit, *target)) {
+        std::vector<const SpottedUnit*> destroyed;
+
+        if (GetStrikeDamage() >= target->GetHits()) {
+            destroyed.push_back(target);
+        }
+
+        const int32_t mine_damage = AiPlayer_Teams[m_team].GetMineDamage(unit, site);
+        const int32_t next_turn_fire = AiPlayer_Teams[m_team].GetNextTurnFire(unit, site, destroyed);
+
+        if (mine_damage + next_turn_fire < unit->hits) {
+            std::vector<ThreatModel::Reactor> reactors;
+            const int32_t reaction_fire = TaskAttack_SimulateStop(m_team, unit, site, reactors).damage;
+
+            if (mine_damage + reaction_fire + next_turn_fire < unit->hits) {
+                AILOG(log,
+                      "Strike on {} with {} from [{},{}]: mines {}, reaction fire {}, next turn's fire {}{}, hits {}.",
+                      ResourceManager_GetUnit(target->GetUnitType()).GetSingularName().data(),
+                      ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), site.x + 1, site.y + 1,
+                      mine_damage, reaction_fire, next_turn_fire, destroyed.empty() ? "" : " without the target",
+                      unit->hits);
+
+                SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(
+                    unit, task, 0, CAUTION_LEVEL_AVOID_REACTION_FIRE, site, &TaskTransport_MoveFinishedCallback));
+
+                TaskManager.AppendTask(*move_task);
+
+                result = STRIKE_MOVE;
+
+            } else if (IsFodderMoving()) {
+                AILOG(log, "Strike on {} from [{},{}] waits for the units that draw fire.",
+                      ResourceManager_GetUnit(target->GetUnitType()).GetSingularName().data(), site.x + 1, site.y + 1);
+
+                result = STRIKE_HOLD;
+
+            } else if (SendFodder(unit, site, mine_damage + next_turn_fire)) {
+                result = STRIKE_HOLD;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Members stop on the strike site ahead of the unit to draw the defenders' reaction shots, the most shots per cost
+ * first. The first goes when enough of them spend the shots that the team will see fall, and those the simulation
+ * loses in this turn cost no more than the target. They go one at a time, as each stop shows the shots left.
+ */
+bool TaskAttack::SendFodder(UnitInfo* unit, Point site, int32_t site_damage) {
+    const SpottedUnit* const target = kill_unit_task->GetSpottedUnit();
+    const int32_t target_cost = target->GetNormalRateBuildCost();
+    std::vector<TaskAttack_Fodder> candidates;
+    std::vector<ThreatModel::Reactor> reactors;
+    int32_t lost_cost = 0;
+    size_t count = 0;
+    bool is_enough = false;
+    bool result = false;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
+            UnitInfo* const member = it2->Get();
+            const int32_t risk_level = ThreatModel::GetRiskLevel(member);
+
+            if (member != unit && member->speed > 0 && member->hits > 0 && risk_level != 2 && risk_level < 4 &&
+                fodder_units.Find(*member) == fodder_units.End() && member->IsReadyForOrders(it->Get()) &&
+                Task_IsReadyToTakeOrders(member) && TaskAttack_GetMoveDistance(member, site) <= member->speed &&
+                Access_IsAccessible(member->GetUnitType(), m_team, site.x, site.y, AccessModifier_SameClassBlocks)) {
+                std::vector<ThreatModel::Reactor> own_reactors;
+                const ThreatModel::StopResult stop = TaskAttack_SimulateStop(m_team, member, site, own_reactors);
+
+                if (stop.shots > 0) {
+                    const ResourceID unit_type = member->GetUnitType();
+                    const int32_t cost =
+                        std::max(1, UnitInfo_GetNormalRateBuildCost(
+                                        unit_type, member->flags,
+                                        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)));
+
+                    candidates.push_back({member, it->Get(), cost, (stop.shots * 1024) / cost});
+                }
+            }
+        }
+    }
+
+    std::sort(candidates.begin(), candidates.end(), &TaskAttack_IsBetterFodder);
+
+    while (count < candidates.size() && !is_enough && fodder_cost + lost_cost <= target_cost) {
+        if (TaskAttack_SimulateStop(m_team, candidates[count].unit, site, reactors).is_destroyed) {
+            lost_cost += candidates[count].cost;
+        }
+
+        ++count;
+
+        std::vector<ThreatModel::Reactor> known_reactors(reactors);
+
+        TaskAttack_ForgetHiddenReactors(known_reactors);
+
+        is_enough = fodder_cost + lost_cost <= target_cost &&
+                    TaskAttack_SimulateStop(m_team, unit, site, known_reactors).damage + site_damage < unit->hits;
+    }
+
+    if (is_enough) {
+        const TaskAttack_Fodder& fodder = candidates.front();
+
+        AILOG(log, "{} draws the reaction fire at [{},{}] ahead of {}, the first of {} units; losses {}, target {}.",
+              ResourceManager_GetUnit(fodder.unit->GetUnitType()).GetSingularName().data(), site.x + 1, site.y + 1,
+              ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), count, fodder_cost + lost_cost,
+              target_cost);
+
+        SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(fodder.unit, fodder.task, 0, CAUTION_LEVEL_NONE,
+                                                                     site, &FodderMoveFinishedCallback));
+
+        fodder.unit->attack_site = site;
+        fodder_units.PushBack(*fodder.unit);
+        fodder_cost += fodder.cost;
+
+        TaskManager.AppendTask(*move_task);
+
+        result = true;
+    }
+
+    return result;
+}
+
+/* Whether a member sent to draw fire is still on its way.
+ */
+bool TaskAttack::IsFodderMoving() {
+    for (auto it = fodder_units.Begin(), it_end = fodder_units.End(); it != it_end; ++it) {
+        if ((*it).hits > 0 && (*it).GetTask() &&
+            ((*it).GetTask()->GetType() == TaskType_TaskMove || (*it).GetTask()->GetType() == TaskType_TaskFindPath)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* The damage the members can deal to the current target in this turn, without the members sent to draw fire.
+ */
+int32_t TaskAttack::GetStrikeDamage() {
+    const SpottedUnit& target = *kill_unit_task->GetSpottedUnit();
+    int32_t result = 0;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
+            if ((*it2).shots > 0 && (*it2).ammo > 0 && fodder_units.Find(*it2) == fodder_units.End() &&
+                AiAttack_IsValidAttackTarget(it2->Get(), target)) {
+                result += AiPlayer_CalculateProjectedDamage(it2->Get(), target, CAUTION_LEVEL_AVOID_REACTION_FIRE);
+            }
+        }
+    }
+
+    return result;
+}
+
+/* The member that drew fire gets its orders again, and so do the other members, once the reactions are over.
+ */
+void TaskAttack::FodderMoveFinishedCallback(Task* task, UnitInfo* unit, char result) {
+    TaskAttack* const attack_task = dynamic_cast<TaskAttack*>(task->GetParent());
+
+    TaskTransport_MoveFinishedCallback(task, unit, result);
+
+    if (attack_task) {
+        attack_task->MoveUnits();
+    }
 }
 
 bool TaskAttack::IsDestinationReached(UnitInfo* unit) {

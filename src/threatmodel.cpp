@@ -1100,6 +1100,121 @@ void ThreatModel::FindDefenders(Point site, int32_t target_class, int32_t horizo
     }
 }
 
+/* The order in which the game asks defenders to react: by team, then mobile land and sea units, aircraft and buildings,
+ * each list in about the order of its units. A defender that fired keeps firing first, so it fires until it has no shot
+ * left or the unit is destroyed.
+ */
+bool ThreatModel::IsReactingFirst(const Defender& defender, const Defender& other) {
+    const uint32_t flags = defender.record->GetUnitFlags();
+    const uint32_t other_flags = other.record->GetUnitFlags();
+    const int32_t list = (flags & MOBILE_AIR_UNIT) ? 1 : ((flags & STATIONARY) ? 2 : 0);
+    const int32_t other_list = (other_flags & MOBILE_AIR_UNIT) ? 1 : ((other_flags & STATIONARY) ? 2 : 0);
+    bool result;
+
+    if (defender.team != other.team) {
+        result = defender.team < other.team;
+
+    } else if (list != other_list) {
+        result = list < other_list;
+
+    } else {
+        result = defender.record->GetUnitId() < other.record->GetUnitId();
+    }
+
+    return result;
+}
+
+/* Computer defenders and turn based play react to every unit; human defenders in simultaneous play only to a unit with
+ * shots left, taken as in range of one of their units.
+ */
+bool ThreatModel::IsProvoked(const Defender& defender, const Stop& stop) {
+    return UnitsManager_TeamInfo[defender.team].team_type == TEAM_TYPE_COMPUTER ||
+           GameManager_PlayMode == PLAY_MODE_TURN_BASED || stop.shots > 0;
+}
+
+/* The damage of one shot at a unit of the class and armor, as the buckets hold it.
+ */
+int32_t ThreatModel::GetShotDamage(const Defender& defender, int32_t target_class, int32_t armor) {
+    int32_t attack = defender.attack;
+
+    if (target_class == CLASS_SUBMARINE && (defender.unit_type == BOMBER || defender.unit_type == ALNPLANE)) {
+        attack /= 2;
+    }
+
+    return std::max(1, std::max(attack, 1) - armor);
+}
+
+/* A defender's entry among the reactors, which starts with its reaction shots at the cell.
+ */
+static ThreatModel::Reactor& ThreatModel_GetReactor(std::vector<ThreatModel::Reactor>& reactors,
+                                                    const ThreatModel::Defender& defender) {
+    for (ThreatModel::Reactor& reactor : reactors) {
+        if (reactor.record == defender.record) {
+            return reactor;
+        }
+    }
+
+    reactors.push_back({defender.record, defender.cell_shots});
+
+    return reactors.back();
+}
+
+void ThreatModel::SimulateReactions(const std::vector<Stop>& stops, std::vector<Reactor>& reactors,
+                                    std::vector<StopResult>& results) const {
+    std::vector<Defender> defenders;
+
+    results.clear();
+
+    for (const Stop& stop : stops) {
+        const int32_t target_class = GetTargetClass(stop.risk_level);
+        const int32_t index = stop.site.x * height + stop.site.y;
+        StopResult result{0, 0, false};
+
+        if (is_built && stop.site.x >= 0 && stop.site.x < width && stop.site.y >= 0 && stop.site.y < height &&
+            IsDetected(GetGate(stop.risk_level, index), HORIZON_NOW, index)) {
+            FindDefenders(stop.site, target_class, HORIZON_NOW, {}, defenders);
+
+            std::sort(defenders.begin(), defenders.end(), &ThreatModel::IsReactingFirst);
+
+            for (const Defender& defender : defenders) {
+                if (result.damage < stop.hits && IsProvoked(defender, stop)) {
+                    Reactor& reactor = ThreatModel_GetReactor(reactors, defender);
+                    const int32_t damage = GetShotDamage(defender, target_class, stop.armor);
+                    const int32_t shots = std::min(reactor.shots, (stop.hits - result.damage + damage - 1) / damage);
+
+                    reactor.shots -= shots;
+                    result.shots += shots;
+                    result.damage += shots * damage;
+                }
+            }
+
+            result.is_destroyed = result.damage >= stop.hits;
+        }
+
+        results.push_back(result);
+    }
+}
+
+int32_t ThreatModel::GetNextTurnFire(Point site, int32_t risk_level, int32_t armor,
+                                     const std::vector<const SpottedUnit*>& excluded) const {
+    const int32_t index = site.x * height + site.y;
+    int32_t result = 0;
+
+    if (is_built && site.x >= 0 && site.x < width && site.y >= 0 && site.y < height &&
+        IsDetected(GetGate(risk_level, index), HORIZON_NEXT_TURN, index)) {
+        const int32_t target_class = GetTargetClass(risk_level);
+        std::vector<Defender> defenders;
+
+        FindDefenders(site, target_class, HORIZON_NEXT_TURN, excluded, defenders);
+
+        for (const Defender& defender : defenders) {
+            result += defender.cell_shots * GetShotDamage(defender, target_class, armor);
+        }
+    }
+
+    return result;
+}
+
 // the bucket of an attack value; beyond the limit the two closest values share the bucket of the larger one
 uint16_t ThreatModel::FindBucket(int32_t target_class, int32_t group, int32_t attack) {
     const int32_t first = (target_class * GROUP_COUNT + group) * BUCKET_LIMIT;
