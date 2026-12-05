@@ -101,13 +101,16 @@ class TaskManageBuildings : public Task {
     bool IsSiteWithinRadarRange(Point site, int32_t unit_range, TaskCreateBuilding* task);
     void UpdateAccessMap(AccessMap& access_map, TaskCreateBuilding* task);
     bool EvaluateNeedForRadar(AccessMap& access_map, TaskCreateBuilding* task);
-    bool MarkBuildings(AccessMap& access_map, Point& site);
+    bool MarkBuildings(AccessMap& access_map, Point& site, int32_t planned_connector_marker);
     void MarkConnections(AccessMap& access_map, Point site, int32_t value);
     void UpdateConnectors(AccessMap& access_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry);
     int32_t GetConnectionDistance(AccessMap& access_map, Point& site1, Point site2, uint16_t team, int32_t value);
     bool ConnectBuilding(AccessMap& access_map, Point site, int32_t value);
     bool ReconnectBuilding(AccessMap& access_map, Rect* bounds, int32_t value);
     static bool FindMarkedSite(AccessMap& access_map, Rect* bounds);
+    static bool IsConnectionWanted(ResourceID unit_type);
+    static uint16_t GetConnectorPriority(ResourceID unit_type);
+    void RankPlannedConnectors();
 
 public:
     TaskManageBuildings(uint16_t team, Point site);

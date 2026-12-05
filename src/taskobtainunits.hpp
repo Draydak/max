@@ -39,6 +39,7 @@ public:
 
     uint32_t CountInstancesOfUnitType(ResourceID unit_type);
     UnitInfo* FindUnit(ResourceID unit_type, bool mode);
+    Point GetSite() const;
 
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;

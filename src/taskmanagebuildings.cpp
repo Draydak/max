@@ -91,6 +91,8 @@ static bool TaskManageBuildings_IsRepairShop(ResourceID unit_type);
 static Rect TaskManageBuildings_GetShopRing(const Rect& bounds);
 static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds);
 static int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base);
+static void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks,
+                                                     const Rect& bounds, uint16_t task_priority);
 
 static const char* TaskManageBuildings_ConnectionStrings[] = {"empty square",        "planned square",
                                                               "built square",        "connected square",
@@ -158,6 +160,44 @@ void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& boun
     for (int32_t x = ulx; x < lrx; ++x) {
         for (int32_t y = uly; y < lry; ++y) {
             cells[y * ResourceManager_MapSize.x + x] = 1;
+        }
+    }
+}
+
+/* Gives the building in the bounds and the planned connectors and unconnected built squares that join it the priority,
+ * unless they hold a more urgent one.
+ */
+void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks, const Rect& bounds,
+                                              uint16_t task_priority) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    std::vector<Point> cells;
+
+    for (int32_t x = bounds.ulx; x < bounds.lrx; ++x) {
+        for (int32_t y = bounds.uly; y < bounds.lry; ++y) {
+            if (ranks[y * map_width + x] > task_priority) {
+                ranks[y * map_width + x] = task_priority;
+                cells.push_back(Point(x, y));
+            }
+        }
+    }
+
+    while (!cells.empty()) {
+        const Point cell = cells.back();
+
+        cells.pop_back();
+
+        for (int32_t direction = 0; direction < 8; direction += 2) {
+            Point next = cell;
+
+            next += DIRECTION_OFFSETS[direction];
+
+            if (next.x >= 0 && next.x < map_width && next.y >= 0 && next.y < ResourceManager_MapSize.y &&
+                ranks[next.y * map_width + next.x] > task_priority &&
+                (access_map(next.x, next.y) == MARKER_PLANNED_SQUARE ||
+                 access_map(next.x, next.y) == MARKER_BUILT_SQUARE)) {
+                ranks[next.y * map_width + next.x] = task_priority;
+                cells.push_back(next);
+            }
         }
     }
 }
@@ -2055,7 +2095,9 @@ bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreate
     return result;
 }
 
-bool TaskManageBuildings::MarkBuildings(AccessMap& access_map, Point& site) {
+/* Marks the team's buildings, built and under construction, and its connectors, the planned ones with the marker given.
+ */
+bool TaskManageBuildings::MarkBuildings(AccessMap& access_map, Point& site, int32_t planned_connector_marker) {
     ResourceID best_unit_type = INVALID_ID;
     int32_t best_complex_size = 0;
 
@@ -2133,7 +2175,7 @@ bool TaskManageBuildings::MarkBuildings(AccessMap& access_map, Point& site) {
 
             (*it).GetBounds(&bounds);
 
-            access_map(bounds.ulx, bounds.uly) = MARKER_BUILT_SQUARE;
+            access_map(bounds.ulx, bounds.uly) = planned_connector_marker;
         }
     }
 
@@ -2777,7 +2819,7 @@ bool TaskManageBuildings::ReconnectBuildings() {
         AccessMap access_map(world);
         Point site;
 
-        if (MarkBuildings(access_map, site)) {
+        if (MarkBuildings(access_map, site, MARKER_BUILT_SQUARE)) {
             AILOG(log, "Reconnect buildings.");
 
             MarkConnections(access_map, site, MARKER_BUILT_SQUARE);
@@ -2806,10 +2848,7 @@ bool TaskManageBuildings::ReconnectBuildings() {
             result = false;
 
             for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
-                if ((*it).GetUnitType() != CNCT_4W && (*it).GetUnitType() != WTRPLTFM &&
-                    (*it).GetUnitType() != BRIDGE && (*it).GetUnitType() != GUNTURRT &&
-                    (*it).GetUnitType() != ARTYTRRT && (*it).GetUnitType() != ANTIMSSL &&
-                    (*it).GetUnitType() != ANTIAIR && (*it).GetUnitType() != RADAR) {
+                if (IsConnectionWanted((*it).GetUnitType())) {
                     Rect bounds;
 
                     (*it).GetBounds(&bounds);
@@ -2821,11 +2860,7 @@ bool TaskManageBuildings::ReconnectBuildings() {
             }
 
             for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
-                ResourceID unit_type = (*it).GetUnitType();
-
-                if ((*it).IsActivelyBuilding() && unit_type != CNCT_4W && unit_type != WTRPLTFM &&
-                    unit_type != BRIDGE && unit_type != GUNTURRT && unit_type != ARTYTRRT && unit_type != ANTIMSSL &&
-                    unit_type != ANTIAIR && unit_type != RADAR) {
+                if ((*it).IsActivelyBuilding() && IsConnectionWanted((*it).GetUnitType())) {
                     Rect bounds;
 
                     (*it).GetBounds(&bounds);
@@ -2835,6 +2870,8 @@ bool TaskManageBuildings::ReconnectBuildings() {
                     }
                 }
             }
+
+            RankPlannedConnectors();
 
             AILOG_LOG(log, "Finished reconnecting.");
 
@@ -2847,6 +2884,80 @@ bool TaskManageBuildings::ReconnectBuildings() {
     }
 
     return result;
+}
+
+/* Whether the connection assistant joins a building of the type to its complex.
+ */
+bool TaskManageBuildings::IsConnectionWanted(ResourceID unit_type) {
+    return unit_type != CNCT_4W && unit_type != WTRPLTFM && unit_type != BRIDGE && unit_type != GUNTURRT &&
+           unit_type != ARTYTRRT && unit_type != ANTIMSSL && unit_type != ANTIAIR && unit_type != RADAR;
+}
+
+/* The rank of the connectors that join a finished building of the type to its complex: high when the building uses
+ * materials or workers of the complex, medium otherwise.
+ */
+uint16_t TaskManageBuildings::GetConnectorPriority(ResourceID unit_type) {
+    uint16_t result = TASK_PRIORITY_BUILDING_CONNECTOR;
+
+    if (Cargo_GetRawConsumptionRate(unit_type, 1) <= 0 && Cargo_GetLifeConsumptionRate(unit_type) <= 0) {
+        result += TASK_PRIORITY_OFFSET_CONNECTOR;
+    }
+
+    return result;
+}
+
+/* Gives every planned connector the rank of the most urgent unconnected finished building it serves, the low rank when
+ * it serves none, which leaves buildings under construction to the low rank. A connector serves the buildings it joins
+ * to, alone or with other planned connectors and unconnected built squares.
+ */
+void TaskManageBuildings::RankPlannedConnectors() {
+    const World* world = ResourceManager_GetActiveWorld();
+    AccessMap access_map(world);
+    Point site;
+
+    AILOG(log, "Rank planned connectors.");
+
+    if (MarkBuildings(access_map, site, MARKER_PLANNED_SQUARE)) {
+        const uint16_t low_priority = TASK_PRIORITY_BUILDING_CONNECTOR + 2 * TASK_PRIORITY_OFFSET_CONNECTOR;
+        std::vector<uint16_t> ranks(ResourceManager_MapSize.x * ResourceManager_MapSize.y, UINT16_MAX);
+
+        MarkConnections(access_map, site, MARKER_BUILT_SQUARE);
+
+        for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+            if (IsConnectionWanted((*it).GetUnitType())) {
+                Rect bounds;
+
+                (*it).GetBounds(&bounds);
+
+                if (access_map(bounds.ulx, bounds.uly) == MARKER_BUILT_SQUARE) {
+                    TaskManageBuildings_RankServedConnectors(access_map, ranks, bounds,
+                                                             GetConnectorPriority((*it).GetUnitType()));
+                }
+            }
+        }
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if ((*it).GetUnitType() == CNCT_4W) {
+                Rect bounds;
+                uint16_t task_priority;
+
+                (*it).GetBounds(&bounds);
+
+                task_priority = ranks[bounds.uly * ResourceManager_MapSize.x + bounds.ulx];
+
+                if (task_priority == UINT16_MAX) {
+                    task_priority = low_priority;
+                }
+
+                if ((*it).GetPriority() != task_priority) {
+                    AILOG_LOG(log, "Connector at [{},{}]: priority {:#x} to {:#x}.", bounds.ulx + 1, bounds.uly + 1,
+                              (*it).GetPriority(), task_priority);
+
+                    (*it).SetPriority(task_priority);
+                }
+            }
+        }
+    }
 }
 
 void TaskManageBuildings::CheckWorkers() {

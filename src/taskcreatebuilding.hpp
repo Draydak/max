@@ -42,6 +42,10 @@ class TaskCreateBuilding : public TaskCreate {
 
     bool IsWantedByParent();
     void RequestBuilder();
+    bool IsBuilderRequestReady();
+    bool IsSiteTaken();
+    void ReleaseBuilder();
+    Task* GetSitePreparation();
     void AbandonSite();
     bool BuildRoad();
     void ClearSite();

@@ -572,13 +572,25 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
                     }
                 }
 
+                const bool is_builder =
+                    !(unit->flags & STATIONARY) && !Builder_GetBuildableUnits(unit->team, unit->GetUnitType()).empty();
+                int32_t request_distance{INT32_MAX};
+
                 for (auto it = unit_requests.Begin(), it_end = unit_requests.End(); it != it_end; ++it) {
                     if ((*it).GetTeam() == unit->team) {
                         /* a request whose parent no longer needs units takes none, it drops itself at its turn end */
-                        if ((!obtain_units_task || (*it).ComparePriority(task_priority) < 0) &&
-                            (*it).CountInstancesOfUnitType(unit->GetUnitType()) && (*it).IsNeeded()) {
-                            obtain_units_task = *it;
-                            task_priority = obtain_units_task->GetPriority();
+                        if ((*it).CountInstancesOfUnitType(unit->GetUnitType()) && (*it).IsNeeded()) {
+                            const Point site = (*it).GetSite();
+                            const int32_t distance =
+                                Access_GetApproximateDistance(site.x - unit->grid_x, site.y - unit->grid_y);
+
+                            if (!obtain_units_task || (*it).ComparePriority(task_priority) < 0 ||
+                                (is_builder && (*it).ComparePriority(task_priority) == 0 &&
+                                 distance < request_distance)) {
+                                obtain_units_task = *it;
+                                task_priority = obtain_units_task->GetPriority();
+                                request_distance = distance;
+                            }
                         }
                     }
                 }

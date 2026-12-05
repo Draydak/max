@@ -104,6 +104,7 @@ enum : uint16_t {
                                                // further bridge of the chain adds +1 on top
     TASK_PRIORITY_OFFSET_CENSUS_SLACK = 0xFA,  // added to the query priority when censusing pending work, so peers up
                                                // to ~one tier less urgent still count against the cap
+    TASK_PRIORITY_OFFSET_CONNECTOR = 0x40,     // added once for a medium, twice for a low ranked connector
 
     // Emergency reactions (most urgent)
     TASK_PRIORITY_EMERGENCY = 0x0000,       // retreat from danger, clear a landing zone, terrain bookkeeping

@@ -145,6 +145,10 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
     return selected_unit;
 }
 
+/* The site the units are wanted at.
+ */
+Point TaskObtainUnits::GetSite() const { return point; }
+
 uint16_t TaskObtainUnits::GetPriority() const {
     uint16_t flags;
 
