@@ -34,6 +34,7 @@
 #include "sitemarker.hpp"
 #include "survey.hpp"
 #include "task_manager.hpp"
+#include "taskactivate.hpp"
 #include "taskconnectionassistant.hpp"
 #include "taskcreatebuilding.hpp"
 #include "taskcreateunit.hpp"
@@ -93,6 +94,7 @@ static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rec
 static int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base);
 static void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks,
                                                      const Rect& bounds, uint16_t task_priority);
+static bool TaskManageBuildings_IsShut(UnitInfo& building);
 
 static const char* TaskManageBuildings_ConnectionStrings[] = {"empty square",        "planned square",
                                                               "built square",        "connected square",
@@ -200,6 +202,33 @@ void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector
             }
         }
     }
+}
+
+/* Whether a unit type the building makes that moves on land, which a bridge would let out, has no cell around the
+ * building to be activated to. The team's own units are moved off such cells, so they do not block them.
+ */
+bool TaskManageBuildings_IsShut(UnitInfo& building) {
+    const std::vector<Point> cells = TaskActivate_GetExitCells(&building);
+
+    for (const auto unit_type : Builder_GetBuildableUnits(building.team, building.GetUnitType())) {
+        if (ResourceManager_GetUnit(unit_type).GetLandType() & SURFACE_TYPE_LAND) {
+            bool has_exit = false;
+
+            for (const Point& cell : cells) {
+                if (Access_IsAccessible(unit_type, building.team, cell.x, cell.y,
+                                        AccessModifier_EnemySameClassBlocks)) {
+                    has_exit = true;
+                    break;
+                }
+            }
+
+            if (!has_exit) {
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 TaskManageBuildings::TaskManageBuildings(uint16_t team, Point site)
@@ -2618,6 +2647,7 @@ void TaskManageBuildings::BeginTurn() {
 
     MouseEvent::ProcessInput();
     CheckNeeds();
+    OpenShutFactories();
 
     if (!IsScheduledForTurnEnd()) {
         TaskManager.AppendReminder(new (std::nothrow) class RemindTurnEnd(*this));
@@ -2959,6 +2989,59 @@ void TaskManageBuildings::RankPlannedConnectors() {
 
                     (*it).SetPriority(task_priority);
                 }
+            }
+        }
+    }
+}
+
+/* A finished building that a unit type it makes cannot leave gets one of the bridges planned around it raised to the
+ * rank of the connectors that join finished buildings, the one whose site its builders take the least damage at.
+ */
+void TaskManageBuildings::OpenShutFactories() {
+    const ResourceID builder_type = Builder_GetBuilderType(m_team, BRIDGE);
+
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+        if (builder_type != INVALID_ID && TaskManageBuildings_IsShut(*it)) {
+            int16_t** damage_potential_map =
+                AiPlayer_Teams[m_team].GetDamagePotentialMap(builder_type, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
+            TaskCreateBuilding* best_task{nullptr};
+            int32_t best_damage{INT32_MAX};
+            bool is_raised{false};
+            Rect bounds;
+            Rect ring;
+
+            (*it).GetBounds(&bounds);
+
+            rect_init(&ring, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1);
+
+            for (auto task = tasks.Begin(), task_end = tasks.End(); task != task_end; ++task) {
+                Point site = (*task).DeterminePosition();
+
+                if ((*task).GetUnitType() == BRIDGE && !(*task).IsActivelyBuilding() &&
+                    Access_IsInsideBounds(&ring, &site)) {
+                    if ((*task).GetPriority() <= TASK_PRIORITY_BUILDING_CONNECTOR) {
+                        is_raised = true;
+
+                    } else {
+                        const int32_t damage = damage_potential_map ? damage_potential_map[site.x][site.y] : 0;
+
+                        if (!best_task || damage < best_damage) {
+                            best_task = task->Get();
+                            best_damage = damage;
+                        }
+                    }
+                }
+            }
+
+            if (!is_raised && best_task) {
+                const Point site = best_task->DeterminePosition();
+
+                AILOG(log, "{} at [{},{}] has no exit, bridge at [{},{}]: priority {:#x} to {:#x}.",
+                      ResourceManager_GetUnit((*it).GetUnitType()).GetSingularName().data(), bounds.ulx + 1,
+                      bounds.uly + 1, site.x + 1, site.y + 1, best_task->GetPriority(),
+                      static_cast<uint16_t>(TASK_PRIORITY_BUILDING_CONNECTOR));
+
+                best_task->Prioritize(TASK_PRIORITY_BUILDING_CONNECTOR);
             }
         }
     }

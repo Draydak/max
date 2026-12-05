@@ -1312,6 +1312,18 @@ void TaskCreateBuilding::ReleaseBuilder() {
     }
 }
 
+/* Gives the task and its pending requests for a builder the priority, as a request keeps the priority it was made with.
+ */
+void TaskCreateBuilding::Prioritize(uint16_t priority) {
+    SetPriority(priority);
+
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetType() == TaskType_TaskObtainUnits && (*it).GetParent() == this) {
+            (*it).SetPriority(priority);
+        }
+    }
+}
+
 /* The first child task the site waits for: a water platform, a mine removal or a rubble removal. Bridges are not
  * waited for, the builders cross water.
  */

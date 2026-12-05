@@ -90,6 +90,7 @@ public:
     void EventZoneCleared(Zone* zone, bool status);
     bool IsActivelyBuilding();
     bool HasCommittedToSite();
+    void Prioritize(uint16_t priority);
 
     int32_t EstimateBuildTime();
 };

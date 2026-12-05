@@ -115,6 +115,7 @@ class TaskManageBuildings : public Task {
     static bool IsConnectionWanted(ResourceID unit_type);
     static uint16_t GetConnectorPriority(ResourceID unit_type);
     void RankPlannedConnectors();
+    void OpenShutFactories();
 
 public:
     TaskManageBuildings(uint16_t team, Point site);
