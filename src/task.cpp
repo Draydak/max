@@ -160,54 +160,11 @@ bool Task_ShouldReserveShot(UnitInfo* unit, Point site) {
     bool result;
 
     if (unit->shots > 0 && !unit->GetBaseValues()->GetAttribute(ATTRIB_MOVE_AND_FIRE)) {
+        const ThreatModel* const model = AiPlayer_Teams[unit->team].GetThreatModel();
+        const int32_t risk_level = ThreatModel::GetRiskLevel(unit);
         int32_t unit_range = 0;
-        bool relevant_teams[PLAYER_TEAM_MAX - 1];
-        int32_t team;
 
-        for (team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
-            if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_NONE) {
-                if ((unit->GetUnitType() == SUBMARNE || unit->GetUnitType() == CLNTRANS) &&
-                    Access_GetModifiedSurfaceType(site.x, site.y) == SURFACE_TYPE_WATER &&
-                    !unit->IsDetectedByTeam(team)) {
-                    if (UnitsManager_TeamInfo[team].heat_map &&
-                        UnitsManager_TeamInfo[team].heat_map->GetStealthSea(site.x, site.y)) {
-                        relevant_teams[team] = true;
-
-                    } else {
-                        relevant_teams[team] = false;
-                    }
-
-                } else if (unit->GetUnitType() == COMMANDO && !unit->IsDetectedByTeam(team)) {
-                    if (UnitsManager_TeamInfo[team].heat_map &&
-                        UnitsManager_TeamInfo[team].heat_map->GetStealthLand(site.x, site.y)) {
-                        relevant_teams[team] = true;
-
-                    } else {
-                        relevant_teams[team] = false;
-                    }
-
-                } else {
-                    if (UnitsManager_TeamInfo[team].heat_map &&
-                        UnitsManager_TeamInfo[team].heat_map->GetComplete(site.x, site.y)) {
-                        relevant_teams[team] = true;
-
-                    } else {
-                        relevant_teams[team] = false;
-                    }
-                }
-
-            } else {
-                relevant_teams[team] = false;
-            }
-        }
-
-        for (team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
-            if (relevant_teams[team] && team != unit->team) {
-                break;
-            }
-        }
-
-        if (team != PLAYER_TEAM_ALIEN) {
+        if (model && model->IsSeen(site, risk_level)) {
             AILOG(log, "Determine if {} should reserve a shot at [{},{}].",
                   ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), site.x + 1, site.y + 1);
 
@@ -219,7 +176,8 @@ bool Task_ShouldReserveShot(UnitInfo* unit, Point site) {
                     UnitValues* unit_values = (*it).GetValues();
                     int32_t spotted_unit_range = unit_values->GetAttribute(ATTRIB_RANGE);
 
-                    if ((*it).GetAmmo() > 0 && relevant_teams[(*it).GetUnitTeam()] && spotted_unit_range > unit_range &&
+                    if ((*it).GetAmmo() > 0 && model->IsSeenByTeam(site, risk_level, (*it).GetUnitTeam()) &&
+                        spotted_unit_range > unit_range &&
                         Access_IsValidAttackTarget(spotted_unit_type, unit->GetUnitType(), site)) {
                         int32_t unit_distance = Access_GetSquaredDistance(unit, (*it).GetLastPosition());
                         int32_t attack_distance = spotted_unit_range + unit_values->GetAttribute(ATTRIB_ATTACK_RADIUS);

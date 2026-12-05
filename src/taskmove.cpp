@@ -406,21 +406,9 @@ void TaskMove::AttemptTransport() {
         if ((passenger->GetUnitType() == COMMANDO || passenger->GetUnitType() == INFANTRY) &&
             (FindUnit(&UnitsManager_MobileLandSeaUnits, m_team, CLNTRANS) ||
              FindUnit(&UnitsManager_StationaryUnits, m_team, LIGHTPLT))) {
-            int32_t team_id;
+            const ThreatModel* const model = AiPlayer_Teams[m_team].GetThreatModel();
 
-            for (team_id = PLAYER_TEAM_RED; team_id < PLAYER_TEAM_MAX - 1; ++team_id) {
-                if (UnitsManager_TeamInfo[team_id].team_type != TEAM_TYPE_NONE) {
-                    if (team_id != m_team) {
-                        if (UnitsManager_TeamInfo[team_id].heat_map &&
-                            UnitsManager_TeamInfo[team_id].heat_map->GetComplete(passenger->grid_x, passenger->grid_y) >
-                                0) {
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (team_id == PLAYER_TEAM_MAX - 1) {
+            if (!model || !model->IsInSight(Point(passenger->grid_x, passenger->grid_y))) {
                 AttemptTransportType(CLNTRANS);
 
                 return;

@@ -1557,6 +1557,22 @@ bool ThreatModel::IsInSight(Point site) const {
     return result;
 }
 
+/* Whether the team is thought to see a unit of the risk level on the site now: its sight reaches the site, and a
+ * stealthy unit is thought detected there. Detection is one plane for every enemy team.
+ */
+bool ThreatModel::IsSeenByTeam(Point site, int32_t risk_level, uint16_t team) const {
+    bool result = false;
+
+    if (is_built && team < PLAYER_TEAM_MAX && site.x >= 0 && site.x < width && site.y >= 0 && site.y < height) {
+        const int32_t index = site.x * height + site.y;
+        const std::vector<int16_t>& plane = sight_planes[team * HORIZON_COUNT + HORIZON_NOW];
+
+        result = !plane.empty() && plane[index] > 0 && IsDetected(GetGate(risk_level, index), HORIZON_NOW, index);
+    }
+
+    return result;
+}
+
 /* A suspected mine of the column changed, so the views that read the mine belief compute the column again.
  */
 void ThreatModel::ChangeMineBelief(int32_t grid_x) {
