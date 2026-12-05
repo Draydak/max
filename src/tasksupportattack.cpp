@@ -77,7 +77,7 @@ void TaskSupportAttack::ObtainUnits(uint32_t unit_flags_) {
         SmartPointer<TaskObtainUnits> obtain_units_task(new (std::nothrow) TaskObtainUnits(this, DeterminePosition()));
 
         if (!needs_supply_unit && unit_type1 == INVALID_ID) {
-            if (unit_flags & MOBILE_SEA_UNIT) {
+            if ((unit_flags & MOBILE_SEA_UNIT) && !(unit_flags & MOBILE_LAND_UNIT)) {
                 unit_type1 = CARGOSHP;
 
             } else {

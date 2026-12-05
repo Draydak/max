@@ -274,12 +274,7 @@ void TaskAttack::Init() {
 
 void TaskAttack::BeginTurn() {
     if (op_state == ATTACK_STATE_INIT || !Randomizer_Generate(21)) {
-        if (EvaluateLandAttack()) {
-            access_flags = MOBILE_AIR_UNIT | MOBILE_LAND_UNIT;
-
-        } else {
-            access_flags = MOBILE_AIR_UNIT | MOBILE_SEA_UNIT;
-        }
+        unit_domains = EvaluateUnitDomains();
     }
 
     AssessEnemyUnits();
@@ -1067,11 +1062,24 @@ int32_t TaskAttack::GetKillZoneLoss(const SpottedUnit* target, uint32_t domains)
                                                          target->GetUnitTeam());
 }
 
-/* With recruitable land and sea units both, each side's value counts less its losses near the target.
+/* Whether the losses of every team near the target were more at sea than on land, at least a kill zone's loss.
  */
-bool TaskAttack::EvaluateLandAttack() {
+bool TaskAttack::IsInSeaKillZone(const SpottedUnit* target) {
+    const KillZoneMap& kill_zones = AiPlayer_Teams[m_team].GetKillZones();
+    const int32_t sea_loss = kill_zones.GetLoss(target->GetLastPosition(), KillZoneRange, MOBILE_SEA_UNIT);
+    const int32_t land_loss = kill_zones.GetLoss(target->GetLastPosition(), KillZoneRange, MOBILE_LAND_UNIT);
+
+    return sea_loss >= KillZoneMap::ZoneLoss && sea_loss > land_loss;
+}
+
+/* The unit domains of the attack. Where ships can reach the target, recruitable ships attack a target in a sea kill
+ * zone first; otherwise the side whose recruitable units are worth more attacks, with land and sea units both counted
+ * less their losses near the target. Recruitable ships join a land attack, and a naval attack whose recruitable ships
+ * are worth one attack's share goes without air units.
+ */
+uint32_t TaskAttack::EvaluateUnitDomains() {
     SpottedUnit* target = nullptr;
-    bool result;
+    uint32_t result;
 
     AILOG(log, "Task Attack: Deciding if land attack is possible.");
 
@@ -1158,17 +1166,47 @@ bool TaskAttack::EvaluateLandAttack() {
             AILOG_LOG(log, "Land unit value: {}, sea unit value {}", worth_of_land_units, worth_of_sea_units);
 
             if (worth_of_sea_units > 0 || worth_of_land_units > 0) {
-                if (worth_of_sea_units > 0 && worth_of_land_units > 0) {
-                    const int32_t land_loss = GetKillZoneLoss(target, MOBILE_LAND_UNIT);
-                    const int32_t sea_loss = GetKillZoneLoss(target, MOBILE_SEA_UNIT);
+                bool is_land_attack;
 
-                    AILOG_LOG(log, "Lost near the target: land units {}, sea units {}", land_loss, sea_loss);
+                if (worth_of_sea_units > 0 && IsInSeaKillZone(target)) {
+                    AILOG_LOG(log, "Naval attack first, the target lies in a sea kill zone.");
 
-                    worth_of_land_units -= land_loss;
-                    worth_of_sea_units -= sea_loss;
+                    is_land_attack = false;
+
+                } else {
+                    int32_t land_value = worth_of_land_units;
+                    int32_t sea_value = worth_of_sea_units;
+
+                    if (land_value > 0 && sea_value > 0) {
+                        const int32_t land_loss = GetKillZoneLoss(target, MOBILE_LAND_UNIT);
+                        const int32_t sea_loss = GetKillZoneLoss(target, MOBILE_SEA_UNIT);
+
+                        AILOG_LOG(log, "Lost near the target: land units {}, sea units {}", land_loss, sea_loss);
+
+                        land_value -= land_loss;
+                        sea_value -= sea_loss;
+                    }
+
+                    is_land_attack = land_value > sea_value;
                 }
 
-                result = worth_of_land_units > worth_of_sea_units;
+                if (is_land_attack) {
+                    result = MOBILE_AIR_UNIT | MOBILE_LAND_UNIT;
+
+                    if (worth_of_sea_units > 0) {
+                        AILOG_LOG(log, "Ships join the land attack.");
+
+                        result |= MOBILE_SEA_UNIT;
+                    }
+
+                } else if (worth_of_sea_units >= AiPlayer_Teams[m_team].GetAttackValueShare()) {
+                    AILOG_LOG(log, "Naval attack without air units.");
+
+                    result = MOBILE_SEA_UNIT;
+
+                } else {
+                    result = MOBILE_AIR_UNIT | MOBILE_SEA_UNIT;
+                }
 
             } else {
                 for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
@@ -1177,7 +1215,7 @@ bool TaskAttack::EvaluateLandAttack() {
                         stationary_unit_present = true;
 
                         if (access_map((*it).grid_x, (*it).grid_y) == 3) {
-                            return true;
+                            return MOBILE_AIR_UNIT | MOBILE_LAND_UNIT;
                         }
                     }
                 }
@@ -1186,22 +1224,22 @@ bool TaskAttack::EvaluateLandAttack() {
                     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
                          it != it_end; ++it) {
                         if ((*it).team == m_team && access_map((*it).grid_x, (*it).grid_y) == 3) {
-                            return true;
+                            return MOBILE_AIR_UNIT | MOBILE_LAND_UNIT;
                         }
                     }
                 }
 
-                result = false;
+                result = MOBILE_AIR_UNIT | MOBILE_SEA_UNIT;
             }
 
         } else {
             AILOG_LOG(log, "Must attack via land, targets are not near water");
 
-            result = true;
+            result = MOBILE_AIR_UNIT | MOBILE_LAND_UNIT;
         }
 
     } else {
-        result = true;
+        result = MOBILE_AIR_UNIT | MOBILE_LAND_UNIT;
     }
 
     return result;
@@ -1217,7 +1255,7 @@ void TaskAttack::AvoidAirKillZone() {
         target = primary_targets[i].GetSpottedUnit();
     }
 
-    if (target) {
+    if (target && (access_flags & MOBILE_AIR_UNIT)) {
         const int32_t air_loss = GetKillZoneLoss(target, MOBILE_AIR_UNIT);
 
         if (air_loss >= KillZoneMap::ZoneLoss) {
@@ -1474,16 +1512,16 @@ void TaskAttack::UpdateReconUnit() {
 
         AILOG_LOG(log, "Choose proper spotting unit.");
 
-        if (access_flags & MOBILE_SEA_UNIT) {
-            if (!FindReconUnit(FASTBOAT, safe_ground_distance) && !FindReconUnit(AWAC, safe_air_distance)) {
-                RequestReconUnit(FASTBOAT, safe_ground_distance);
-                RequestReconUnit(AWAC, safe_air_distance);
-            }
-
-        } else if (access_flags & MOBILE_LAND_UNIT) {
+        if (access_flags & MOBILE_LAND_UNIT) {
             if (!FindReconUnit(SCOUT, safe_ground_distance) && !FindReconUnit(SCANNER, safe_ground_distance) &&
                 !FindReconUnit(AWAC, safe_air_distance) && !RequestReconUnit(SCOUT, safe_ground_distance)) {
                 RequestReconUnit(SCANNER, safe_ground_distance);
+                RequestReconUnit(AWAC, safe_air_distance);
+            }
+
+        } else if (access_flags & MOBILE_SEA_UNIT) {
+            if (!FindReconUnit(FASTBOAT, safe_ground_distance) && !FindReconUnit(AWAC, safe_air_distance)) {
+                RequestReconUnit(FASTBOAT, safe_ground_distance);
                 RequestReconUnit(AWAC, safe_air_distance);
             }
 
@@ -1656,7 +1694,7 @@ bool TaskAttack::MoveUnit(Task* task, UnitInfo* unit, Point site, int32_t cautio
                                     if (distance < minimum_distance &&
                                         !(info_map[position.x][position.y] & INFO_MAP_CLEAR_OUT_ZONE) &&
                                         map.Search(position)) {
-                                        if ((!(access_flags & MOBILE_LAND_UNIT) ||
+                                        if ((!(access_flags & MOBILE_LAND_UNIT) || !(unit->flags & MOBILE_LAND_UNIT) ||
                                              Access_GetModifiedSurfaceType(position.x, position.y) !=
                                                  SURFACE_TYPE_WATER) &&
                                             Access_IsAccessible(unit->GetUnitType(), m_team, position.x, position.y,
@@ -2022,10 +2060,13 @@ bool TaskAttack::PlanMoveForReconUnit() {
     return result;
 }
 
+/* Ships do not lead an attack that takes land units, which could not follow them.
+ */
 bool TaskAttack::IsViableLeader(UnitInfo* unit) {
     bool result;
 
-    if (unit->hits > 0) {
+    if (unit->hits > 0 &&
+        (!(access_flags & MOBILE_LAND_UNIT) || (unit->flags & (MOBILE_LAND_UNIT | MOBILE_AIR_UNIT)))) {
         if (kill_unit_task && kill_unit_task->GetSpottedUnit()) {
             if (kill_unit_task->GetSpottedUnit()->IsVisible()) {
                 if (unit->GetUnitType() == COMMANDO || unit->GetUnitType() == SUBMARNE) {
@@ -2412,7 +2453,7 @@ void TaskAttack::AssessEnemyUnits() {
 
     AILOG(log, "Assess which enemy units protect primary targets.");
 
-    access_flags |= MOBILE_AIR_UNIT;
+    access_flags = unit_domains;
 
     AvoidAirKillZone();
 

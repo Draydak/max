@@ -47,6 +47,8 @@ class TaskAttack : public Task {
     SmartPointer<UnitInfo> leader;
     SmartPointer<Task> leader_task;
     uint32_t access_flags;
+    // the domains chosen for the attack, which the air units leave in a turn when they would die near the target
+    uint32_t unit_domains{MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT};
     SmartPointer<UnitInfo> recon_unit;
     SmartObjectArray<ResourceID> managed_unit_types;
     bool attack_zone_reached;
@@ -69,7 +71,8 @@ class TaskAttack : public Task {
     static constexpr int32_t KillZoneRange{10};
 
     int32_t GetKillZoneLoss(const SpottedUnit* target, uint32_t domains);
-    bool EvaluateLandAttack();
+    bool IsInSeaKillZone(const SpottedUnit* target);
+    uint32_t EvaluateUnitDomains();
     void AvoidAirKillZone();
     void Finish();
     bool RequestReconUnit(ResourceID unit_type, int32_t safe_distance);

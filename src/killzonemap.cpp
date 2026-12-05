@@ -116,6 +116,10 @@ int32_t KillZoneMap::GetLoss(Point site, int32_t range, uint32_t domains, uint16
     return result;
 }
 
+int32_t KillZoneMap::GetLoss(Point site, int32_t range, uint32_t domains) const {
+    return GetLoss(site, range, domains, TeamCount);
+}
+
 int32_t KillZoneMap::GetLoss(Point site, int32_t range) const {
     int32_t result = 0;
 

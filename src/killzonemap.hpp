@@ -66,6 +66,10 @@ public:
      */
     int32_t GetLoss(Point site, int32_t range, uint32_t domains, uint16_t excluded_team) const;
 
+    /* The losses of every team in the domains in the blocks within the range of the site.
+     */
+    int32_t GetLoss(Point site, int32_t range, uint32_t domains) const;
+
     /* The losses of every team and domain in the blocks within the range of the site.
      */
     int32_t GetLoss(Point site, int32_t range) const;
