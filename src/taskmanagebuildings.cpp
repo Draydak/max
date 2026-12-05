@@ -943,6 +943,10 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
             cargo_total = -Access_GetApproximateDistance(site, building_site);
         }
 
+        if (!TaskManageBuildings_IsRepairShop(unit_type)) {
+            cargo_total -= AiPlayer_Teams[m_team].GetKillZones().GetLoss(site, SiteKillZoneRange);
+        }
+
         marker = construction_map[site.x][site.y];
 
         switch (marker) {

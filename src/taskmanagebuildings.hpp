@@ -30,6 +30,10 @@
 class AccessMap;
 
 class TaskManageBuildings : public Task {
+    /* A site costs half a cell of distance per material lost within this many cells, a repair shop site nothing.
+     */
+    static constexpr int32_t SiteKillZoneRange{4};
+
     Point building_site;
     SmartList<UnitInfo> units;
     SmartList<TaskCreateBuilding> tasks;

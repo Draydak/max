@@ -64,7 +64,13 @@ class TaskAttack : public Task {
         STRIKE_HOLD,
     };
 
+    /* The losses within this many cells of a target count for the attack's unit domains.
+     */
+    static constexpr int32_t KillZoneRange{10};
+
+    int32_t GetKillZoneLoss(const SpottedUnit* target, uint32_t domains);
     bool EvaluateLandAttack();
+    void AvoidAirKillZone();
     void Finish();
     bool RequestReconUnit(ResourceID unit_type, int32_t safe_distance);
     bool FindReconUnit(ResourceID unit_type, int32_t safe_distance);

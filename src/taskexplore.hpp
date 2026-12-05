@@ -30,6 +30,7 @@ class TaskExplore : public TaskAbstractSearch {
     Point home;
 
     bool HasShipyard() const;
+    void RequestTypes(uint32_t surfaces);
 
 public:
     TaskExplore(uint16_t team, Point point);

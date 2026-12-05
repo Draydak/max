@@ -359,6 +359,18 @@ void Ai_RemoveUnit(UnitInfo* unit) {
     TaskManager.RemoveDestroyedUnit(unit);
 }
 
+/* A unit was destroyed in combat; the computers note the loss on their kill zone maps.
+ */
+void Ai_UnitLost(UnitInfo* unit) {
+    if (!(unit->flags & GROUND_COVER)) {
+        for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
+            if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
+                AiPlayer_Teams[team].UnitLost(unit);
+            }
+        }
+    }
+}
+
 void Ai_UnitSpotted(UnitInfo* unit, uint16_t team) {
     if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER && (unit->flags & SELECTABLE)) {
         AiPlayer_Teams[team].UnitSpotted(unit);

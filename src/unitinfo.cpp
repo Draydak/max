@@ -1602,6 +1602,7 @@ void UnitInfo::AttackUnit(UnitInfo* enemy, int32_t attack_potential, int32_t dir
             RemoveTasks();
             RemoveDelayedTasks();
 
+            Ai_UnitLost(this);
             Ai_RemoveUnit(this);
 
             if (unit_type == INFANTRY || unit_type == COMMANDO) {

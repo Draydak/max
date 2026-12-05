@@ -1060,6 +1060,15 @@ UnitInfo* TaskAttack::DetermineLeader() {
     return result;
 }
 
+/* The losses of the domains near the target that the team knows of, without the losses of the target's team.
+ */
+int32_t TaskAttack::GetKillZoneLoss(const SpottedUnit* target, uint32_t domains) {
+    return AiPlayer_Teams[m_team].GetKillZones().GetLoss(target->GetLastPosition(), KillZoneRange, domains,
+                                                         target->GetUnitTeam());
+}
+
+/* With recruitable land and sea units both, each side's value counts less its losses near the target.
+ */
 bool TaskAttack::EvaluateLandAttack() {
     SpottedUnit* target = nullptr;
     bool result;
@@ -1138,10 +1147,10 @@ bool TaskAttack::EvaluateLandAttack() {
                     Task_IsRecruitable(it->Get(), m_team, task_priority) &&
                     weight_table.GetWeight((*it).GetUnitType())) {
                     if ((*it).flags & MOBILE_SEA_UNIT) {
-                        worth_of_sea_units += (*it).GetBaseValues()->GetAttribute(ATTRIB_TURNS);
+                        worth_of_sea_units += (*it).GetNormalRateBuildCost();
 
                     } else {
-                        worth_of_land_units += (*it).GetBaseValues()->GetAttribute(ATTRIB_TURNS);
+                        worth_of_land_units += (*it).GetNormalRateBuildCost();
                     }
                 }
             }
@@ -1149,6 +1158,16 @@ bool TaskAttack::EvaluateLandAttack() {
             AILOG_LOG(log, "Land unit value: {}, sea unit value {}", worth_of_land_units, worth_of_sea_units);
 
             if (worth_of_sea_units > 0 || worth_of_land_units > 0) {
+                if (worth_of_sea_units > 0 && worth_of_land_units > 0) {
+                    const int32_t land_loss = GetKillZoneLoss(target, MOBILE_LAND_UNIT);
+                    const int32_t sea_loss = GetKillZoneLoss(target, MOBILE_SEA_UNIT);
+
+                    AILOG_LOG(log, "Lost near the target: land units {}, sea units {}", land_loss, sea_loss);
+
+                    worth_of_land_units -= land_loss;
+                    worth_of_sea_units -= sea_loss;
+                }
+
                 result = worth_of_land_units > worth_of_sea_units;
 
             } else {
@@ -1186,6 +1205,32 @@ bool TaskAttack::EvaluateLandAttack() {
     }
 
     return result;
+}
+
+/* Air units stay out of the attack while more air than surface units of the attack's domain were lost near the target,
+ * at least a kill zone's loss.
+ */
+void TaskAttack::AvoidAirKillZone() {
+    SpottedUnit* target = nullptr;
+
+    for (uint32_t i = 0; !target && i < primary_targets.GetCount(); ++i) {
+        target = primary_targets[i].GetSpottedUnit();
+    }
+
+    if (target) {
+        const int32_t air_loss = GetKillZoneLoss(target, MOBILE_AIR_UNIT);
+
+        if (air_loss >= KillZoneMap::ZoneLoss) {
+            const int32_t surface_loss = GetKillZoneLoss(target, access_flags & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT));
+
+            if (air_loss > surface_loss) {
+                AILOG(log, "Task Attack: no air units, lost near the target: air units {}, surface units {}.", air_loss,
+                      surface_loss);
+
+                access_flags &= ~MOBILE_AIR_UNIT;
+            }
+        }
+    }
 }
 
 void TaskAttack::Finish() {
@@ -2368,6 +2413,8 @@ void TaskAttack::AssessEnemyUnits() {
     AILOG(log, "Assess which enemy units protect primary targets.");
 
     access_flags |= MOBILE_AIR_UNIT;
+
+    AvoidAirKillZone();
 
     for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
         (*it).GetSpottedUnit()->SetTask(nullptr);

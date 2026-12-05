@@ -2073,6 +2073,7 @@ void AiPlayer::BeginTurn() {
         }
 
         UpdateBaseCircles();
+        kill_zones.Decay(GameManager_TurnCounter);
         UpdateSearch();
 
         for (auto it = spotted_units.Begin(), it_end = spotted_units.End(); it != it_end; ++it) {
@@ -2553,6 +2554,7 @@ void AiPlayer::Init(uint16_t team) {
     sight_turns.clear();
     lost_contacts.clear();
     searched_teams = 0;
+    kill_zones.Reset();
     air_force.Clear();
     ground_forces.Clear();
 
@@ -3183,10 +3185,19 @@ Point AiPlayer::GetSearchPoint(Point site) const {
 bool AiPlayer::IsSearched(Point site, uint32_t surfaces) const {
     bool result;
 
-    if (!info_map || !(info_map[site.x][site.y] & INFO_MAP_EXPLORED)) {
+    if (kill_zones.IsKillZone(site)) {
+        result = true;
+
+    } else if (!info_map || !(info_map[site.x][site.y] & INFO_MAP_EXPLORED)) {
         result = false;
 
-    } else if (!searched_teams || sight_turns.empty()) {
+    } else if (sight_turns.empty()) {
+        result = true;
+
+    } else if (sight_turns[site.x * ResourceManager_MapSize.y + site.y] < kill_zones.GetEdgeTurn(site)) {
+        result = false;
+
+    } else if (!searched_teams) {
         result = true;
 
     } else {
@@ -3215,6 +3226,63 @@ bool AiPlayer::IsSearched(Point site, uint32_t surfaces) const {
     }
 
     return result;
+}
+
+bool AiPlayer::FindReconPoint(Point site, Point& point, uint32_t& surfaces) const {
+    const World* const world = ResourceManager_GetActiveWorld();
+    int32_t best_distance = INT32_MAX;
+    bool result = false;
+
+    surfaces = SURFACE_TYPE_NONE;
+
+    if (!sight_turns.empty()) {
+        for (int32_t grid_x = 0; grid_x < ResourceManager_MapSize.x; ++grid_x) {
+            for (int32_t grid_y = 0; grid_y < ResourceManager_MapSize.y; ++grid_y) {
+                const Point cell(grid_x, grid_y);
+
+                if (sight_turns[grid_x * ResourceManager_MapSize.y + grid_y] < kill_zones.GetEdgeTurn(cell)) {
+                    const int32_t distance = Access_GetSquaredDistance(site, cell);
+
+                    surfaces |= world->GetSurfaceType(grid_x, grid_y);
+
+                    if (distance < best_distance) {
+                        best_distance = distance;
+                        point = cell;
+                        result = true;
+                    }
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+const KillZoneMap& AiPlayer::GetKillZones() const { return kill_zones; }
+
+void AiPlayer::UnitLost(UnitInfo* unit) {
+    if (unit->team == player_team || unit->IsVisibleToTeam(player_team)) {
+        const bool is_on_water =
+            ResourceManager_GetActiveWorld()->GetSurfaceType(unit->grid_x, unit->grid_y) == SURFACE_TYPE_WATER;
+        uint32_t domain;
+
+        if (unit->flags & MOBILE_AIR_UNIT) {
+            domain = MOBILE_AIR_UNIT;
+
+        } else if ((unit->flags & MOBILE_SEA_UNIT) && (!(unit->flags & MOBILE_LAND_UNIT) || is_on_water)) {
+            domain = MOBILE_SEA_UNIT;
+
+        } else {
+            domain = MOBILE_LAND_UNIT;
+        }
+
+        kill_zones.AddLoss(Point(unit->grid_x, unit->grid_y), unit->team, domain, unit->GetNormalRateBuildCost(),
+                           GameManager_TurnCounter);
+
+        AILOG(log, "Team {}: {} of team {} lost at [{},{}], kill zone loss {}.", player_team,
+              ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), unit->team, unit->grid_x + 1,
+              unit->grid_y + 1, kill_zones.GetLoss(Point(unit->grid_x, unit->grid_y), 0));
+    }
 }
 
 /* The explored cells count as seen now, at the start of a game and after a load.

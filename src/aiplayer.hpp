@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "base_circles.hpp"
+#include "killzonemap.hpp"
 #include "spottedunit.hpp"
 #include "taskattackreserve.hpp"
 #include "taskclearzone.hpp"
@@ -115,6 +116,8 @@ class AiPlayer {
     std::vector<int32_t> sight_turns;
     std::vector<LostContact> lost_contacts;
     uint32_t searched_teams{0};
+
+    KillZoneMap kill_zones;
 
     SmartList<TransportOrder> transport_orders;
 
@@ -263,10 +266,22 @@ public:
      */
     Point GetSearchPoint(Point site) const;
 
-    /* Whether an explorer that moves over the surfaces has searched the site. While the search runs, the cells near a
-     * lost contact come first.
+    /* Whether an explorer that moves over the surfaces has searched the site. A kill zone counts as searched, and the
+     * edge of a kill zone not seen since its newest loss as not searched. While the search runs, the cells near a lost
+     * contact come first.
      */
     bool IsSearched(Point site, uint32_t surfaces) const;
+
+    /* The cell nearest to the site on the edge of a kill zone not seen since its newest loss, with the surfaces of all
+     * such cells; false when there is none.
+     */
+    bool FindReconPoint(Point site, Point& point, uint32_t& surfaces) const;
+
+    const KillZoneMap& GetKillZones() const;
+
+    /* Notes the loss of a unit in combat on the kill zone map, if it is the team's own or the team sees it.
+     */
+    void UnitLost(UnitInfo* unit);
 
     void UpdateMineMap(Point site);
     void MarkMineMapPoint(Point site);
