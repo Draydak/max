@@ -231,6 +231,10 @@ public:
      */
     bool IsInEnemySight(UnitInfo* unit, Point site);
 
+    /* The threat model brought up to date for queries, nullptr while there is no map.
+     */
+    const ThreatModel* GetThreatModel();
+
     /* Reaction fire at units that stop one after the other, from the threat model; the reactors carry the defenders'
      * shots left from one call to the next.
      */

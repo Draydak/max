@@ -2233,14 +2233,13 @@ void AiPlayer::GuessEnemyAttackDirections() {
             } while (walker.FindNext());
         }
 
-        for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
-            if (team != player_team && UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_NONE) {
-                for (site.x = 0; site.x < ResourceManager_MapSize.x; ++site.x) {
-                    for (site.y = 0; site.y < ResourceManager_MapSize.y; ++site.y) {
-                        if (UnitsManager_TeamInfo[team].heat_map &&
-                            UnitsManager_TeamInfo[team].heat_map->GetComplete(site.x, site.y)) {
-                            access_map(site.x, site.y) = 0x00;
-                        }
+        const ThreatModel* const model = GetThreatModel();
+
+        if (model) {
+            for (site.x = 0; site.x < ResourceManager_MapSize.x; ++site.x) {
+                for (site.y = 0; site.y < ResourceManager_MapSize.y; ++site.y) {
+                    if (model->IsInSight(site)) {
+                        access_map(site.x, site.y) = 0x00;
                     }
                 }
             }
@@ -2364,16 +2363,13 @@ void AiPlayer::PlanMinefields() {
             }
         }
 
-        for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
-            if (team != player_team) {
-                if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_NONE) {
-                    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
-                        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
-                            if (UnitsManager_TeamInfo[team].heat_map &&
-                                UnitsManager_TeamInfo[team].heat_map->GetComplete(x, y)) {
-                                access_map(x, y) = 0x00;
-                            }
-                        }
+        const ThreatModel* const model = GetThreatModel();
+
+        if (model) {
+            for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+                for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+                    if (model->IsInSight(Point(x, y))) {
+                        access_map(x, y) = 0x00;
                     }
                 }
             }
@@ -3031,6 +3027,19 @@ int32_t AiPlayer::GetModelDamagePotential(UnitInfo* unit, Point site, int32_t ca
  */
 bool AiPlayer::IsInEnemySight(UnitInfo* unit, Point site) {
     return UpdateThreatModel() && threat_model.IsSeen(site, ThreatModel::GetRiskLevel(unit));
+}
+
+const ThreatModel* AiPlayer::GetThreatModel() {
+    const ThreatModel* result;
+
+    if (UpdateThreatModel()) {
+        result = &threat_model;
+
+    } else {
+        result = nullptr;
+    }
+
+    return result;
 }
 
 void AiPlayer::SimulateReactions(const std::vector<ThreatModel::Stop>& stops,

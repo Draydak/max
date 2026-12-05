@@ -101,6 +101,7 @@ public:
     int16_t** GetView(int32_t risk_level, int32_t armor, int32_t caution_level, const int8_t* const* mine_map);
     int32_t GetViewDamage(Point site, int32_t risk_level, int32_t armor, int32_t caution_level) const;
     bool IsSeen(Point site, int32_t risk_level) const;
+    bool IsInSight(Point site) const;
     void ChangeMineBelief(int32_t grid_x);
 
     /* The enemies that can fire at a unit of the class on the site, by reaction fire now or next turn, without the

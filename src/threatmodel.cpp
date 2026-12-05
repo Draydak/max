@@ -1532,11 +1532,25 @@ bool ThreatModel::IsSeen(Point site, int32_t risk_level) const {
             result = IsDetected(gate, HORIZON_NOW, index);
 
         } else {
-            for (int32_t team = 0; team < PLAYER_TEAM_MAX && !result; ++team) {
-                const std::vector<int16_t>& plane = sight_planes[team * HORIZON_COUNT + HORIZON_NOW];
+            result = IsInSight(site);
+        }
+    }
 
-                result = !plane.empty() && plane[index] > 0;
-            }
+    return result;
+}
+
+/* Whether the sight of an enemy team is thought to reach the site now, as it must to see a unit that is not stealthy.
+ */
+bool ThreatModel::IsInSight(Point site) const {
+    bool result = false;
+
+    if (is_built && site.x >= 0 && site.x < width && site.y >= 0 && site.y < height) {
+        const int32_t index = site.x * height + site.y;
+
+        for (int32_t team = 0; team < PLAYER_TEAM_MAX && !result; ++team) {
+            const std::vector<int16_t>& plane = sight_planes[team * HORIZON_COUNT + HORIZON_NOW];
+
+            result = !plane.empty() && plane[index] > 0;
         }
     }
 
