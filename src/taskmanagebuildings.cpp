@@ -92,6 +92,7 @@ static bool TaskManageBuildings_IsRepairShop(ResourceID unit_type);
 static Rect TaskManageBuildings_GetShopRing(const Rect& bounds);
 static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds);
 static int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base);
+static int32_t TaskManageBuildings_GetZoneDistance(Point site, const std::vector<Point>& zones);
 static void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks,
                                                      const Rect& bounds, uint16_t task_priority);
 static bool TaskManageBuildings_IsShut(UnitInfo& building);
@@ -151,6 +152,23 @@ Rect TaskManageBuildings_GetShopRing(const Rect& bounds) {
  */
 int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base) {
     return Access_GetApproximateDistance(site, base.center) - 2 * base.radius;
+}
+
+/* The distance from the site to the nearest of the kill zones' middle cells, in the units of
+ * Access_GetApproximateDistance(), -1 without a kill zone.
+ */
+int32_t TaskManageBuildings_GetZoneDistance(Point site, const std::vector<Point>& zones) {
+    int32_t result = -1;
+
+    for (const Point& zone : zones) {
+        const int32_t distance = Access_GetApproximateDistance(site, zone);
+
+        if (result < 0 || distance < result) {
+            result = distance;
+        }
+    }
+
+    return result;
 }
 
 void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds) {
@@ -832,6 +850,23 @@ bool TaskManageBuildings::IsShopNearBase(Point site) {
     return result;
 }
 
+/* The distance from the site to the front, the nearest kill zone or enemy base circle edge, in the units of
+ * Access_GetApproximateDistance(), 0 inside an enemy base circle, -1 while the team knows neither.
+ */
+int32_t TaskManageBuildings::GetFrontDistance(Point site, const std::vector<Point>& zones) {
+    int32_t result = TaskManageBuildings_GetZoneDistance(site, zones);
+
+    for (const BaseCircle& base : AiPlayer_Teams[m_team].GetEnemyBases()) {
+        const int32_t distance = std::max(0, TaskManageBuildings_GetEdgeDistance(site, base));
+
+        if (result < 0 || distance < result) {
+            result = distance;
+        }
+    }
+
+    return result;
+}
+
 bool TaskManageBuildings::FillBlockMap(int32_t ul1, int32_t lr1, int32_t ul2, int32_t lr2, int8_t* address_a,
                                        int8_t* address_b) {
     int32_t distance = ul1 - ul2;
@@ -936,7 +971,8 @@ void TaskManageBuildings::LimitBlockSize(uint16_t** construction_map, int32_t un
     delete[] block_map;
 }
 
-int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type) {
+int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type,
+                                               const SiteFront& front) {
     int32_t cargo_total;
 
     if (unit_type == MININGST) {
@@ -973,7 +1009,13 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
         }
 
         if (!TaskManageBuildings_IsRepairShop(unit_type)) {
+            const int32_t front_distance = GetFrontDistance(site, front.zones);
+
             cargo_total -= AiPlayer_Teams[m_team].GetKillZones().GetLoss(site, SiteKillZoneRange);
+
+            if (front_distance >= 0) {
+                cargo_total += std::min(front_distance, front.limit) / 2;
+            }
         }
 
         marker = construction_map[site.x][site.y];
@@ -1201,6 +1243,7 @@ bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID u
                                        const ShopSite* shop_site) {
     const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
     Point position;
+    SiteFront front;
     int32_t site_value;
     int32_t best_site_value{INT32_MIN};
     bool is_site_found = false;
@@ -1208,10 +1251,13 @@ bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID u
 
     AILOG(log, "Find site / site map.");
 
+    front.zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+    front.limit = Builder_GetBuildableUnits(m_team, unit_type).empty() ? INT32_MAX : 2 * SiteFrontRange;
+
     for (position.x = 0; position.x < ResourceManager_MapSize.x; ++position.x) {
         for (position.y = 0; position.y < ResourceManager_MapSize.y; ++position.y) {
             if (construction_map[position.x][position.y] < AREA_FREE) {
-                site_value = EvaluateSiteValue(construction_map, position, unit_type);
+                site_value = EvaluateSiteValue(construction_map, position, unit_type, front);
 
                 if ((!is_site_found || site_value > best_site_value) &&
                     IsSafeSite(construction_map, position, unit_type) &&
@@ -1320,6 +1366,20 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
 
     } else {
         result = EvaluateSite(construction_map, unit_type, site, nullptr);
+
+#if !defined(NDEBUG)
+        if (result && unit_type != MININGST) {
+            const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+            const int32_t front_distance = GetFrontDistance(site, zones);
+
+            if (front_distance >= 0) {
+                AILOG_LOG(log,
+                          "{} site [{},{}] lies about {} cells from the front of {} kill zones and {} enemy bases.",
+                          ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1,
+                          front_distance / 2, zones.size(), AiPlayer_Teams[m_team].GetEnemyBases().size());
+            }
+        }
+#endif /* !defined(NDEBUG) */
     }
 
     DeleteMap(construction_map);

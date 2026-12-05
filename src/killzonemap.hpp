@@ -76,6 +76,10 @@ public:
 
     bool IsKillZone(Point site) const;
 
+    /* The middle cells of the kill zones.
+     */
+    std::vector<Point> GetZones() const;
+
     /* The turn of the newest loss in the kill zones next to the site's block, -1 when the site is in a kill zone or
      * not next to one.
      */

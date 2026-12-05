@@ -34,6 +34,11 @@ class TaskManageBuildings : public Task {
      */
     static constexpr int32_t SiteKillZoneRange{4};
 
+    /* A site of a building that makes units loses half a cell of distance per cell it lies nearer than this to the
+     * front. A support building's site gains half a cell per cell of front distance without a limit.
+     */
+    static constexpr int32_t SiteFrontRange{8};
+
     Point building_site;
     SmartList<UnitInfo> units;
     SmartList<TaskCreateBuilding> tasks;
@@ -61,6 +66,14 @@ class TaskManageBuildings : public Task {
         std::vector<Rect> same_type;
     };
 
+    /* The front that a site search reads: the middle cells of the team's kill zones, and the front distance up to which
+     * a site's value grows, in the units of Access_GetApproximateDistance().
+     */
+    struct SiteFront {
+        std::vector<Point> zones;
+        int32_t limit;
+    };
+
     void FillMap(uint16_t** construction_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, int32_t fill_value);
     uint16_t** CreateMap();
     void DeleteMap(uint16_t** construction_map);
@@ -78,11 +91,12 @@ class TaskManageBuildings : public Task {
     bool IsShopSpaced(const ShopSite& shop_site, Point site, int32_t unit_size);
     int32_t FindFrontBase(Point site);
     bool IsShopNearBase(Point site);
+    int32_t GetFrontDistance(Point site, const std::vector<Point>& zones);
     static bool FillBlockMap(int32_t ul1, int32_t lr1, int32_t ul2, int32_t lr2, int8_t* address_a, int8_t* address_b);
     void ClearBlocks(uint16_t** construction_map, struct Block** block_map, Rect bounds, int32_t area_marker,
                      int32_t unit_size);
     void LimitBlockSize(uint16_t** construction_map, int32_t unit_size);
-    int32_t EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type);
+    int32_t EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type, const SiteFront& front);
     bool IsFavorableMiningSite(Point site);
     bool IsViableMiningSite(uint16_t** construction_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry);
     bool IsSafeSite(uint16_t** construction_map, Point site, ResourceID unit_type);

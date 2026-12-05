@@ -143,6 +143,21 @@ bool KillZoneMap::IsKillZone(Point site) const {
     return !totals.empty() && IsKillZoneBlock(site.x / BlockSize, site.y / BlockSize);
 }
 
+std::vector<Point> KillZoneMap::GetZones() const {
+    std::vector<Point> zones;
+
+    for (int32_t block_x = 0; block_x < blocks_x; ++block_x) {
+        for (int32_t block_y = 0; block_y < blocks_y; ++block_y) {
+            if (IsKillZoneBlock(block_x, block_y)) {
+                zones.push_back(Point(std::min(block_x * BlockSize + BlockSize / 2, ResourceManager_MapSize.x - 1),
+                                      std::min(block_y * BlockSize + BlockSize / 2, ResourceManager_MapSize.y - 1)));
+            }
+        }
+    }
+
+    return zones;
+}
+
 int32_t KillZoneMap::GetEdgeTurn(Point site) const {
     const int32_t block_x = site.x / BlockSize;
     const int32_t block_y = site.y / BlockSize;
