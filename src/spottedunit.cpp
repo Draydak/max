@@ -26,6 +26,7 @@
 
 #include "game_manager.hpp"
 #include "resource_manager.hpp"
+#include "teamunits.hpp"
 
 static bool SpottedUnit_IsDisabled(const UnitInfo& unit) {
     return unit.GetOrder() == ORDER_DISABLE || (unit.GetOrder() == ORDER_IDLE && unit.GetPriorOrder() == ORDER_DISABLE);
@@ -59,12 +60,13 @@ SpottedUnit::SpottedUnit(UnitInfo* unit_, uint16_t team_) {
         TakeSnapshot();
 
     } else {
-        TakeFullStrengthSnapshot(unit_->GetBaseValues());
+        TakeFullStrengthSnapshot(TeamUnits_CreateStockValues(unit_type).Get());
     }
 }
 
 // an attacker that the team did not see: the team knows its type and the direction of the shot, not which unit fired
-// or from where, so the record holds no unit and sits in the middle of the area the shot can have come from
+// or from where, so the record holds no unit and sits in the middle of the area the shot can have come from; its
+// values are the type's, as the team does not know the attacker's clan or upgrades
 SpottedUnit::SpottedUnit(UnitInfo* attacker, uint16_t team_, Point center) {
     team = team_;
 
@@ -78,7 +80,7 @@ SpottedUnit::SpottedUnit(UnitInfo* attacker, uint16_t team_, Point center) {
 
     last_seen_turn = GameManager_TurnCounter;
 
-    TakeFullStrengthSnapshot(attacker->GetBaseValues());
+    TakeFullStrengthSnapshot(TeamUnits_CreateStockValues(unit_type).Get());
 
     observed_flags |= OBSERVED_AREA;
 }
@@ -88,7 +90,8 @@ SpottedUnit::SpottedUnit(SmartFileReader& file) { FileLoad(file); }
 SpottedUnit::~SpottedUnit() {}
 
 // a V70 save holds no snapshot, so the record counts as seen at the load turn, as the unit is now if the team sees it
-// and at full strength otherwise; a record whose unit died out of sight has no unit, only its type, team and id
+// and otherwise at the full strength of its type's values without clan or upgrades; a record whose unit died out of
+// sight has no unit, only its type, team and id
 void SpottedUnit::FileLoad(SmartFileReader& file) {
     static_assert(sizeof(SpottedUnit::visible_to_team) == sizeof(uint8_t));
 
@@ -104,7 +107,7 @@ void SpottedUnit::FileLoad(SmartFileReader& file) {
             TakeSnapshot();
 
         } else {
-            TakeFullStrengthSnapshot(unit->GetBaseValues());
+            TakeFullStrengthSnapshot(TeamUnits_CreateStockValues(unit->GetUnitType()).Get());
         }
 
         unit_type = unit->GetUnitType();

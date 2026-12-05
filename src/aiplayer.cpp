@@ -3377,12 +3377,13 @@ int32_t AiPlayer::FindRevealCell(UnitInfo* unit, const std::vector<Point>& cells
     return result;
 }
 
+/* A mine is suspected where a mine layer in sight stops, with the values of the mine type, as the team does not know
+ * the layer's clan or upgrades.
+ */
 void AiPlayer::FindMines(UnitInfo* unit) {
     if (mine_map) {
         Point position(unit->grid_x, unit->grid_y);
-        uint16_t team = unit->team;
-        int32_t attack =
-            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], LANDMINE)->GetAttribute(ATTRIB_ATTACK);
+        int32_t attack = TeamUnits_CreateStockValues(LANDMINE)->GetAttribute(ATTRIB_ATTACK);
 
         SetMineMapEntry(position.x, position.y, (attack + mine_map[position.x][position.y]) / 2);
 

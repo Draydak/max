@@ -70,7 +70,7 @@ UnitValues* UnitsManager_GetCurrentUnitValues(CTInfo* team_info, ResourceID unit
 bool UnitsManager_IsMasterBuilderPlaceable(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
 void UnitsManager_InitPopupMenus();
 int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitInfo* unit2, int32_t order);
-int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, uint16_t team, ResourceID unit_type, int32_t order);
+int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitValues* values, int32_t order);
 bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t order);
 bool UnitsManager_IsEngaged(UnitInfo* unit);
 bool UnitsManager_IsLoweringUnit(UnitInfo* unit);

@@ -1353,13 +1353,14 @@ void UnitsManager_InitPopupMenus() {
 }
 
 int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitInfo* unit2, int32_t order) {
-    return UnitsManager_GetStealthChancePercentage(unit1, unit2->team, unit2->GetUnitType(), order);
+    return UnitsManager_GetStealthChancePercentage(
+        unit1, UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[unit2->team], unit2->GetUnitType()), order);
 }
 
-// the chance of an infiltrator against a unit of a type and team
-int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, uint16_t team, ResourceID unit_type, int32_t order) {
-    int32_t unit_turns =
-        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], unit_type)->GetAttribute(ATTRIB_TURNS);
+/* The chance of an infiltrator against a unit of the values.
+ */
+int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitValues* values, int32_t order) {
+    int32_t unit_turns = values->GetAttribute(ATTRIB_TURNS);
     int32_t chance = ((unit1->GetExperience() * 12) * 8 + 640) / unit_turns;
 
     if (order == ORDER_AWAIT_STEAL_UNIT) {

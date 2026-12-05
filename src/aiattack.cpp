@@ -444,14 +444,29 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
     return result;
 }
 
+/* The infiltrator's chance against the target: the one its cursor shows for a target in sight, otherwise the chance
+ * against the record's values.
+ */
+static int32_t AiAttack_GetStealthChance(UnitInfo* attacker, const SpottedUnit& target, int32_t order) {
+    int32_t result;
+
+    if (target.IsVisible()) {
+        result = UnitsManager_GetStealthChancePercentage(attacker, target.GetVisibleUnit(), order);
+
+    } else {
+        result = UnitsManager_GetStealthChancePercentage(attacker, target.GetValues(), order);
+    }
+
+    return result;
+}
+
 bool AiAttack_CanAttack(UnitInfo* attacker, const SpottedUnit& target) {
     const Point position = target.GetLastPosition();
 
     if (attacker->GetUnitType() == COMMANDO) {
         if (AiAttack_IsValidSabotageTarget(attacker, target) &&
             Task_IsAdjacent(target, attacker->grid_x, attacker->grid_y) &&
-            UnitsManager_GetStealthChancePercentage(attacker, target.GetUnitTeam(), target.GetUnitType(),
-                                                    ORDER_AWAIT_DISABLE_UNIT) > 85) {
+            AiAttack_GetStealthChance(attacker, target, ORDER_AWAIT_DISABLE_UNIT) > 85) {
             return true;
         }
 
@@ -618,8 +633,7 @@ SpottedUnit* AiAttack_SelectTargetToAttack(UnitInfo* unit, int32_t range, int32_
                 if ((*it).IsVisible() || distance <= scan) {
                     if (unit->GetUnitType() == COMMANDO && !unit->IsVisibleToTeam((*it).GetUnitTeam())) {
                         if (!AiAttack_IsValidSabotageTarget(unit, *it) ||
-                            (UnitsManager_GetStealthChancePercentage(unit, (*it).GetUnitTeam(), target_type,
-                                                                     ORDER_AWAIT_DISABLE_UNIT) <= 85 &&
+                            (AiAttack_GetStealthChance(unit, *it, ORDER_AWAIT_DISABLE_UNIT) <= 85 &&
                              !(*it).IsDisabled())) {
                             continue;
                         }
@@ -700,10 +714,7 @@ int32_t AiAttack_GetAttackPotential(UnitInfo* attacker, const SpottedUnit& targe
     int32_t result;
 
     if (AiAttack_IsValidSabotageTarget(attacker, target)) {
-        result = (UnitsManager_GetStealthChancePercentage(attacker, target.GetUnitTeam(), target.GetUnitType(),
-                                                          ORDER_AWAIT_DISABLE_UNIT) *
-                  target.GetHits()) /
-                 100;
+        result = (AiAttack_GetStealthChance(attacker, target, ORDER_AWAIT_DISABLE_UNIT) * target.GetHits()) / 100;
 
     } else {
         result = UnitsManager_GetAttackDamage(attacker, target.GetUnitType(), target.GetValues(), 0);
@@ -1293,9 +1304,7 @@ uint32_t AiAttack_GetTargetFlags(UnitInfo* attacker, const SpottedUnit& target) 
 
     if (attacker) {
         if (AiAttack_IsValidSabotageTarget(attacker, target)) {
-            result += UnitsManager_GetStealthChancePercentage(attacker, target.GetUnitTeam(), target_type,
-                                                              ORDER_AWAIT_DISABLE_UNIT) /
-                      13;
+            result += AiAttack_GetStealthChance(attacker, target, ORDER_AWAIT_DISABLE_UNIT) / 13;
 
             if (!(target.GetUnitFlags() & STATIONARY)) {
                 result += 0x40;

@@ -68,6 +68,10 @@ public:
     ColorIndex* color_index_table;
 };
 
+/* A unit type's values from the unit table, without clan or upgrades.
+ */
+SmartPointer<UnitValues> TeamUnits_CreateStockValues(ResourceID unit_type);
+
 int32_t TeamUnits_GetUpgradeCost(uint16_t team, ResourceID unit_type, int32_t attribute);
 int32_t TeamUnits_UpgradeOffsetFactor(uint16_t team, ResourceID unit_type, int32_t attribute);
 
