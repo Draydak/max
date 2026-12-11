@@ -31,6 +31,7 @@
 #include "ailog.hpp"
 #include "attack_census.hpp"
 #include "builder.hpp"
+#include "cargo.hpp"
 #include "circumferencewalker.hpp"
 #include "complex.hpp"
 #include "continent.hpp"
@@ -1320,26 +1321,6 @@ SmartObjectArray<BuildOrder> AiPlayer::ChooseStrategicBuildOrders(bool mode) {
                 CheckReconnaissanceNeeds(&build_orders, FASTBOAT, true);
             } break;
         }
-
-    } else {
-        CheckReconnaissanceNeeds(&build_orders, SCANNER, true);
-        CheckReconnaissanceNeeds(&build_orders, AWAC, true);
-        CheckReconnaissanceNeeds(&build_orders, FASTBOAT, true);
-        CheckReconnaissanceNeeds(&build_orders, SCOUT, true);
-
-        if (GetMaxSpottedScan(INFANTRY) >=
-            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[player_team], COMMANDO)
-                ->GetAttribute(ATTRIB_SCAN)) {
-            AddBuildOrder(&build_orders, player_team, COMMANDO, ATTRIB_SCAN);
-        }
-
-        if (GetMaxSpottedScan(CORVETTE) >=
-            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[player_team], SUBMARNE)
-                ->GetAttribute(ATTRIB_SCAN)) {
-            AddBuildOrder(&build_orders, player_team, SUBMARNE, ATTRIB_SCAN);
-        }
-
-        ProcessBuildOrders(build_orders);
     }
 
     if (!build_orders->GetCount()) {
@@ -1531,35 +1512,82 @@ SmartObjectArray<BuildOrder> AiPlayer::ChooseStrategicBuildOrders(bool mode) {
     }
 
     if (!mode) {
-        ProcessBuildOrders(build_orders);
+        ProcessBuildOrders(build_orders, false);
     }
 
     return build_orders;
 }
 
-void AiPlayer::ProcessBuildOrders(SmartObjectArray<BuildOrder> build_orders) {
+/* The scan upgrades that come before all others: for the recon types and radars that known enemies outrange, and for
+ * infiltrators and submarines whose scan known detectors match. The team must build, or own, units of the type.
+ */
+SmartObjectArray<BuildOrder> AiPlayer::ChooseScanBuildOrders() {
+    SmartObjectArray<BuildOrder> build_orders;
+
+    CheckReconnaissanceNeeds(&build_orders, SCANNER, true);
+    CheckReconnaissanceNeeds(&build_orders, AWAC, true);
+    CheckReconnaissanceNeeds(&build_orders, FASTBOAT, true);
+    CheckReconnaissanceNeeds(&build_orders, SCOUT, true);
+    CheckReconnaissanceNeeds(&build_orders, RADAR, true);
+
+    if (GetMaxSpottedScan(INFANTRY) >=
+        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[player_team], COMMANDO)->GetAttribute(ATTRIB_SCAN)) {
+        AddBuildOrder(&build_orders, player_team, COMMANDO, ATTRIB_SCAN);
+    }
+
+    if (GetMaxSpottedScan(CORVETTE) >=
+        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[player_team], SUBMARNE)->GetAttribute(ATTRIB_SCAN)) {
+        AddBuildOrder(&build_orders, player_team, SUBMARNE, ATTRIB_SCAN);
+    }
+
+    ProcessBuildOrders(build_orders, true);
+
+    return build_orders;
+}
+
+/* Adds the unit type to the list once.
+ */
+static void AiPlayer_AddUnitType(SmartObjectArray<ResourceID>& unit_types, ResourceID unit_type) {
+    if (unit_types->Find(&unit_type) < 0) {
+        unit_types.PushBack(&unit_type);
+    }
+}
+
+/* Keeps the orders for the unit types the team builds, and for the building types it owns, which it upgrades where
+ * they stand. With mobile units, also for the mobile types it owns, which upgrade in their repair shops.
+ */
+void AiPlayer::ProcessBuildOrders(SmartObjectArray<BuildOrder> build_orders, bool with_mobile_units) {
     SmartObjectArray<ResourceID> unit_types;
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == player_team && (*it).GetOrder() == ORDER_BUILD &&
-            (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
-            ResourceID constructed_unit_type = (*it).GetConstructedUnitType();
+        if ((*it).team == player_team) {
+            AiPlayer_AddUnitType(unit_types, (*it).GetUnitType());
 
-            if (unit_types->Find(&constructed_unit_type) < 0) {
-                unit_types.PushBack(&constructed_unit_type);
+            if ((*it).GetOrder() == ORDER_BUILD && (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
+                AiPlayer_AddUnitType(unit_types, (*it).GetConstructedUnitType());
             }
         }
     }
 
     for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
          it != it_end; ++it) {
-        if ((*it).team == player_team && (*it).GetOrder() == ORDER_BUILD &&
-            (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
-            ResourceID constructed_unit_type = (*it).GetConstructedUnitType();
+        if ((*it).team == player_team) {
+            if (with_mobile_units) {
+                AiPlayer_AddUnitType(unit_types, (*it).GetUnitType());
+            }
 
-            if (unit_types->Find(&constructed_unit_type) < 0) {
-                unit_types.PushBack(&constructed_unit_type);
+            if ((*it).GetOrder() == ORDER_BUILD && (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
+                AiPlayer_AddUnitType(unit_types, (*it).GetConstructedUnitType());
+            }
+        }
+    }
+
+    if (with_mobile_units) {
+        for (auto it = UnitsManager_MobileAirUnits.Begin(), it_end = UnitsManager_MobileAirUnits.End(); it != it_end;
+             ++it) {
+            if ((*it).team == player_team) {
+                AiPlayer_AddUnitType(unit_types, (*it).GetUnitType());
             }
         }
     }
@@ -1653,7 +1681,7 @@ SmartObjectArray<BuildOrder> AiPlayer::ChooseGenericBuildOrders() {
     AddBuildOrder(&result, player_team, COMMANDO, ATTRIB_SCAN);
     AddBuildOrder(&result, player_team, COMMANDO, ATTRIB_SPEED);
 
-    ProcessBuildOrders(result);
+    ProcessBuildOrders(result, false);
 
     return result;
 }
@@ -2123,27 +2151,7 @@ void AiPlayer::BeginTurn() {
             }
         }
 
-        SmartObjectArray<BuildOrder> strategic_orders = ChooseStrategicBuildOrders(false);
-        SmartObjectArray<BuildOrder> generic_orders = ChooseGenericBuildOrders();
-
-        ChooseUpgrade(strategic_orders, generic_orders);
-
-        int32_t team_gold = UnitsManager_TeamInfo[player_team].team_units->GetGold();
-
-        while (build_order.unit_type != INVALID_ID && upgrade_cost <= team_gold) {
-            team_gold -= upgrade_cost;
-            UnitsManager_TeamInfo[player_team].team_units->SetGold(team_gold);
-            UnitsManager_TeamInfo[player_team].stats_gold_spent_on_upgrades += upgrade_cost;
-
-            UpgradeUnitType();
-
-            if (Remote_IsNetworkGame) {
-                Remote_SendNetPacket_09(player_team);
-            }
-
-            ChooseUpgrade(strategic_orders, generic_orders);
-        }
-
+        BuyUpgrades();
         RegisterIdleUnits();
         DetermineResearchProjects();
 
@@ -4445,6 +4453,122 @@ void AiPlayer::ChooseUpgrade(SmartObjectArray<BuildOrder> build_orders1, SmartOb
             factor = 1;
         }
     }
+}
+
+#if !defined(NDEBUG)
+/* The name of an attribute that upgrades raise, for the AI log.
+ */
+static const char* AiPlayer_GetAttributeName(const int32_t attribute) {
+    static constexpr const char* names[RESEARCH_TOPIC_COUNT] = {"attack", "rounds", "range", "armor",
+                                                                "hits",   "speed",  "scan",  "turns"};
+    const char* result = "unknown";
+
+    if (attribute >= 0 && attribute < RESEARCH_TOPIC_COUNT) {
+        result = names[attribute];
+    }
+
+    return result;
+}
+#endif /* !defined(NDEBUG) */
+
+/* Pays for the chosen upgrade from the team's gold and applies it.
+ */
+void AiPlayer::BuyUpgrade() {
+    TeamUnits* const team_units = UnitsManager_TeamInfo[player_team].team_units;
+    const int32_t team_gold = static_cast<int32_t>(team_units->GetGold()) - upgrade_cost;
+
+    team_units->SetGold(team_gold);
+    UnitsManager_TeamInfo[player_team].stats_gold_spent_on_upgrades += upgrade_cost;
+
+    AILOG(log, "Upgrade: {} {} for {} gold, {} left.",
+          ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(),
+          AiPlayer_GetAttributeName(build_order.primary_attribute), upgrade_cost, team_gold);
+
+    UpgradeUnitType();
+
+    if (Remote_IsNetworkGame) {
+        Remote_SendNetPacket_09(player_team);
+    }
+}
+
+/* Buys the upgrades the team's gold pays for: the scan upgrades it needs first, and while one of them costs more than
+ * the gold but no more than the gold and a few turns of income, nothing else, so the gold is kept for it. Then the
+ * cheapest of the strategic and generic orders.
+ */
+void AiPlayer::BuyUpgrades() {
+    TeamUnits* const team_units = UnitsManager_TeamInfo[player_team].team_units;
+    SmartObjectArray<BuildOrder> no_orders;
+    SmartObjectArray<BuildOrder> scan_orders = ChooseScanBuildOrders();
+    bool is_gold_kept = false;
+
+    ChooseUpgrade(scan_orders, no_orders);
+
+    while (build_order.unit_type != INVALID_ID && upgrade_cost <= static_cast<int32_t>(team_units->GetGold())) {
+        BuyUpgrade();
+
+        scan_orders = ChooseScanBuildOrders();
+
+        ChooseUpgrade(scan_orders, no_orders);
+    }
+
+    if (build_order.unit_type != INVALID_ID) {
+        const int32_t gold = team_units->GetGold();
+        const int32_t income = GetGoldIncome();
+
+        if (upgrade_cost <= gold + income * ScanSavingTurns) {
+            AILOG(log, "Upgrade: gold kept for {} scan, {} of {} gold, {} a turn.",
+                  ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(), gold, upgrade_cost, income);
+
+            is_gold_kept = true;
+
+        } else {
+            AILOG(log, "Upgrade: {} scan out of reach, {} of {} gold, {} a turn.",
+                  ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(), gold, upgrade_cost, income);
+        }
+    }
+
+    if (!is_gold_kept) {
+        SmartObjectArray<BuildOrder> strategic_orders = ChooseStrategicBuildOrders(false);
+        SmartObjectArray<BuildOrder> generic_orders = ChooseGenericBuildOrders();
+
+        ChooseUpgrade(strategic_orders, generic_orders);
+
+        while (build_order.unit_type != INVALID_ID && upgrade_cost <= static_cast<int32_t>(team_units->GetGold())) {
+            BuyUpgrade();
+            ChooseUpgrade(strategic_orders, generic_orders);
+        }
+    }
+}
+
+int32_t AiPlayer::GetGoldIncome() const {
+    int32_t result = 0;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == player_team && (*it).GetUnitType() == COMMTWR && (*it).GetOrder() == ORDER_POWER_ON) {
+            result += Cargo_GetGoldConsumptionRate(COMMTWR);
+        }
+    }
+
+    return result;
+}
+
+int32_t AiPlayer::GetEnemyReach(ResourceID unit_type) {
+    int32_t result = 0;
+
+    for (auto it = spotted_units.Begin(), it_end = spotted_units.End(); it != it_end; ++it) {
+        if (IsEnemyTeam((*it).GetUnitTeam()) &&
+            ((*it).GetUnitFlags() & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT)) &&
+            Access_IsValidAttackTargetType((*it).GetUnitType(), unit_type)) {
+            UnitValues* const unit_values = (*it).GetValues();
+
+            if (unit_values->GetAttribute(ATTRIB_ATTACK) > 0) {
+                result = std::max(result, unit_values->GetAttribute(ATTRIB_RANGE));
+            }
+        }
+    }
+
+    return result;
 }
 
 void AiPlayer_UpgradeStationaryUnit(UnitInfo* unit) {

@@ -30,12 +30,16 @@ class TaskObtainUnits : public Task {
     bool init;
     bool reinit;
 
-    bool IsValidCandidate(UnitInfo* unit, bool mode);
     void RequestUnits(ResourceID unit_type, uint16_t team, int32_t requested_amount, Point site);
 
 public:
     TaskObtainUnits(Task* task, Point point);
     ~TaskObtainUnits();
+
+    /* Whether a request of the team at the priority takes the unit: a unit of the team ready for orders without a
+     * task, or, unless only such units count, one whose task ranks below the request and gives it up.
+     */
+    static bool IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode);
 
     uint32_t CountInstancesOfUnitType(ResourceID unit_type);
     UnitInfo* FindUnit(ResourceID unit_type, bool mode);

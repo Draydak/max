@@ -67,10 +67,29 @@ Cargo Cargo_GetCargoCapacity(UnitInfo* const unit) {
     return cargo;
 }
 
+/* The team's mining yield in quarters of what a mining station is set to mine: 4, and 5 or 6 for computers at the
+ * master or god opponent level.
+ */
+int32_t Cargo_GetMiningFactor(const uint16_t team) {
+    int32_t result = 4;
+
+    if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
+        const int32_t opponent = ResourceManager_GetSettings()->GetNumericValue("opponent");
+
+        if (opponent == OPPONENT_TYPE_MASTER) {
+            result = 5;
+
+        } else if (opponent == OPPONENT_TYPE_GOD) {
+            result = 6;
+        }
+    }
+
+    return result;
+}
+
 Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
     uint8_t orders;
     int32_t difficulty_factor;
-    int32_t opponent;
     Cargo cargo;
 
     orders = unit->GetOrder();
@@ -104,17 +123,7 @@ Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
 
         case MININGST: {
             if (orders == ORDER_POWER_ON || orders == ORDER_NEW_ALLOCATE) {
-                difficulty_factor = 4;
-
-                if (UnitsManager_TeamInfo[unit->team].team_type == TEAM_TYPE_COMPUTER) {
-                    opponent = ResourceManager_GetSettings()->GetNumericValue("opponent");
-
-                    if (opponent == OPPONENT_TYPE_MASTER) {
-                        difficulty_factor = 5;
-                    } else if (opponent == OPPONENT_TYPE_GOD) {
-                        difficulty_factor = 6;
-                    }
-                }
+                difficulty_factor = Cargo_GetMiningFactor(unit->team);
 
                 cargo.gold += (unit->gold_mining * difficulty_factor) / 4;
                 cargo.raw += (unit->raw_mining * difficulty_factor) / 4;

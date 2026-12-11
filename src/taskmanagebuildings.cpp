@@ -27,6 +27,8 @@
 #include "aiplayer.hpp"
 #include "builder.hpp"
 #include "buildmenu.hpp"
+#include "complex.hpp"
+#include "game_manager.hpp"
 #include "missionmanager.hpp"
 #include "mouseevent.hpp"
 #include "resource_manager.hpp"
@@ -86,6 +88,15 @@ static constexpr int32_t TaskManageBuildings_ShopSpacing{6};
  */
 static constexpr int32_t TaskManageBuildings_ShopBaseMargin{3};
 
+/* The most a mining station mines in a turn, of all cargo types together.
+ */
+static constexpr int32_t TaskManageBuildings_StationCapacity{16};
+
+static bool TaskManageBuildings_IsMining(UnitInfo& unit, Complex* complex);
+static uint8_t* TaskManageBuildings_GetMining(UnitInfo& station, int32_t cargo_type);
+static int32_t TaskManageBuildings_GetMiningMax(UnitInfo& station, int32_t cargo_type);
+static int32_t TaskManageBuildings_GetStepYield(int32_t mining, int32_t factor);
+static int16_t* TaskManageBuildings_GetCargo(Cargo& cargo, int32_t cargo_type);
 static bool TaskManageBuildings_IsSiteValuable(Point site, uint16_t team);
 static bool TaskManageBuildings_IsUnitAvailable(uint16_t team, SmartList<UnitInfo>* units, ResourceID unit_type);
 static bool TaskManageBuildings_IsRepairShop(ResourceID unit_type);
@@ -100,6 +111,85 @@ static bool TaskManageBuildings_IsShut(UnitInfo& building);
 static const char* TaskManageBuildings_ConnectionStrings[] = {"empty square",        "planned square",
                                                               "built square",        "connected square",
                                                               "construction square", "connected construction"};
+
+/* Whether the unit is a mining station of the complex whose mining counts this turn.
+ */
+bool TaskManageBuildings_IsMining(UnitInfo& unit, Complex* complex) {
+    return unit.GetComplex() == complex && unit.GetUnitType() == MININGST &&
+           (unit.GetOrder() == ORDER_POWER_ON || unit.GetOrder() == ORDER_NEW_ALLOCATE);
+}
+
+/* What the station is set to mine of the cargo type.
+ */
+uint8_t* TaskManageBuildings_GetMining(UnitInfo& station, int32_t cargo_type) {
+    uint8_t* result;
+
+    switch (cargo_type) {
+        case CARGO_FUEL: {
+            result = &station.fuel_mining;
+        } break;
+
+        case CARGO_GOLD: {
+            result = &station.gold_mining;
+        } break;
+
+        default: {
+            result = &station.raw_mining;
+        } break;
+    }
+
+    return result;
+}
+
+/* The most the station can mine of the cargo type: its deposit, up to the station's capacity.
+ */
+int32_t TaskManageBuildings_GetMiningMax(UnitInfo& station, int32_t cargo_type) {
+    int32_t result;
+
+    switch (cargo_type) {
+        case CARGO_FUEL: {
+            result = station.fuel_mining_max;
+        } break;
+
+        case CARGO_GOLD: {
+            result = station.gold_mining_max;
+        } break;
+
+        default: {
+            result = station.raw_mining_max;
+        } break;
+    }
+
+    return std::min(result, TaskManageBuildings_StationCapacity);
+}
+
+/* The yield that the last unit of a station's mining adds, by the team's mining factor.
+ */
+int32_t TaskManageBuildings_GetStepYield(int32_t mining, int32_t factor) {
+    return (mining * factor) / 4 - ((mining - 1) * factor) / 4;
+}
+
+/* The amount of the cargo type in the cargo.
+ */
+int16_t* TaskManageBuildings_GetCargo(Cargo& cargo, int32_t cargo_type) {
+    int16_t* result;
+
+    switch (cargo_type) {
+        case CARGO_FUEL: {
+            result = &cargo.fuel;
+        } break;
+
+        case CARGO_GOLD: {
+            result = &cargo.gold;
+        } break;
+
+        default: {
+            result = &cargo.raw;
+        } break;
+    }
+
+    return result;
+}
 
 bool TaskManageBuildings_IsSiteValuable(Point site, uint16_t team) {
     uint16_t cargo_site;
@@ -850,13 +940,10 @@ bool TaskManageBuildings::IsShopNearBase(Point site) {
     return result;
 }
 
-/* The distance from the site to the front, the nearest kill zone or enemy base circle edge, in the units of
- * Access_GetApproximateDistance(), 0 inside an enemy base circle, -1 while the team knows neither.
- */
-int32_t TaskManageBuildings::GetFrontDistance(Point site, const std::vector<Point>& zones) {
+int32_t TaskManageBuildings_GetFrontDistance(uint16_t team, Point site, const std::vector<Point>& zones) {
     int32_t result = TaskManageBuildings_GetZoneDistance(site, zones);
 
-    for (const BaseCircle& base : AiPlayer_Teams[m_team].GetEnemyBases()) {
+    for (const BaseCircle& base : AiPlayer_Teams[team].GetEnemyBases()) {
         const int32_t distance = std::max(0, TaskManageBuildings_GetEdgeDistance(site, base));
 
         if (result < 0 || distance < result) {
@@ -1016,7 +1103,7 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
             }
 
         } else {
-            const int32_t front_distance = GetFrontDistance(site, front.zones);
+            const int32_t front_distance = TaskManageBuildings_GetFrontDistance(m_team, site, front.zones);
 
             if (front_distance >= 0) {
                 cargo_total += std::min(front_distance, front.limit) / 2;
@@ -1385,7 +1472,7 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
 #if !defined(NDEBUG)
         if (result && unit_type != MININGST) {
             const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
-            const int32_t front_distance = GetFrontDistance(site, zones);
+            const int32_t front_distance = TaskManageBuildings_GetFrontDistance(m_team, site, zones);
 
             if (front_distance >= 0) {
                 AILOG_LOG(log,
@@ -1713,6 +1800,259 @@ void TaskManageBuildings::UpdateCargoDemand(int16_t* limit, int16_t* material, i
     }
 }
 
+/* The stock and storage capacity of the complex, what its buildings use per turn and what its mining stations yield.
+ */
+TaskManageBuildings::ComplexEconomy TaskManageBuildings::GetComplexEconomy(Complex* complex) {
+    const int32_t factor = Cargo_GetMiningFactor(m_team);
+    ComplexEconomy result;
+
+    complex->GetCargoInfo(result.stock, result.capacity);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).GetComplex() == complex) {
+            if ((*it).GetUnitType() == MININGST) {
+                if (TaskManageBuildings_IsMining(*it, complex)) {
+                    result.yield.raw += ((*it).raw_mining * factor) / 4;
+                    result.yield.fuel += ((*it).fuel_mining * factor) / 4;
+                    result.yield.gold += ((*it).gold_mining * factor) / 4;
+                }
+
+            } else {
+                const Cargo net = Cargo_GetNetProduction(it->Get(), true);
+
+                result.usage.raw -= net.raw;
+                result.usage.fuel -= net.fuel;
+                result.usage.gold -= net.gold;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Moves one unit of the station's mining from one cargo type, or from its free capacity, to another and keeps the
+ * complex's yields in step.
+ */
+void TaskManageBuildings::MoveMining(UnitInfo& station, ComplexEconomy& economy, int32_t from_type, int32_t to_type) {
+    const int32_t factor = Cargo_GetMiningFactor(m_team);
+    uint8_t* const to_mining = TaskManageBuildings_GetMining(station, to_type);
+
+    if (from_type == FreeCapacity) {
+        ++station.total_mining;
+
+    } else {
+        uint8_t* const from_mining = TaskManageBuildings_GetMining(station, from_type);
+
+        *TaskManageBuildings_GetCargo(economy.yield, from_type) -=
+            TaskManageBuildings_GetStepYield(*from_mining, factor);
+        --*from_mining;
+    }
+
+    ++*to_mining;
+    *TaskManageBuildings_GetCargo(economy.yield, to_type) += TaskManageBuildings_GetStepYield(*to_mining, factor);
+}
+
+/* Raises the complex's mining of raw materials or fuel toward the target yield, from free capacity or from gold.
+ */
+void TaskManageBuildings::RaiseMining(Complex* complex, ComplexEconomy& economy, int32_t cargo_type, int32_t target,
+                                      int32_t from_type) {
+    const int16_t* const yield = TaskManageBuildings_GetCargo(economy.yield, cargo_type);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+         it != it_end && *yield < target; ++it) {
+        if (TaskManageBuildings_IsMining(*it, complex)) {
+            const uint8_t* const mining = TaskManageBuildings_GetMining(*it, cargo_type);
+            const int32_t mining_max = TaskManageBuildings_GetMiningMax(*it, cargo_type);
+
+            while (*yield < target && *mining < mining_max &&
+                   (from_type == FreeCapacity
+                        ? (*it).raw_mining + (*it).fuel_mining + (*it).gold_mining < TaskManageBuildings_StationCapacity
+                        : (*it).gold_mining > 0)) {
+                MoveMining(*it, economy, from_type, cargo_type);
+            }
+        }
+    }
+}
+
+/* Brings the complex's yield of raw materials or fuel to what its buildings use and half the room left in its
+ * storage: down by moving mining to gold where a station has gold left to mine, up from free capacity first and then
+ * from gold.
+ */
+void TaskManageBuildings::BalanceMining(Complex* complex, ComplexEconomy& economy, int32_t cargo_type) {
+    const int32_t factor = Cargo_GetMiningFactor(m_team);
+    const int16_t* const yield = TaskManageBuildings_GetCargo(economy.yield, cargo_type);
+    const int32_t room = std::max(*TaskManageBuildings_GetCargo(economy.capacity, cargo_type) -
+                                      *TaskManageBuildings_GetCargo(economy.stock, cargo_type),
+                                  0);
+    const int32_t target = *TaskManageBuildings_GetCargo(economy.usage, cargo_type) + (room + 1) / 2;
+
+    if (*yield > target) {
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+             ++it) {
+            if (TaskManageBuildings_IsMining(*it, complex)) {
+                const uint8_t* const mining = TaskManageBuildings_GetMining(*it, cargo_type);
+                const int32_t gold_max = TaskManageBuildings_GetMiningMax(*it, CARGO_GOLD);
+
+                while (*mining > 0 && (*it).gold_mining < gold_max &&
+                       *yield - TaskManageBuildings_GetStepYield(*mining, factor) >= target) {
+                    MoveMining(*it, economy, cargo_type, CARGO_GOLD);
+                }
+            }
+        }
+
+    } else {
+        RaiseMining(complex, economy, cargo_type, target, FreeCapacity);
+        RaiseMining(complex, economy, cargo_type, target, CARGO_GOLD);
+    }
+}
+
+/* Once per turn, moves the mining of every complex that stores or refines gold toward gold: raw materials and fuel are
+ * mined for what the complex uses and half the room left in their storages, and the rest of the capacity goes to gold.
+ */
+void TaskManageBuildings::MineTowardGold() {
+    if (mining_turn != GameManager_TurnCounter) {
+        SmartList<Complex>& complexes = UnitsManager_TeamInfo[m_team].team_units->GetComplexes();
+
+        mining_turn = GameManager_TurnCounter;
+
+        for (auto it = complexes.Begin(), it_end = complexes.End(); it != it_end; ++it) {
+            ComplexEconomy economy = GetComplexEconomy(it->Get());
+
+            if (economy.capacity.gold > 0 || economy.usage.gold > 0) {
+                const Cargo yield = economy.yield;
+
+                BalanceMining(it->Get(), economy, CARGO_FUEL);
+                BalanceMining(it->Get(), economy, CARGO_MATERIALS);
+
+                for (auto station = UnitsManager_StationaryUnits.Begin(), end = UnitsManager_StationaryUnits.End();
+                     station != end; ++station) {
+                    if (TaskManageBuildings_IsMining(*station, it->Get())) {
+                        while ((*station).raw_mining + (*station).fuel_mining + (*station).gold_mining <
+                                   TaskManageBuildings_StationCapacity &&
+                               (*station).gold_mining < TaskManageBuildings_GetMiningMax(*station, CARGO_GOLD)) {
+                            MoveMining(*station, economy, FreeCapacity, CARGO_GOLD);
+                        }
+                    }
+                }
+
+                if (yield.raw != economy.yield.raw || yield.fuel != economy.yield.fuel ||
+                    yield.gold != economy.yield.gold) {
+                    Access_UpdateResourcesTotal(it->Get());
+
+                    AILOG(log,
+                          "Mining of complex {}: raw {} to {}, fuel {} to {}, gold {} to {}; use raw {}, fuel {}, gold "
+                          "{}; stock raw {} of {}, fuel {} of {}, gold {} of {}.",
+                          (*it).GetId(), yield.raw, economy.yield.raw, yield.fuel, economy.yield.fuel, yield.gold,
+                          economy.yield.gold, economy.usage.raw, economy.usage.fuel, economy.usage.gold,
+                          economy.stock.raw, economy.capacity.raw, economy.stock.fuel, economy.capacity.fuel,
+                          economy.stock.gold, economy.capacity.gold);
+                }
+            }
+        }
+    }
+}
+
+/* The complex with the most buildings, the one the connection assistant joins new buildings to.
+ */
+Complex* TaskManageBuildings::FindMainComplex() {
+    SmartList<Complex>& complexes = UnitsManager_TeamInfo[m_team].team_units->GetComplexes();
+    Complex* result = nullptr;
+
+    for (auto it = complexes.Begin(), it_end = complexes.End(); it != it_end; ++it) {
+        if (!result || (*it).GetBuildings() > result->GetBuildings()) {
+            result = it->Get();
+        }
+    }
+
+    return result;
+}
+
+TaskManageBuildings::GoldBalance TaskManageBuildings::GetGoldBalance(Complex* complex, const ComplexEconomy& economy) {
+    const int32_t refinery_use = Cargo_GetGoldConsumptionRate(COMMTWR);
+    GoldBalance result{};
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).GetComplex() == complex && (*it).GetUnitType() == COMMTWR) {
+            ++result.refineries;
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if ((*it).GetUnitType() == COMMTWR) {
+            ++result.planned;
+
+            if ((*it).GetPriority() <= TASK_PRIORITY_BUILDING_MEDIUM) {
+                ++result.urgent;
+            }
+        }
+    }
+
+    result.left =
+        economy.yield.gold + economy.stock.gold / GoldStockTurns - refinery_use * (result.refineries + result.planned);
+    result.lost = economy.stock.gold + economy.yield.gold - refinery_use * result.refineries - economy.capacity.gold;
+
+    return result;
+}
+
+/* Plans a gold refinery while the gold yield of the main complex and a part of its gold stock cover one refinery more
+ * than it has and the team has planned. While the storage of the complex cannot take in its gold, the refineries that
+ * the lost gold pays for rank with the replacement mining stations, the planned ones first.
+ */
+void TaskManageBuildings::PlanRefineries() {
+    Complex* const complex = FindMainComplex();
+    const int32_t refinery_use = Cargo_GetGoldConsumptionRate(COMMTWR);
+
+    if (complex && refinery_use > 0 && Builder_IsBuildable(m_team, COMMTWR)) {
+        const ComplexEconomy economy = GetComplexEconomy(complex);
+        GoldBalance balance = GetGoldBalance(complex, economy);
+        const int32_t urgent_refineries = (std::max(balance.lost, 0) + refinery_use - 1) / refinery_use;
+
+        AILOG(log,
+              "Gold of complex {}: yield {}, stock {} of {}, {} refineries and {} planned, {} urgent, {} left, {} "
+              "lost.",
+              complex->GetId(), economy.yield.gold, economy.stock.gold, economy.capacity.gold, balance.refineries,
+              balance.planned, balance.urgent, balance.left, balance.lost);
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && balance.urgent < urgent_refineries; ++it) {
+            if ((*it).GetUnitType() == COMMTWR && (*it).GetPriority() > TASK_PRIORITY_BUILDING_MEDIUM) {
+                const Point site = (*it).DeterminePosition();
+
+                AILOG_LOG(log, "Gold is lost, refinery at [{},{}]: priority {:#x} to {:#x}.", site.x + 1, site.y + 1,
+                          (*it).GetPriority(), static_cast<uint16_t>(TASK_PRIORITY_BUILDING_MEDIUM));
+
+                (*it).Prioritize(TASK_PRIORITY_BUILDING_MEDIUM);
+
+                ++balance.urgent;
+            }
+        }
+
+        if (balance.urgent < urgent_refineries) {
+            CreateBuilding(COMMTWR, this, TASK_PRIORITY_BUILDING_MEDIUM);
+
+        } else if (balance.left >= refinery_use) {
+            CreateBuilding(COMMTWR, this, TASK_PRIORITY_BUILDING_UPGRADES);
+        }
+    }
+}
+
+bool TaskManageBuildings::IsGoldWanted() {
+    Complex* const complex = FindMainComplex();
+    bool result;
+
+    if (complex) {
+        const GoldBalance balance = GetGoldBalance(complex, GetComplexEconomy(complex));
+
+        result = balance.left < Cargo_GetGoldConsumptionRate(COMMTWR) && balance.lost <= 0;
+
+    } else {
+        result = true;
+    }
+
+    return result;
+}
+
 void TaskManageBuildings::UpdateMiningNeeds() {
     AILOG(log, "Task Manage Buildings: Update Mining Needs");
 
@@ -1762,11 +2102,7 @@ void TaskManageBuildings::UpdateMiningNeeds() {
         }
     }
 
-    int32_t cargo_gold = cargo_demand.gold;
-
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
-        cargo_gold -= Cargo_GetGoldConsumptionRate((*it).GetUnitType());
-
         if ((*it).IsActivelyBuilding()) {
             cargo_demand.raw -= Cargo_GetRawConsumptionRate((*it).GetUnitType(), 1);
             cargo_demand.fuel -= Cargo_GetFuelConsumptionRate((*it).GetUnitType());
@@ -1781,9 +2117,6 @@ void TaskManageBuildings::UpdateMiningNeeds() {
 
             UpdateCargoDemand(&capacity_limit, &cargo_demand.fuel, (*it).fuel_mining_max);
             UpdateCargoDemand(&capacity_limit, &cargo_demand.raw, (*it).raw_mining_max);
-
-            cargo_gold += std::min(capacity_limit, static_cast<int16_t>((*it).gold_mining_max));
-
             UpdateCargoDemand(&capacity_limit, &cargo_demand.gold, (*it).gold_mining_max);
         }
     }
@@ -1802,11 +2135,6 @@ void TaskManageBuildings::UpdateMiningNeeds() {
 
             UpdateCargoDemand(&capacity_limit, &cargo_demand.fuel, fuel);
             UpdateCargoDemand(&capacity_limit, &cargo_demand.raw, raw);
-
-            if ((*it).IsActivelyBuilding()) {
-                cargo_gold += std::min(capacity_limit, gold);
-            }
-
             UpdateCargoDemand(&capacity_limit, &cargo_demand.gold, gold);
         }
     }
@@ -1823,9 +2151,7 @@ void TaskManageBuildings::UpdateMiningNeeds() {
         AILOG_LOG(log, "{} desired gold", -cargo_demand.gold);
     }
 
-    if (Cargo_GetGoldConsumptionRate(COMMTWR) <= cargo_gold) {
-        CreateBuilding(COMMTWR, this, TASK_PRIORITY_BUILDING_UPGRADES);
-    }
+    PlanRefineries();
 }
 
 void TaskManageBuildings::MakeConnectors(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, Task* task) {
@@ -1891,6 +2217,15 @@ bool TaskManageBuildings::CheckNeeds() {
             }
 
             if (CreateBuilding(MININGST, this, task_priority)) {
+                build_order = true;
+            }
+
+        } else if (Builder_IsBuildable(m_team, COMMTWR) && IsGoldWanted()) {
+            cargo_demand.gold = -GoldDepositDemand;
+
+            AILOG_LOG(log, "Mining station for a gold deposit.");
+
+            if (CreateBuilding(MININGST, this, TASK_PRIORITY_BUILDING_LOW)) {
                 build_order = true;
             }
         }
@@ -2140,18 +2475,34 @@ void TaskManageBuildings::UpdateAccessMap(AccessMap& access_map, TaskCreateBuild
     }
 }
 
+/* How far around an armed building of the type a radar has to see: the building's range, or the longest range of the
+ * known enemies that can fire at it where that is longer, up to one cell short of the radar's scan. The enemy ranges
+ * are looked up once per unit type.
+ */
+int32_t TaskManageBuildings::GetRadarCoverRange(ResourceID unit_type, int32_t range, int32_t radar_scan,
+                                                std::vector<int32_t>& enemy_reaches) {
+    if (enemy_reaches[unit_type] < 0) {
+        enemy_reaches[unit_type] = AiPlayer_Teams[m_team].GetEnemyReach(unit_type);
+    }
+
+    return std::max(range, std::min(enemy_reaches[unit_type], radar_scan - 1));
+}
+
 bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreateBuilding* task) {
     int32_t unit_scan =
         UnitsManager_TeamInfo[m_team].team_units->GetCurrentUnitValues(RADAR)->GetAttribute(ATTRIB_SCAN);
+    std::vector<int32_t> enemy_reaches(UNIT_END, -1);
     bool is_radar_needed = false;
     bool result;
 
     for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
         if ((*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0) {
             Point position((*it).grid_x, (*it).grid_y);
+            const int32_t cover_range = GetRadarCoverRange(
+                (*it).GetUnitType(), (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE), unit_scan, enemy_reaches);
 
-            if (!IsSiteWithinRadarRange(position, (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE), task)) {
-                ZoneWalker walker(position, unit_scan - (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE));
+            if (!IsSiteWithinRadarRange(position, cover_range, task)) {
+                ZoneWalker walker(position, unit_scan - cover_range);
 
                 is_radar_needed = true;
 
@@ -2171,10 +2522,14 @@ bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreate
             Point position((*it).DeterminePosition());
             SmartPointer<UnitValues> unit_values(
                 UnitsManager_TeamInfo[m_team].team_units->GetCurrentUnitValues((*it).GetUnitType()));
+            const int32_t cover_range =
+                unit_values->GetAttribute(ATTRIB_ATTACK) > 0
+                    ? GetRadarCoverRange((*it).GetUnitType(), unit_values->GetAttribute(ATTRIB_RANGE), unit_scan,
+                                         enemy_reaches)
+                    : 0;
 
-            if (unit_values->GetAttribute(ATTRIB_ATTACK) > 0 &&
-                !IsSiteWithinRadarRange(position, unit_values->GetAttribute(ATTRIB_RANGE), task)) {
-                ZoneWalker walker(position, unit_scan - unit_values->GetAttribute(ATTRIB_RANGE));
+            if (unit_values->GetAttribute(ATTRIB_ATTACK) > 0 && !IsSiteWithinRadarRange(position, cover_range, task)) {
+                ZoneWalker walker(position, unit_scan - cover_range);
 
                 is_radar_needed = true;
 
@@ -2721,6 +3076,7 @@ void TaskManageBuildings::BeginTurn() {
     AILOG(log, "Manage buildings: begin turn.");
 
     MouseEvent::ProcessInput();
+    MineTowardGold();
     CheckNeeds();
     OpenShutFactories();
 
@@ -3256,23 +3612,40 @@ bool TaskManageBuildings::FindSiteForRadar(TaskCreateBuilding* task, Point& site
             }
         }
 
+        const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+        int32_t best_front_distance{-1};
+
         is_found = false;
 
         for (location.x = 1; location.x < ResourceManager_MapSize.x - 1; ++location.x) {
             for (location.y = 1; location.y < ResourceManager_MapSize.y - 1; ++location.y) {
                 if (access_map(location.x, location.y)) {
-                    access_map_value = 255 - access_map(location.x, location.y);
+                    access_map_value = (255 - access_map(location.x, location.y)) << 16;
 
-                    access_map_value =
-                        (access_map_value << 16) + Access_GetApproximateDistance(location, building_site);
+                    if (!is_found || access_map_value <= best_access_map_value) {
+                        const int32_t front_distance = TaskManageBuildings_GetFrontDistance(m_team, location, zones);
 
-                    if (!is_found || access_map_value < best_access_map_value) {
-                        is_found = true;
-                        site = location;
-                        best_access_map_value = access_map_value;
+                        if (front_distance >= 0) {
+                            access_map_value += front_distance;
+
+                        } else {
+                            access_map_value += Access_GetApproximateDistance(location, building_site);
+                        }
+
+                        if (!is_found || access_map_value < best_access_map_value) {
+                            is_found = true;
+                            site = location;
+                            best_access_map_value = access_map_value;
+                            best_front_distance = front_distance;
+                        }
                     }
                 }
             }
+        }
+
+        if (is_found && best_front_distance >= 0) {
+            AILOG_LOG(log, "Radar site [{},{}] covers {} buildings and lies about {} cells from the front.", site.x + 1,
+                      site.y + 1, static_cast<int32_t>(access_map(site.x, site.y)), best_front_distance / 2);
         }
 
         result = is_found;

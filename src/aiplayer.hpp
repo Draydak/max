@@ -60,6 +60,9 @@ class AiPlayer {
     static constexpr int32_t LostContactRadius{10};
     static constexpr size_t LostContactLimit{8};
 
+    // the gold is kept for a scan upgrade only while the gold and this many turns of income pay for it
+    static constexpr int32_t ScanSavingTurns{5};
+
     /* The last-seen cell of an enemy whose record the team forgot, and the surfaces around it not seen since.
      */
     struct LostContact {
@@ -191,10 +194,17 @@ class AiPlayer {
     void CheckReconnaissanceNeeds(SmartObjectArray<BuildOrder>* build_orders, ResourceID unit_type, bool mode);
     int32_t GetMaxSpottedScan(ResourceID unit_type);
     SmartObjectArray<BuildOrder> ChooseStrategicBuildOrders(bool mode);
-    void ProcessBuildOrders(SmartObjectArray<BuildOrder> build_orders);
+    SmartObjectArray<BuildOrder> ChooseScanBuildOrders();
+    void ProcessBuildOrders(SmartObjectArray<BuildOrder> build_orders, bool with_mobile_units);
     SmartObjectArray<BuildOrder> ChooseGenericBuildOrders();
     void ChooseInitialUpgrades(int32_t team_gold);
     void UpgradeUnitType();
+    void BuyUpgrade();
+    void BuyUpgrades();
+
+    /* The gold the team's working refineries add in a turn.
+     */
+    int32_t GetGoldIncome() const;
 
 public:
     AiPlayer();
@@ -278,6 +288,10 @@ public:
     bool FindReconPoint(Point site, Point& point, uint32_t& surfaces) const;
 
     const KillZoneMap& GetKillZones() const;
+
+    /* The longest range among the armed mobile enemy units the team has spotted that can fire at a unit of the type.
+     */
+    int32_t GetEnemyReach(ResourceID unit_type);
 
     /* Notes the loss of a unit in combat on the kill zone map, if it is the team's own or the team sees it.
      */

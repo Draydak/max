@@ -25,6 +25,13 @@
 #include "taskabstractsearch.hpp"
 
 class TaskFindMines : public TaskAbstractSearch {
+    int32_t search_sites{0};
+    int32_t search_sites_turn{-1};
+
+    UnitInfo* FindSurveyor();
+    bool IsSearchSite(Point site);
+    int32_t CountSearchSites();
+
 public:
     TaskFindMines(uint16_t team, Point point);
     ~TaskFindMines();
@@ -33,6 +40,8 @@ public:
     uint8_t GetType() const;
     void BeginTurn();
     bool Execute(UnitInfo& unit);
+    void OnUnitReleased(UnitInfo& unit);
+    bool IsUnitWanted();
     bool IsVisited(UnitInfo& unit, Point point);
     void ObtainUnit();
 };

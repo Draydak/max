@@ -46,10 +46,10 @@ uint32_t TaskObtainUnits::CountInstancesOfUnitType(ResourceID unit_type) {
     return count;
 }
 
-bool TaskObtainUnits::IsValidCandidate(UnitInfo* unit, bool mode) {
+bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode) {
     bool result;
 
-    if (m_team != unit->team || unit->hits <= 0) {
+    if (team != unit->team || unit->hits <= 0) {
         result = false;
 
     } else if (unit->GetOrder() != ORDER_AWAIT && unit->GetOrder() != ORDER_SENTRY &&
@@ -69,7 +69,7 @@ bool TaskObtainUnits::IsValidCandidate(UnitInfo* unit, bool mode) {
                 result = false;
 
             } else {
-                result = task->ComparePriority(GetPriority()) > 0;
+                result = task->ComparePriority(priority) > 0;
             }
 
         } else {
@@ -113,7 +113,7 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
                 }
 
             } else {
-                if (IsValidCandidate(unit->Get(), mode)) {
+                if (IsCandidate(unit->Get(), m_team, GetPriority(), mode)) {
                     speed = Access_GetApproximateDistance(point.x - (*unit).grid_x, point.y - (*unit).grid_y);
 
                     if (selected_unit == nullptr || (best_speed > speed)) {

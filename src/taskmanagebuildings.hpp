@@ -28,6 +28,7 @@
 #include "taskcreatebuilding.hpp"
 
 class AccessMap;
+class Complex;
 
 class TaskManageBuildings : public Task {
     /* A site costs half a cell of distance per material lost within this many cells.
@@ -39,10 +40,45 @@ class TaskManageBuildings : public Task {
      */
     static constexpr int32_t SiteFrontRange{8};
 
+    /* The gold a complex can refine in a turn counts this part of its gold stock: a twentieth.
+     */
+    static constexpr int32_t GoldStockTurns{20};
+
+    /* Once the other mining needs are met, the gold demand that has a mining station planned on a gold deposit.
+     */
+    static constexpr int32_t GoldDepositDemand{8};
+
+    /* The source of a mining change that is not a cargo type: the station's capacity not yet in use.
+     */
+    static constexpr int32_t FreeCapacity{0};
+
+    /* A complex's stock and storage capacity, and per turn what its buildings use and what its mining stations yield
+     * by the team's mining factor.
+     */
+    struct ComplexEconomy {
+        Cargo stock;
+        Cargo capacity;
+        Cargo usage;
+        Cargo yield;
+    };
+
+    /* The gold of a complex in a turn: the refineries built in it, the refineries the team has planned and how many of
+     * them rank with the replacement mining stations, the gold of its yield and of a twentieth of its stock that all
+     * these refineries leave, and the gold its storage cannot take in with the refineries built.
+     */
+    struct GoldBalance {
+        int32_t refineries;
+        int32_t planned;
+        int32_t urgent;
+        int32_t left;
+        int32_t lost;
+    };
+
     Point building_site;
     SmartList<UnitInfo> units;
     SmartList<TaskCreateBuilding> tasks;
     Cargo cargo_demand;
+    int32_t mining_turn{-1};
 
     struct Block {
         int8_t d1;
@@ -91,7 +127,6 @@ class TaskManageBuildings : public Task {
     bool IsShopSpaced(const ShopSite& shop_site, Point site, int32_t unit_size);
     int32_t FindFrontBase(Point site);
     bool IsShopNearBase(Point site);
-    int32_t GetFrontDistance(Point site, const std::vector<Point>& zones);
     static bool FillBlockMap(int32_t ul1, int32_t lr1, int32_t ul2, int32_t lr2, int8_t* address_a, int8_t* address_b);
     void ClearBlocks(uint16_t** construction_map, struct Block** block_map, Rect bounds, int32_t area_marker,
                      int32_t unit_size);
@@ -108,6 +143,24 @@ class TaskManageBuildings : public Task {
     bool CreateBuildings(int32_t building_demand, ResourceID unit_type, uint16_t task_priority);
     bool PlanNextBuildJob();
     static void UpdateCargoDemand(int16_t* limit, int16_t* material, int32_t max_mining);
+    ComplexEconomy GetComplexEconomy(Complex* complex);
+    void MoveMining(UnitInfo& station, ComplexEconomy& economy, int32_t from_type, int32_t to_type);
+    void RaiseMining(Complex* complex, ComplexEconomy& economy, int32_t cargo_type, int32_t target, int32_t from_type);
+    void BalanceMining(Complex* complex, ComplexEconomy& economy, int32_t cargo_type);
+    void MineTowardGold();
+    Complex* FindMainComplex();
+
+    /* The gold balance of the complex with its economy.
+     */
+    GoldBalance GetGoldBalance(Complex* complex, const ComplexEconomy& economy);
+
+    void PlanRefineries();
+
+    /* Whether more gold is wanted: the refineries of the main complex, built and planned, use its gold yield and a
+     * twentieth of its gold stock, and its storage takes in its gold. Without a main complex, more gold is wanted.
+     */
+    bool IsGoldWanted();
+
     void UpdateMiningNeeds();
     void MakeConnectors(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, Task* task);
     bool CheckNeeds();
@@ -117,6 +170,8 @@ class TaskManageBuildings : public Task {
     void ClearDefenseSites(AccessMap& access_map, ResourceID unit_type, TaskCreateBuilding* task,
                            uint16_t task_priority);
     bool IsSiteWithinRadarRange(Point site, int32_t unit_range, TaskCreateBuilding* task);
+    int32_t GetRadarCoverRange(ResourceID unit_type, int32_t range, int32_t radar_scan,
+                               std::vector<int32_t>& enemy_reaches);
     void UpdateAccessMap(AccessMap& access_map, TaskCreateBuilding* task);
     bool EvaluateNeedForRadar(AccessMap& access_map, TaskCreateBuilding* task);
     bool MarkBuildings(AccessMap& access_map, Point& site, int32_t planned_connector_marker);
@@ -159,5 +214,11 @@ public:
 
     bool ReconnectBuildings();
 };
+
+/* The distance from the site to the team's front, the nearest of the kill zones' middle cells or enemy base circle
+ * edge, in the units of Access_GetApproximateDistance(), 0 inside an enemy base circle, -1 while the team knows
+ * neither.
+ */
+int32_t TaskManageBuildings_GetFrontDistance(uint16_t team, Point site, const std::vector<Point>& zones);
 
 #endif /* TASKMANAGEBUILDINGS_HPP */

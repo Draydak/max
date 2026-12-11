@@ -88,6 +88,7 @@ struct Cargo {
 
 Cargo Cargo_GetInventory(UnitInfo* const unit);
 Cargo Cargo_GetCargoCapacity(UnitInfo* const unit);
+int32_t Cargo_GetMiningFactor(const uint16_t team);
 Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order = false);
 
 int32_t Cargo_GetRawConsumptionRate(const ResourceID unit_type, const int32_t speed_multiplier);

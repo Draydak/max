@@ -101,7 +101,7 @@ void TaskAbstractSearch::EndTurn() {
         }
 
     } else {
-        if (requestors == 0) {
+        if (requestors == 0 && IsUnitWanted()) {
             ++requestors;
 
             ObtainUnit();
@@ -131,3 +131,5 @@ void TaskAbstractSearch::OnUnitReleased(UnitInfo& unit) {
         TaskManager.ClearUnitTasksAndRemindAvailable(&unit);
     }
 }
+
+bool TaskAbstractSearch::IsUnitWanted() { return true; }
