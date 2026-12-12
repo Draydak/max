@@ -58,6 +58,7 @@
  *                                      at most 64 per unit and turn
  * H turn order0 state0 order1 state1 writer count
  *                                      transitions since the previous H block, movement steps included
+ * C tick id type team0 team1           the unit changed teams between two ticks, a steal or a capture
  * A tick kind baseline id a b          an anomaly, reported once per kind and unit, followed by U and R records
  * U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins in_transit flags x y
  *   angle moved last_target_x last_target_y
@@ -247,6 +248,7 @@ struct OrderLogStep {
 struct OrderLogShadow {
     uint32_t id;
     uint16_t unit_type;
+    uint16_t team;
     uint8_t order;
     uint8_t state;
     uint8_t list_index;
@@ -372,6 +374,7 @@ static bool OrderLog_Open() noexcept {
     OrderLog_Line(false,
                   "# X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer\n");
     OrderLog_Line(false, "# H turn order0 state0 order1 state1 writer count\n");
+    OrderLog_Line(false, "# C tick id type team0 team1\n");
     OrderLog_Line(false, "# A tick kind baseline id a b\n");
     OrderLog_Line(false,
                   "# U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins "
@@ -595,6 +598,7 @@ static OrderLogShadow& OrderLog_Track(const UnitInfo* unit, bool* is_new) noexce
         shadow = OrderLogShadow{};
         shadow.id = unit->GetId();
         shadow.unit_type = unit->GetUnitType();
+        shadow.team = unit->team;
         shadow.order = unit->GetOrder();
         shadow.state = unit->GetOrderState();
         shadow.changed_tick = OrderLog_Tick;
@@ -811,6 +815,14 @@ static void OrderLog_Scan(bool is_baseline) noexcept {
                 OrderLog_Report(ORDER_LOG_LISTED_TWICE, unit, shadow.list_index, list_index, nullptr, is_baseline);
 
                 continue;
+            }
+
+            if (!is_new && shadow.team != unit->team) {
+                OrderLog_Line(false, "C\t%u\t%u\t%u\t%u\t%u\n", OrderLog_Tick, static_cast<uint32_t>(unit->GetId()),
+                              static_cast<uint32_t>(unit->GetUnitType()), static_cast<uint32_t>(shadow.team),
+                              static_cast<uint32_t>(unit->team));
+
+                shadow.team = unit->team;
             }
 
             if (!is_new && (shadow.order != unit->GetOrder() || shadow.state != unit->GetOrderState())) {
