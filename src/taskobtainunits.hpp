@@ -30,6 +30,7 @@ class TaskObtainUnits : public Task {
     bool init;
     bool reinit;
 
+    int32_t CountOrderedUnits(ResourceID unit_type);
     void RequestUnits(ResourceID unit_type, uint16_t team, int32_t requested_amount, Point site);
 
 public:

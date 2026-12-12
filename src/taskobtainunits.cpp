@@ -299,18 +299,44 @@ bool TaskObtainUnits::IsEndTurnNeeded() {
     return init || !units.GetCount() || m_parent == nullptr || !m_parent->IsNeeded();
 }
 
+/* The units of the type that the request ordered and still waits for.
+ */
+int32_t TaskObtainUnits::CountOrderedUnits(ResourceID unit_type) {
+    auto& tasks = TaskManager.GetTaskList();
+    int32_t result = 0;
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if ((*it).GetType() == TaskType_TaskCreateUnit && (*it).GetParent() == this &&
+            dynamic_cast<TaskCreateUnit*>(it->Get())->GetUnitType() == unit_type) {
+            ++result;
+        }
+    }
+
+    return result;
+}
+
+/* Orders the units of the type that the request wants and has not ordered yet, as far as the team's factories take
+ * more orders.
+ */
 void TaskObtainUnits::RequestUnits(ResourceID unit_type, uint16_t team, int32_t requested_amount, Point site) {
     uint16_t task_priority = this->GetPriority();
     uint16_t task_team = this->GetTeam();
     auto& tasks = TaskManager.GetTaskList();
+    const int32_t ordered_amount = CountOrderedUnits(unit_type);
 
     AILOG(log, "Task: Request {}, team {}, amount {}, requester {}, root {}.",
           ResourceManager_GetUnit(unit_type).GetSingularName().data(), team, requested_amount,
           m_parent ? Task_GetName(m_parent.Get()) : std::string_view("none"),
           m_parent ? Task_GetName(Task_GetRoot(m_parent.Get())) : std::string_view("none"));
 
-    if (Task_EstimateTurnsTillMissionEnd() >=
-        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[task_team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
+    if (ordered_amount > 0) {
+        AILOG_LOG(log, "{} ordered already.", ordered_amount);
+    }
+
+    if (ordered_amount < requested_amount &&
+        Task_EstimateTurnsTillMissionEnd() >=
+            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[task_team], unit_type)
+                ->GetAttribute(ATTRIB_TURNS)) {
         uint32_t unit_counters[UNIT_END];
         const auto builder_type = Builder_GetBuilderType(m_team, unit_type);
         int64_t builder_count = 0;
@@ -340,8 +366,8 @@ void TaskObtainUnits::RequestUnits(ResourceID unit_type, uint16_t team, int32_t 
 
         buildable_count = (builder_count * 2 + 1) - unit_count;
 
-        if (buildable_count > requested_amount) {
-            buildable_count = requested_amount;
+        if (buildable_count > requested_amount - ordered_amount) {
+            buildable_count = requested_amount - ordered_amount;
         }
 
         for (int64_t i = 0; i < buildable_count; ++i) {
