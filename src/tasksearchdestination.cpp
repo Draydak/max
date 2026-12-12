@@ -94,8 +94,7 @@ void TaskSearchDestination::Init() {
 
     unit->AddTask(this);
     spiral_target = search_task->GetPoint();
-    position.x = unit->grid_x;
-    position.y = unit->grid_y;
+    position = initial_position;
 
     if (spiral_target == position) {
         --spiral_target.y;
@@ -147,7 +146,7 @@ void TaskSearchDestination::FinishSearch() {
 }
 
 void TaskSearchDestination::SearchNextCircle() {
-    Point position(unit->grid_x, unit->grid_y);
+    const Point position = initial_position;
     int32_t direction;
 
     AILOG(log, "Search destination: NextCircle");
@@ -209,8 +208,7 @@ bool TaskSearchDestination::Search() {
         damage_potential_map = AiPlayer_Teams[m_team].GetDamagePotentialMap(&*unit, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
     }
 
-    position.x = unit->grid_x;
-    position.y = unit->grid_y;
+    position = initial_position;
 
     for (;;) {
         index = 1 - index;
