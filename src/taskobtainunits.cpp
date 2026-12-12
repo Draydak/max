@@ -80,6 +80,9 @@ bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priori
     return result;
 }
 
+/* The team's unit of the type that the request takes, the one nearest to the site. None while a builder of the team
+ * that is still at work is the better choice, so that the request waits for it.
+ */
 UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
     SmartList<UnitInfo>* list;
     int32_t speed{0};
@@ -100,7 +103,7 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
     AILOG(log, "Obtain Unit: Find {} ", ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
     for (auto unit = list->Begin(), unit_end = list->End(); unit != unit_end; ++unit) {
-        if ((*unit).GetUnitType() == unit_type) {
+        if ((*unit).team == m_team && (*unit).GetUnitType() == unit_type) {
             if ((*unit).GetOrder() == ORDER_BUILD &&
                 ((*unit).flags & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT))) {
                 speed = (*unit).build_time * (*unit).GetBaseValues()->GetAttribute(ATTRIB_SPEED) +
