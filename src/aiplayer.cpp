@@ -2257,6 +2257,9 @@ void AiPlayer::GuessEnemyAttackDirections() {
     }
 }
 
+/* Plans the team's mine fields: cells in the range of its turrets and near its buildings that no enemy sees, without
+ * the cells of its stationary units and the two cells around its buildings, marked up to the mine field density.
+ */
 void AiPlayer::PlanMinefields() {
     if (info_map && minefield_density > 0) {
         const World* world = ResourceManager_GetActiveWorld();
@@ -2314,7 +2317,6 @@ void AiPlayer::PlanMinefields() {
             }
         }
 
-        /// \todo The entire block is dead code due to the inner for loops.
         for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end;
              ++it) {
             if ((*it).GetTeam() == player_team && (*it).GetType() == TaskType_TaskCreateBuilding) {
@@ -2332,8 +2334,8 @@ void AiPlayer::PlanMinefields() {
                         bounds.lry = std::min(static_cast<int32_t>(ResourceManager_MapSize.y), bounds.lry + 2);
                     }
 
-                    for (int32_t x = bounds.ulx; x < 0; ++x) {
-                        for (int32_t y = bounds.uly; y < 0; ++y) {
+                    for (int32_t x = bounds.ulx; x < bounds.lrx; ++x) {
+                        for (int32_t y = bounds.uly; y < bounds.lry; ++y) {
                             access_map(x, y) = 0x00;
                         }
                     }
@@ -2341,7 +2343,6 @@ void AiPlayer::PlanMinefields() {
             }
         }
 
-        /// \todo The entire block is dead code due to the inner for loops.
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
             if ((*it).team == player_team) {
@@ -2356,8 +2357,8 @@ void AiPlayer::PlanMinefields() {
                     bounds.lry = std::min(static_cast<int32_t>(ResourceManager_MapSize.y), bounds.lry + 2);
                 }
 
-                for (int32_t x = bounds.ulx; x < 0; ++x) {
-                    for (int32_t y = bounds.uly; y < 0; ++y) {
+                for (int32_t x = bounds.ulx; x < bounds.lrx; ++x) {
+                    for (int32_t y = bounds.uly; y < bounds.lry; ++y) {
                         access_map(x, y) = 0x00;
                     }
                 }
