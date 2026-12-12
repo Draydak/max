@@ -1260,6 +1260,20 @@ void UnitsManager_Popup_InitMaster(UnitInfo* unit, struct PopupButtons* buttons)
     UnitsManager_Popup_InitCommons(unit, buttons);
 }
 
+/* The delayed reactions start with the first team that plays. The team types have to be those of the game that begins.
+ */
+void UnitsManager_InitDelayedReactionsTeam() {
+    UnitsManager_DelayedReactionsTeam = PLAYER_TEAM_RED;
+
+    for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
+        if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_NONE &&
+            UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_ELIMINATED) {
+            UnitsManager_DelayedReactionsTeam = team;
+            break;
+        }
+    }
+}
+
 void UnitsManager_InitPopupMenus() {
     for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX; ++team) {
         UnitsManager_DelayedAttackTargets[team].Clear();
@@ -1270,17 +1284,9 @@ void UnitsManager_InitPopupMenus() {
     UnitsManager_LiveAttacks.clear();
     UnitsManager_LiveAttackCounter = 0;
 
-    UnitsManager_DelayedReactionsTeam = PLAYER_TEAM_RED;
-
     UnitsManager_DelayedReactionsSyncCounter = 0;
 
-    for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
-        if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_NONE &&
-            UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_ELIMINATED) {
-            UnitsManager_DelayedReactionsTeam = team;
-            break;
-        }
-    }
+    UnitsManager_InitDelayedReactionsTeam();
 
     UnitsManager_PopupCallbacks[0].init = &UnitsManager_Popup_InitCommons;
     UnitsManager_PopupCallbacks[0].test = &UnitsManager_Popup_IsNever;

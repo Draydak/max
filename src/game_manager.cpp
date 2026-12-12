@@ -3114,6 +3114,7 @@ bool GameManager_InitGame() {
     }
 
     ResourceManager_InitHeatMaps(PLAYER_TEAM_ALIEN);
+    UnitsManager_InitDelayedReactionsTeam();
     GameManager_UpdateHumanPlayerCount();
 
     GameManager_PlayerTeam = PLAYER_TEAM_ALIEN;
