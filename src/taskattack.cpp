@@ -1860,6 +1860,9 @@ Point TaskAttack::FindClosestDirectRoute(UnitInfo* unit, int32_t caution_level) 
     return best_site;
 }
 
+/* Moves the leader toward the attack's current target. The move is ordered for the task the leader belongs to, so the
+ * leader keeps the rank of that task while it moves.
+ */
 bool TaskAttack::MoveReconUnit(int32_t caution_level) {
     Point position = kill_unit_task->DeterminePosition();
     Point site;
@@ -1883,7 +1886,7 @@ bool TaskAttack::MoveReconUnit(int32_t caution_level) {
     if (!attack_zone_reached) {
         if ((leader->flags & MOBILE_AIR_UNIT) || op_state >= ATTACK_STATE_ADVANCE_USING_TRANSPORT ||
             op_state == ATTACK_STATE_WAIT) {
-            result = MoveUnit(this, &*leader, position, caution_level);
+            result = MoveUnit(&*leader_task, &*leader, position, caution_level);
 
         } else {
             site = FindClosestDirectRoute(&*leader, caution_level);
@@ -1909,8 +1912,8 @@ bool TaskAttack::MoveReconUnit(int32_t caution_level) {
 
                 leader->attack_site = site;
 
-                SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(&*leader, this, 0, caution_level, site,
-                                                                             &TaskTransport_MoveFinishedCallback));
+                SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(
+                    &*leader, &*leader_task, 0, caution_level, site, &TaskTransport_MoveFinishedCallback));
 
                 move_task->SetFinishOnArrival(true);
 
