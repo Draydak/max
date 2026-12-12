@@ -100,6 +100,8 @@ static int16_t* TaskManageBuildings_GetCargo(Cargo& cargo, int32_t cargo_type);
 static bool TaskManageBuildings_IsSiteValuable(Point site, uint16_t team);
 static bool TaskManageBuildings_IsUnitAvailable(uint16_t team, SmartList<UnitInfo>* units, ResourceID unit_type);
 static bool TaskManageBuildings_IsRepairShop(ResourceID unit_type);
+static bool TaskManageBuildings_NeedsDefense(ResourceID unit_type);
+static bool TaskManageBuildings_IsInRange(Point position, int32_t range, const Rect& bounds);
 static Rect TaskManageBuildings_GetShopRing(const Rect& bounds);
 static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds);
 static int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base);
@@ -222,6 +224,21 @@ bool TaskManageBuildings_IsUnitAvailable(uint16_t team, SmartList<UnitInfo>* uni
 bool TaskManageBuildings_IsRepairShop(ResourceID unit_type) {
     return unit_type == DEPOT || unit_type == HANGAR || unit_type == DOCK || unit_type == BARRACKS ||
            unit_type == LANDPAD;
+}
+
+/* The buildings whose rings are defense sites: every 2x2 building and the radar.
+ */
+bool TaskManageBuildings_NeedsDefense(ResourceID unit_type) {
+    return (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) || unit_type == RADAR;
+}
+
+/* Whether the range, in cells around the position, reaches a cell of the bounds.
+ */
+bool TaskManageBuildings_IsInRange(Point position, int32_t range, const Rect& bounds) {
+    const int32_t distance_x = std::max({bounds.ulx - position.x, position.x - (bounds.lrx - 1), 0});
+    const int32_t distance_y = std::max({bounds.uly - position.y, position.y - (bounds.lry - 1), 0});
+
+    return distance_x * distance_x + distance_y * distance_y <= range * range;
 }
 
 /* A shop's cells with its ring, cut at the map edge.
@@ -2312,39 +2329,44 @@ void TaskManageBuildings::EvaluateDangers(AccessMap& access_map) {
     }
 }
 
+/* Makes the ring two cells wide around the bounds defense sites that want the given number of turrets in reach.
+ */
+void TaskManageBuildings::MarkDefenseRing(uint16_t** construction_map, AccessMap& access_map, Rect bounds,
+                                          int32_t value) {
+    Point site;
+
+    FillMap(construction_map, bounds.ulx - 2, bounds.uly - 2, bounds.lrx + 2, bounds.lry + 2, AREA_RESERVED);
+    FillMap(construction_map, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1, AREA_BLOCKED);
+
+    bounds.ulx = std::max(bounds.ulx - 2, 0);
+    bounds.uly = std::max(bounds.uly - 2, 0);
+    bounds.lrx = std::min(bounds.lrx + 2, static_cast<int32_t>(ResourceManager_MapSize.x));
+    bounds.lry = std::min(bounds.lry + 2, static_cast<int32_t>(ResourceManager_MapSize.y));
+
+    for (site.x = bounds.ulx; site.x < bounds.lrx; ++site.x) {
+        for (site.y = bounds.uly; site.y < bounds.lry; ++site.y) {
+            access_map(site.x, site.y) = value;
+        }
+    }
+}
+
 void TaskManageBuildings::MarkDefenseSites(uint16_t** construction_map, AccessMap& access_map, TaskCreateBuilding* task,
                                            int32_t value) {
     AILOG(log, "Mark defense sites.");
 
     for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
-        if (((*it).flags & BUILDING) || (*it).GetUnitType() == RADAR) {
+        if (TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
             Rect bounds;
-            Point site;
-            int32_t accessmap_value;
 
             (*it).GetBounds(&bounds);
 
-            FillMap(construction_map, bounds.ulx - 2, bounds.uly - 2, bounds.lrx + 2, bounds.lry + 2, 0x01);
-            FillMap(construction_map, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1, 0x00);
-
-            bounds.ulx = std::max(bounds.ulx - 2, 0);
-            bounds.uly = std::max(bounds.uly - 2, 0);
-            bounds.lrx = std::min(bounds.lrx + 2, static_cast<int32_t>(ResourceManager_MapSize.x));
-            bounds.lry = std::min(bounds.lry + 2, static_cast<int32_t>(ResourceManager_MapSize.y));
-
-            accessmap_value = ((*it).GetUnitType() == RADAR) ? value + 1 : value;
-
-            for (site.x = bounds.ulx; site.x < bounds.lrx; ++site.x) {
-                for (site.y = bounds.uly; site.y < bounds.lry; ++site.y) {
-                    access_map(site.x, site.y) = accessmap_value;
-                }
-            }
+            MarkDefenseRing(construction_map, access_map, bounds, ((*it).GetUnitType() == RADAR) ? value + 1 : value);
         }
     }
 
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
         if ((it->Get()) != task && (*it).IsActivelyBuilding()) {
-            if ((ResourceManager_GetUnit((*it).GetUnitType()).GetFlags() & BUILDING) || (*it).GetUnitType() == RADAR) {
+            if (TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
                 Rect bounds;
                 Point site;
                 int32_t accessmap_value;
@@ -3031,12 +3053,10 @@ void TaskManageBuildings::Init() {
         }
     }
 
-    if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_APPRENTICE) {
-        if (Builder_IsBuildable(m_team, GUNTURRT)) {
-            SmartPointer<TaskDefenseAssistant> task(new (std::nothrow) TaskDefenseAssistant(this, GUNTURRT));
+    if (BuildsGunTurrets()) {
+        SmartPointer<TaskDefenseAssistant> task(new (std::nothrow) TaskDefenseAssistant(this, GUNTURRT));
 
-            TaskManager.AppendTask(*task);
-        }
+        TaskManager.AppendTask(*task);
     }
 
     if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
@@ -3237,7 +3257,7 @@ bool TaskManageBuildings::CreateBuilding(ResourceID unit_type, Task* task, uint1
 
                 } else if (unit_type == GUNTURRT || unit_type == ANTIMSSL || unit_type == ARTYTRRT ||
                            unit_type == ANTIAIR) {
-                    is_site_found = FindDefenseSite(unit_type, nullptr, site, 5, task_priority);
+                    is_site_found = FindDefenseSite(unit_type, nullptr, site, 5, task_priority, nullptr);
 
                 } else {
                     is_site_found = FindSite(unit_type, nullptr, site, task_priority);
@@ -3248,6 +3268,10 @@ bool TaskManageBuildings::CreateBuilding(ResourceID unit_type, Task* task, uint1
                         new (std::nothrow) TaskCreateBuilding(task, task_priority, unit_type, site, this));
 
                     AddCreateOrder(&*create_building_task);
+
+                    if (TaskManageBuildings_NeedsDefense(unit_type)) {
+                        OrderPointDefense(*create_building_task, task_priority);
+                    }
 
                     result = true;
 
@@ -3662,8 +3686,65 @@ void TaskManageBuildings::AddCreateOrder(TaskCreateBuilding* task) {
     TaskManager.AppendTask(*task);
 }
 
+/* Whether the team's computer builds gun turrets.
+ */
+bool TaskManageBuildings::BuildsGunTurrets() {
+    return ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_APPRENTICE &&
+           Builder_IsBuildable(m_team, GUNTURRT);
+}
+
+/* Orders a gun turret beside a planned building whose ring holds a cell that no gun turret or missile launcher of the
+ * team reaches, built or planned. The new turret and the planned ones that reach the building take the building's rank
+ * where that is the more urgent one, so that the turret stands before or with the building.
+ */
+void TaskManageBuildings::OrderPointDefense(TaskCreateBuilding& building, uint16_t task_priority) {
+    if (BuildsGunTurrets() &&
+        Task_EstimateTurnsTillMissionEnd() >=
+            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], GUNTURRT)->GetAttribute(ATTRIB_TURNS)) {
+        const uint16_t turret_priority = std::min<uint16_t>(task_priority, TASK_PRIORITY_BUILDING_DEFENSE);
+        Rect bounds;
+        Point site;
+
+        AILOG(log, "Order point defense for {}.", building.WriteStatusLog());
+
+        building.GetBounds(&bounds);
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            const ResourceID turret_type = (*it).GetUnitType();
+
+            if ((turret_type == GUNTURRT || turret_type == ANTIMSSL) && !(*it).IsActivelyBuilding() &&
+                (*it).ComparePriority(turret_priority) > 0 &&
+                TaskManageBuildings_IsInRange((*it).DeterminePosition(),
+                                              UnitsManager_TeamInfo[m_team]
+                                                  .team_units->GetCurrentUnitValues(turret_type)
+                                                  ->GetAttribute(ATTRIB_RANGE),
+                                              bounds)) {
+                AILOG_LOG(log, "{}: priority {:#x} to {:#x}.", (*it).WriteStatusLog(), (*it).GetPriority(),
+                          turret_priority);
+
+                (*it).Prioritize(turret_priority);
+            }
+        }
+
+        if (FindDefenseSite(GUNTURRT, nullptr, site, 1, TASK_PRIORITY_BUILDING_DEFENSE, &bounds)) {
+            SmartPointer<TaskCreateBuilding> turret_task(
+                new (std::nothrow) TaskCreateBuilding(this, turret_priority, GUNTURRT, site, this));
+
+            AILOG_LOG(log, "Gun turret at [{},{}], priority {:#x}.", site.x + 1, site.y + 1, turret_priority);
+
+            AddCreateOrder(&*turret_task);
+
+        } else {
+            AILOG_LOG(log, "The ring is covered.");
+        }
+    }
+}
+
+/* Finds the defense site that wants a turret of the type most, the one nearest to the team's target among equals. With
+ * the bounds of a building given, standing or planned, only that building's ring is searched.
+ */
 bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuilding* task, Point& site, int32_t value,
-                                          uint16_t task_priority) {
+                                          uint16_t task_priority, const Rect* building) {
     bool result;
 
     AILOG(log, "Find defense site for {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data());
@@ -3682,7 +3763,14 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
 
         MouseEvent::ProcessInput();
 
-        MarkDefenseSites(construction_map, access_map, task, value);
+        if (building) {
+            MarkDefenseRing(construction_map, access_map, *building, value);
+            FillMap(construction_map, building->ulx, building->uly, building->lrx, building->lry, AREA_BUILT_IN);
+
+        } else {
+            MarkDefenseSites(construction_map, access_map, task, value);
+        }
+
         ClearBuildingAreas(construction_map, task);
         ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
         MarkShopRings(construction_map, task);
@@ -3752,7 +3840,7 @@ bool TaskManageBuildings::ChangeSite(TaskCreateBuilding* task, Point& site) {
         is_site_found = FindSiteForRadar(task, site);
 
     } else if (unit_type == GUNTURRT || unit_type == ANTIMSSL || unit_type == ARTYTRRT || unit_type == ANTIAIR) {
-        is_site_found = FindDefenseSite(unit_type, task, site, 5, task->GetPriority());
+        is_site_found = FindDefenseSite(unit_type, task, site, 5, task->GetPriority(), nullptr);
 
     } else {
         is_site_found = FindSite(unit_type, task, site, task->GetPriority());

@@ -44,7 +44,7 @@ void TaskDefenseAssistant::BeginTurn() {
         UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
         Point site;
 
-        if (manager->FindDefenseSite(unit_type, nullptr, site, 1, TASK_PRIORITY_BUILDING_DEFENSE)) {
+        if (manager->FindDefenseSite(unit_type, nullptr, site, 1, TASK_PRIORITY_BUILDING_DEFENSE, nullptr)) {
             SmartPointer<TaskCreateBuilding> create_building_task(new (std::nothrow) TaskCreateBuilding(
                 this, TASK_PRIORITY_BUILDING_DEFENSE, unit_type, site, &*manager));
 

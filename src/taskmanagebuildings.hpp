@@ -166,6 +166,7 @@ class TaskManageBuildings : public Task {
     bool CheckNeeds();
     void ClearAreasNearBuildings(AccessMap& access_map, int32_t area_expanse, TaskCreateBuilding* task);
     void EvaluateDangers(AccessMap& access_map);
+    void MarkDefenseRing(uint16_t** construction_map, AccessMap& access_map, Rect bounds, int32_t value);
     void MarkDefenseSites(uint16_t** construction_map, AccessMap& access_map, TaskCreateBuilding* task, int32_t value);
     void ClearDefenseSites(AccessMap& access_map, ResourceID unit_type, TaskCreateBuilding* task,
                            uint16_t task_priority);
@@ -185,6 +186,8 @@ class TaskManageBuildings : public Task {
     static uint16_t GetConnectorPriority(ResourceID unit_type);
     void RankPlannedConnectors();
     void OpenShutFactories();
+    bool BuildsGunTurrets();
+    void OrderPointDefense(TaskCreateBuilding& building, uint16_t task_priority);
 
 public:
     TaskManageBuildings(uint16_t team, Point site);
@@ -206,7 +209,7 @@ public:
     bool CheckPower();
     void CheckWorkers();
     bool FindDefenseSite(ResourceID unit_type, TaskCreateBuilding* task, Point& site, int32_t value,
-                         uint16_t task_priority);
+                         uint16_t task_priority, const Rect* building);
     bool FindSiteForRadar(TaskCreateBuilding* task, Point& site);
     bool ChangeSite(TaskCreateBuilding* task, Point& site);
     void BuildBridge(Point site, Task* task);
