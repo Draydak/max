@@ -441,6 +441,7 @@ static void GameManager_DrawCircle(UnitInfo* unit, WindowInfo* window, int32_t r
 static void GameManager_RenderMap();
 static void GameManager_UpdateProductions(uint16_t team, SmartList<UnitInfo>* units);
 static void GameManager_ResupplyUnits(uint16_t team, SmartList<UnitInfo>* units);
+static bool GameManager_IsEconomyOrderPending(uint16_t team);
 static void GameManager_ManageEconomy(uint16_t team);
 static Point GameManager_GetStartPositionMiningStation(uint16_t team);
 static Point GameManager_GetStartingPositionPowerGenerator(Point point, uint16_t team);
@@ -2078,8 +2079,38 @@ void GameManager_ResupplyUnits(uint16_t team, SmartList<UnitInfo>* units) {
     }
 }
 
+/* a change of what the team produces or consumes is decided but not carried out yet */
+bool GameManager_IsEconomyOrderPending(uint16_t team) {
+    SmartList<UnitInfo>* const unit_lists[] = {&UnitsManager_StationaryUnits, &UnitsManager_MobileLandSeaUnits};
+    bool result = false;
+
+    for (uint32_t i = 0; i < std::size(unit_lists) && !result; ++i) {
+        for (auto it = unit_lists[i]->Begin(), it_end = unit_lists[i]->End(); it != it_end && !result; ++it) {
+            if ((*it).team == team) {
+                const UnitOrderType order = (*it).GetOrder();
+                const UnitOrderStateType state = (*it).GetOrderState();
+
+                if (order == ORDER_BUILD) {
+                    result = state == ORDER_STATE_INIT || state == ORDER_STATE_IN_PROGRESS ||
+                             state == ORDER_STATE_IN_TRANSITION || state == ORDER_STATE_BUILD_CANCEL ||
+                             state == ORDER_STATE_BUILD_ABORT;
+
+                } else if (order == ORDER_POWER_ON || order == ORDER_POWER_OFF) {
+                    result = state == ORDER_STATE_INIT;
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
 void GameManager_ManageEconomy(uint16_t team) {
+    SDL_assert(!GameManager_IsEconomyOrderPending(team));
+
     UnitsManager_TeamInfo[team].team_units->OptimizeComplexes(team);
+
+    SDL_assert(!GameManager_IsEconomyOrderPending(team));
 
     GameManager_UpdateProductions(team, &UnitsManager_MobileLandSeaUnits);
     GameManager_UpdateProductions(team, &UnitsManager_StationaryUnits);

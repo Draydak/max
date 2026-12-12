@@ -226,6 +226,14 @@ int32_t GroundPath::GetMovementCost(UnitInfo* unit) {
     return result;
 }
 
+/* the unit has no movement left this turn and waits on its path */
+static void GroundPath_WaitForNextTurn(UnitInfo* unit) {
+    SDL_assert(unit->GetOrder() != ORDER_BUILD);
+
+    unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
+    unit->MoveFinished();
+}
+
 bool GroundPath::Execute(UnitInfo* unit) {
     PathStep* step;
     int32_t angle;
@@ -265,8 +273,7 @@ bool GroundPath::Execute(UnitInfo* unit) {
 
     if (speed == 0 || unit->engine == 0) {
         if (unit->engine) {
-            unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-            unit->MoveFinished();
+            GroundPath_WaitForNextTurn(unit);
 
         } else {
             unit->ClearUnitList();
@@ -408,8 +415,7 @@ bool GroundPath::Execute(UnitInfo* unit) {
             return true;
 
         } else {
-            unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-            unit->MoveFinished();
+            GroundPath_WaitForNextTurn(unit);
 
             return false;
         }

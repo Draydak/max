@@ -2947,6 +2947,8 @@ int32_t UnitInfo::GetRawConsumptionRate() { return Cargo_GetRawConsumptionRate(u
 
 void UnitInfo::UpdateProduction() {
     if (orders == ORDER_BUILD && state != ORDER_STATE_UNIT_READY && (flags & MOBILE_LAND_UNIT)) {
+        SDL_assert(state == ORDER_STATE_BUILD_IN_PROGRESS);
+
         int32_t maximum_build_rate = BuildMenu_GetMaxPossibleBuildRate(unit_type, build_time, storage);
 
         build_rate = std::min(static_cast<int32_t>(build_rate), maximum_build_rate);
@@ -3064,6 +3066,8 @@ void UnitInfo::UpdateProduction() {
                 complex->gold -= storage;
             } break;
         }
+
+        SDL_assert(storage >= 0);
     }
 }
 
@@ -5348,6 +5352,8 @@ void UnitInfo::ProcessTransfer() {
         transfer_amount = labs(transfer_amount);
     }
 
+    SDL_assert(source->GetComplex() || source->storage >= transfer_amount);
+
     if (cargo_type == Unit::CargoType::CARGO_TYPE_RAW) {
         target->TransferRaw(transfer_amount);
 
@@ -5359,8 +5365,6 @@ void UnitInfo::ProcessTransfer() {
             source->storage -= transfer_amount;
 
         } else {
-            SDL_assert(source->GetComplex());
-
             transfer_amount -= source->storage;
             source->storage = 0;
 
