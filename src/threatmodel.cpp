@@ -331,18 +331,11 @@ uint16_t ThreatModel::GetRiskLevel(ResourceID unit_type) {
 
 uint16_t ThreatModel::GetRiskLevel(UnitInfo* unit) {
     uint16_t result;
-    int32_t team_index;
 
     result = GetRiskLevel(unit->GetUnitType());
 
     if (result >= 4) {
-        for (team_index = PLAYER_TEAM_RED; team_index < PLAYER_TEAM_MAX - 1; ++team_index) {
-            if (unit->team != team_index && unit->IsDetectedByTeam(team_index)) {
-                break;
-            }
-        }
-
-        if (team_index < PLAYER_TEAM_MAX - 1) {
+        if (unit->IsDetectedByOtherTeam()) {
             result = 1;
 
         } else if (result == 5 && unit->shots == 0) {

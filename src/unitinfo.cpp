@@ -678,6 +678,16 @@ UnitValues* UnitInfo::GetBaseValues() const { return base_values.Get(); }
 
 bool UnitInfo::IsDetectedByTeam(uint16_t team) const { return (spotted_by_team[team] || visible_to_team[team]); }
 
+bool UnitInfo::IsDetectedByOtherTeam() const {
+    bool result = false;
+
+    for (int32_t team_index = PLAYER_TEAM_RED; team_index < PLAYER_TEAM_MAX - 1 && !result; ++team_index) {
+        result = team != team_index && IsDetectedByTeam(team_index);
+    }
+
+    return result;
+}
+
 // a finished building that waits for its builder to leave stands on the builder's site, so a team that sees the builder
 // knows that the whole site is taken
 bool UnitInfo::IsBuildSiteVisibleToTeam(uint16_t team) const {
@@ -2898,6 +2908,10 @@ bool UnitInfo::IsStealthy() { return UnitInfo_IsStealthy(unit_type, Point(grid_x
 bool UnitInfo_IsStealthy(ResourceID unit_type, Point position) {
     return UnitsManager_IsUnitUnderWater(unit_type, position) || unit_type == COMMANDO || unit_type == LANDMINE ||
            unit_type == SEAMINE;
+}
+
+bool UnitInfo_IsStealthUnitType(ResourceID unit_type) {
+    return unit_type == SUBMARNE || unit_type == COMMANDO || unit_type == CLNTRANS;
 }
 
 void UnitInfo::DrawStealth(uint16_t team) {

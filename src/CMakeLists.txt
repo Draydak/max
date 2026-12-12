@@ -125,6 +125,8 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/taskretreat.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskscavenge.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasksearchdestination.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/taskstealthmanager.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/taskstealthoperation.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasksupportattack.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasksurvey.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasktransport.cpp

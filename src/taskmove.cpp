@@ -50,6 +50,19 @@ enum : int32_t {
     TASKMOVE_WAYPOINT_WAIT,
 };
 
+/* The speed points that a stealth unit keeps to step aside, fewer for a slow one.
+ */
+static constexpr int32_t TaskMove_SideStepReserve{2};
+static constexpr int32_t TaskMove_SlowSideStepReserve{1};
+static constexpr int32_t TaskMove_SlowSideStepperSpeed{5};
+
+/* Whether the unit carries units.
+ */
+static bool TaskMove_HasPassengers(UnitInfo* unit) {
+    return unit->storage > 0 &&
+           ResourceManager_GetUnit(unit->GetUnitType()).GetCargoType() >= Unit::CargoType::CARGO_TYPE_LAND;
+}
+
 /* Pays the cost of a step from speed and move_fraction as a move does; false when they do not cover it.
  */
 static bool TaskMove_PayStep(int32_t step_cost, int32_t* speed, int32_t* move_fraction) {
@@ -240,7 +253,7 @@ void TaskMove::BeginTurn() {
 
 void TaskMove::EndTurn() {
     if (passenger && passenger->IsReadyForOrders(this)) {
-        if (finish_on_arrival && passenger->speed == 0 && transporter_unit_type == INVALID_ID) {
+        if (finish_on_arrival && passenger->speed <= GetPassengerReserve() && transporter_unit_type == INVALID_ID) {
             Finished(TASKMOVE_RESULT_SUCCESS);
 
         } else if (passenger->speed && !zone) {
@@ -269,7 +282,7 @@ bool TaskMove::Execute(UnitInfo& unit) {
                     FindCurrentLocation();
 
                     if (planned_path.GetCount()) {
-                        if (passenger->speed) {
+                        if (passenger->speed > GetPassengerReserve()) {
                             if (caution_level > CAUTION_LEVEL_NONE) {
                                 if (Task_ShouldReserveShot(&*passenger, Point(passenger->grid_x, passenger->grid_y))) {
                                     int32_t unit_shots = passenger->GetBaseValues()->GetAttribute(ATTRIB_ROUNDS);
@@ -1855,6 +1868,14 @@ void TaskMove::MoveUnit(GroundPath* path) {
 
         path = &*turn_path;
 
+        SmartPointer<GroundPath> reserve_path(CutAtSideStepReserve(path));
+
+        if (!reserve_path) {
+            return;
+        }
+
+        path = &*reserve_path;
+
         AILOG(log, "Moving unit to [{},{}].", passenger_waypoint.x + 1, passenger_waypoint.y + 1);
 
         if (caution_level > CAUTION_LEVEL_NONE && Task_ShouldReserveShot(&*passenger, passenger_waypoint)) {
@@ -1962,6 +1983,92 @@ UnitInfo* TaskMove::FindUnit(SmartList<UnitInfo>* units, uint16_t team, Resource
     }
 
     return nullptr;
+}
+
+int32_t TaskMove::GetSideStepReserve(UnitInfo* unit) {
+    int32_t result = 0;
+
+    if (UnitInfo_IsStealthUnitType(unit->GetUnitType()) && unit->IsStealthy() && !unit->IsDetectedByOtherTeam() &&
+        !TaskMove_HasPassengers(unit)) {
+        const int32_t full_speed = unit->GetBaseValues()->GetAttribute(ATTRIB_SPEED);
+
+        result = (full_speed > TaskMove_SlowSideStepperSpeed) ? TaskMove_SideStepReserve : TaskMove_SlowSideStepReserve;
+        result = std::max(std::min(result, full_speed - 1), 0);
+    }
+
+    return result;
+}
+
+int32_t TaskMove::GetPassengerReserve() {
+    int32_t result = 0;
+
+    if (caution_level > CAUTION_LEVEL_NONE) {
+        int32_t unit_hits;
+        int16_t** damage_potential_map = GetWalkDamageMap(&unit_hits);
+
+        result = GetSideStepReserve(&*passenger);
+
+        if (damage_potential_map && damage_potential_map[passenger->grid_x][passenger->grid_y] >= unit_hits) {
+            result = 0;
+        }
+    }
+
+    return result;
+}
+
+GroundPath* TaskMove::CutAtSideStepReserve(GroundPath* path) {
+    const int32_t reserve = GetPassengerReserve();
+    GroundPath* result = path;
+
+    if (reserve > 0) {
+        SmartObjectArray<PathStep> steps = path->GetSteps();
+        int32_t unit_hits;
+        int16_t** damage_potential_map = GetWalkDamageMap(&unit_hits);
+        Point position(passenger->grid_x, passenger->grid_y);
+        int32_t speed = passenger->speed - reserve;
+        int32_t move_fraction = passenger->move_fraction;
+        uint32_t step_count = 0;
+
+        while (step_count < steps.GetCount()) {
+            const Point site(position.x + steps[step_count]->x, position.y + steps[step_count]->y);
+            int32_t step_cost = Access_IsAccessible(passenger->GetUnitType(), m_team, site.x, site.y,
+                                                    AccessModifier_EnemySameClassBlocks);
+
+            if (site.x != position.x && site.y != position.y) {
+                step_cost = (step_cost * 3) / 2;
+            }
+
+            if (!TaskMove_PayStep(step_cost, &speed, &move_fraction)) {
+                break;
+            }
+
+            position = site;
+            ++step_count;
+        }
+
+        if (step_count < steps.GetCount() &&
+            (!damage_potential_map || damage_potential_map[position.x][position.y] < unit_hits)) {
+            if (step_count == 0) {
+                AILOG(log, "Keep {} speed points at [{},{}] to step aside.", reserve, position.x + 1, position.y + 1);
+
+                result = nullptr;
+
+            } else {
+                AILOG(log, "Walk to [{},{}] and keep {} speed points to step aside.", position.x + 1, position.y + 1,
+                      reserve);
+
+                result = new (std::nothrow) GroundPath(position.x, position.y);
+
+                for (uint32_t i = 0; i < step_count; ++i) {
+                    result->AddStep(steps[i]->x, steps[i]->y);
+                }
+
+                passenger_waypoint = position;
+            }
+        }
+    }
+
+    return result;
 }
 
 std::vector<Point> TaskMove::GetClaimedSites(UnitInfo* unit) {

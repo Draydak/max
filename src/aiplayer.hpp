@@ -265,6 +265,9 @@ public:
 
     void ClearZone(Zone* zone);
     void WithdrawZone(Zone* zone);
+    /* The weight table of the unit type without stealth types, which the stealth manager builds, and without buildings
+     * for flag 1 and regenerating units for flag 2.
+     */
     WeightTable GetFilteredWeightTable(ResourceID unit_type, uint16_t flags);
     void SetInfoMapPoint(Point site);
 

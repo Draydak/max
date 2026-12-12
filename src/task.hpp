@@ -78,7 +78,9 @@ enum : uint8_t {
     TaskType_TaskTransport = 45,
     TaskType_TaskUpdateTerrain = 46,
     TaskType_TaskUpgrade = 47,
-    TaskType_TaskWaitToAttack = 48
+    TaskType_TaskWaitToAttack = 48,
+    TaskType_TaskStealthManager = 49,
+    TaskType_TaskStealthOperation = 50
 };
 
 // Task Urgency Scale (the original binary calls this field the task "flags").
@@ -143,12 +145,13 @@ enum : uint16_t {
     TASK_PRIORITY_ATTACK_PRIORITY_TARGET = 0x1700,  // attack escalated against GREENHSE/MININGST of a leading enemy
     TASK_PRIORITY_BUILDING_EXPANSION = 0x1800,      // strategy-driven factory expansion
 
-    TASK_PRIORITY_DEFENSE_RESERVE = 0x1900,   // defensive unit reserve
-    TASK_PRIORITY_FRONTIER = 0x1A00,          // frontier mining and mine laying
-    TASK_PRIORITY_EXPLORE = 0x1B00,           // map exploration
-    TASK_PRIORITY_BRIDGE_BASE = 0x1C00,       // bridge construction base tier
-    TASK_PRIORITY_MANAGE_BUILDINGS = 0x1D00,  // building management (also BARRACKS construction)
-    TASK_PRIORITY_ATTACK_DEFAULT = 0x1F00,    // default attack task tier
+    TASK_PRIORITY_DEFENSE_RESERVE = 0x1900,    // defensive unit reserve
+    TASK_PRIORITY_FRONTIER = 0x1A00,           // frontier mining and mine laying
+    TASK_PRIORITY_EXPLORE = 0x1B00,            // map exploration
+    TASK_PRIORITY_BRIDGE_BASE = 0x1C00,        // bridge construction base tier
+    TASK_PRIORITY_MANAGE_BUILDINGS = 0x1D00,   // building management (also BARRACKS construction)
+    TASK_PRIORITY_STEALTH_OPERATION = 0x1E00,  // stealth operations: captures, sabotage and submarine strikes
+    TASK_PRIORITY_ATTACK_DEFAULT = 0x1F00,     // default attack task tier
 
     // 0x2000 plays two roles; both names denote the same tier
     TASK_PRIORITY_FIND_MINES = 0x2000,     // tier: enemy minefield sweeping
@@ -159,8 +162,10 @@ enum : uint16_t {
     TASK_PRIORITY_AUTO_SURVEY = 0x2200,          // surveying (TaskAutoSurvey and TaskSurvey)
     TASK_PRIORITY_GET_RESOURCE = 0x2300,         // orphan default of resource fetching; replaced by the parent's
                                                  // priority when one exists
+    TASK_PRIORITY_STEALTH_RECON = 0x2400,        // stealth reconnaissance of infiltrators and submarines
     TASK_PRIORITY_SUPPORT_ATTACK = 0x2500,       // attack support
     TASK_PRIORITY_ATTACK_RESERVE_POOL = 0x2600,  // attack reserve pool
+    TASK_PRIORITY_STEALTH_STANDBY = 0x2700,      // personnel carriers waiting under water for transport requests
     TASK_PRIORITY_ASSIST_MOVE = 0x2800,          // air transport assistance
     TASK_PRIORITY_MOVE = 0x2900,                 // weakest claim: bare callback moves and orphaned unit requests
 };

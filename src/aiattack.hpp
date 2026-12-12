@@ -37,6 +37,21 @@ int32_t AiAttack_GetReach(UnitInfo* unit);
 int32_t AiAttack_GetReach(UnitValues* values);
 bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team);
 bool AiAttack_IsValidSabotageTarget(UnitInfo* unit, const SpottedUnit& target);
+
+/* The infiltrator's chance against the target: the one its cursor shows for a target in sight, otherwise the chance
+ * against the record's values.
+ */
+int32_t AiAttack_GetStealthChance(UnitInfo* attacker, const SpottedUnit& target, int32_t order);
+
+/* The least chance at which an infiltrator tries to disable a target: an experienced infiltrator takes less risk.
+ */
+int32_t AiAttack_GetMinimumStealthChance(UnitInfo* infiltrator);
+
+/* Whether an infiltrator tries its action against the target: it steals only a disabled target, whose owner does not
+ * spot a failure, and disables only where its chance reaches the least chance for its experience.
+ */
+bool AiAttack_IsStealthActionWorthy(UnitInfo* infiltrator, const SpottedUnit& target);
+
 bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& target);
 bool AiAttack_CanAttack(UnitInfo* attacker, const SpottedUnit& target);
 bool AiAttack_FindAttackSupport(const SpottedUnit& target, SmartList<UnitInfo>* units, uint16_t team,

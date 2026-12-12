@@ -270,6 +270,11 @@ public:
     void SetBaseValues(UnitValues* unit_values);
     UnitValues* GetBaseValues() const;
     bool IsDetectedByTeam(uint16_t team) const;
+
+    /* Whether a team other than the unit's own detects it, as a busted stealth unit.
+     */
+    bool IsDetectedByOtherTeam() const;
+
     bool IsBuildSiteVisibleToTeam(uint16_t team) const;
     Complex* GetComplex() const;
     int32_t GetLayingState() const;
@@ -502,5 +507,10 @@ public:
 int32_t UnitInfo_GetAttackRange(UnitValues* values);
 int32_t UnitInfo_GetNormalRateBuildCost(ResourceID unit_type, uint32_t flags, UnitValues* values);
 bool UnitInfo_IsStealthy(ResourceID unit_type, Point position);
+
+/* Whether units of the type operate hidden and step aside, unseen, from a mover that runs into them: infiltrators,
+ * submarines and personnel carriers.
+ */
+bool UnitInfo_IsStealthUnitType(ResourceID unit_type);
 
 #endif /* UNITINFO_HPP */

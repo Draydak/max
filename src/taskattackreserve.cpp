@@ -423,8 +423,11 @@ bool TaskAttackReserve::ChaseAttacker(UnitInfo* unit) {
 bool TaskAttackReserve::IsUnitUsable(UnitInfo& unit) {
     bool result;
 
-    if (unit.GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) > 0 &&
-        unit.ammo >= unit.GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) && unit.speed > 0) {
+    if (UnitInfo_IsStealthUnitType(unit.GetUnitType())) {
+        result = false;
+
+    } else if (unit.GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) > 0 &&
+               unit.ammo >= unit.GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) && unit.speed > 0) {
         result = true;
 
     } else if (unit.GetUnitType() == ENGINEER || unit.GetUnitType() == CONSTRCT || unit.GetUnitType() == LANDPLT ||

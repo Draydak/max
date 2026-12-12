@@ -111,7 +111,7 @@ void AccessMap::ProcessMobileUnits(SmartList<UnitInfo>* units, UnitInfo* unit, u
 
 namespace {
 
-constexpr size_t SURFACE_BASE_SLOT_COUNT{32};
+constexpr size_t SURFACE_BASE_SLOT_COUNT{64};
 
 struct SurfaceBaseCache {
     const World* world{nullptr};
@@ -133,8 +133,23 @@ SurfaceBaseCache AccessMap_SurfaceBaseCache;
 
 }  // namespace
 
-void AccessMap::ApplySurfaceBase(int32_t surface_types, uint8_t water_value) {
-    const size_t key = (static_cast<size_t>(surface_types) & 0x0F) | ((water_value == 8) ? 0x10 : 0);
+/* The cost of a land or coast cell in the paths of a unit that keeps to the water to stay hidden: a water cell costs a
+ * third of it.
+ */
+static constexpr uint8_t AccessMap_HiddenLandValue{12};
+
+/* Whether the unit is a computer's stealth unit that can go on land and hide under water, so its paths keep to the
+ * water, as for a personnel carrier.
+ */
+static bool AccessMap_IsWaterHider(UnitInfo* unit, int32_t surface_types) {
+    return UnitsManager_TeamInfo[unit->team].team_type == TEAM_TYPE_COMPUTER &&
+           UnitInfo_IsStealthUnitType(unit->GetUnitType()) && (surface_types & SURFACE_TYPE_LAND) &&
+           (surface_types & SURFACE_TYPE_WATER);
+}
+
+void AccessMap::ApplySurfaceBase(int32_t surface_types, uint8_t water_value, uint8_t land_value) {
+    const size_t key = (static_cast<size_t>(surface_types) & 0x0F) | ((water_value == 8) ? 0x10 : 0) |
+                       ((land_value == AccessMap_HiddenLandValue) ? 0x20 : 0);
 
     // A different world or a resized map invalidates every cached base.
     if (AccessMap_SurfaceBaseCache.world != m_world || AccessMap_SurfaceBaseCache.size != m_size) {
@@ -153,12 +168,12 @@ void AccessMap::ApplySurfaceBase(int32_t surface_types, uint8_t water_value) {
 
                 if (surface_type == SURFACE_TYPE_LAND) {
                     if (surface_types & SURFACE_TYPE_LAND) {
-                        value = 4;
+                        value = land_value;
                     }
 
                 } else if (surface_type == SURFACE_TYPE_COAST) {
                     if (surface_types & SURFACE_TYPE_COAST) {
-                        value = 4;
+                        value = land_value;
                     }
 
                 } else if (surface_type == SURFACE_TYPE_WATER) {
@@ -392,9 +407,15 @@ void AccessMap::Init(UnitInfo* unit, uint8_t flags, int32_t caution_level, bool 
     } else {
         int32_t surface_types = ResourceManager_GetUnit(unit->GetUnitType()).GetLandType();
 
-        const uint8_t water_value = ((surface_types & SURFACE_TYPE_LAND) && unit->GetUnitType() != SURVEYOR) ? 8 : 4;
+        if (AccessMap_IsWaterHider(unit, surface_types)) {
+            ApplySurfaceBase(surface_types, 4, AccessMap_HiddenLandValue);
 
-        ApplySurfaceBase(surface_types, water_value);
+        } else {
+            const uint8_t water_value =
+                ((surface_types & SURFACE_TYPE_LAND) && unit->GetUnitType() != SURVEYOR) ? 8 : 4;
+
+            ApplySurfaceBase(surface_types, water_value, 4);
+        }
 
         ProcessGroundCover(unit, surface_types);
         ProcessMobileUnits(&UnitsManager_MobileLandSeaUnits, unit, flags);

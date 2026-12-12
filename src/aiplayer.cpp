@@ -57,6 +57,7 @@
 #include "taskmove.hpp"
 #include "taskplacemines.hpp"
 #include "taskscavenge.hpp"
+#include "taskstealthmanager.hpp"
 #include "tasksurvey.hpp"
 #include "taskupdateterrain.hpp"
 #include "unit.hpp"
@@ -194,7 +195,7 @@ Point AiPlayer::GetTeamClusterCoordinates(uint16_t team) {
 }
 
 void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority) {
-    if (!spotted_unit->GetTask()) {
+    if (!spotted_unit->GetTask() && !TaskStealthManager::IsLeftToInfiltrators(*spotted_unit)) {
         if (task_priority > TASK_PRIORITY_ATTACK_MOBILE && AiAttack_IsPriorityTarget(*spotted_unit, player_team)) {
             task_priority = TASK_PRIORITY_ATTACK_PRIORITY_TARGET;
         }
@@ -214,26 +215,12 @@ void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority
         }
 
         if (task_index >= 0) {
-            // expert and tougher computer players capture alien units
-            if (spotted_unit->GetUnitTeam() == PLAYER_TEAM_ALIEN &&
-                ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_EXPERT) {
-                if (TaskMove::FindUnit(&UnitsManager_MobileLandSeaUnits, player_team, COMMANDO)) {
-                    if (attack_tasks[task_index]) {
-                        attack_tasks[task_index]->RemoveSelf();
-                    }
-
-                    attack_tasks[task_index] = new (std::nothrow) TaskAttack(spotted_unit, task_priority);
-                    TaskManager.AppendTask(*attack_tasks[task_index]);
-                }
-
-            } else {
-                if (attack_tasks[task_index]) {
-                    attack_tasks[task_index]->RemoveSelf();
-                }
-
-                attack_tasks[task_index] = new (std::nothrow) TaskAttack(spotted_unit, task_priority);
-                TaskManager.AppendTask(*attack_tasks[task_index]);
+            if (attack_tasks[task_index]) {
+                attack_tasks[task_index]->RemoveSelf();
             }
+
+            attack_tasks[task_index] = new (std::nothrow) TaskAttack(spotted_unit, task_priority);
+            TaskManager.AppendTask(*attack_tasks[task_index]);
         }
     }
 }
@@ -2097,6 +2084,9 @@ void AiPlayer::BeginTurn() {
                 TaskManager.AppendTask(*assist_move);
             }
 
+            SmartPointer<Task> stealth_manager(new (std::nothrow) TaskStealthManager(player_team));
+            TaskManager.AppendTask(*stealth_manager);
+
             need_init = false;
         }
 
@@ -3165,6 +3155,12 @@ WeightTable AiPlayer::GetFilteredWeightTable(ResourceID unit_type, uint16_t flag
         }
     }
 
+    for (uint32_t i = 0; i < table.GetCount(); ++i) {
+        if (UnitInfo_IsStealthUnitType(table[i].unit_type)) {
+            table[i].weight = 0;
+        }
+    }
+
     return table;
 }
 
@@ -3486,54 +3482,41 @@ WeightTable AiPlayer::GetExtendedWeightTable(const SpottedUnit& spotted_unit, ui
     TeamUnits* team_units = UnitsManager_TeamInfo[player_team].team_units;
     Point position = spotted_unit.GetLastPosition();
 
-    if (target_team == PLAYER_TEAM_ALIEN &&
-        ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_EXPERT) {
-        table.Clear();
-        table.Add(COMMANDO, 1);
+    if (target_team == PLAYER_TEAM_ALIEN) {
+        table = GetFilteredWeightTable(ADUMP, flags);
+    }
 
-    } else {
-        if (target_team == PLAYER_TEAM_ALIEN) {
-            table = GetFilteredWeightTable(ADUMP, flags);
-        }
+    if (spotted_unit.GetUnitFlags() & STATIONARY) {
+        bool is_water_present = false;
+        Rect bounds;
+        auto world = ResourceManager_GetActiveWorld();
 
-        if (spotted_unit.GetUnitFlags() & STATIONARY) {
-            bool is_water_present = false;
-            Rect bounds;
-            auto world = ResourceManager_GetActiveWorld();
+        spotted_unit.GetLastBounds(&bounds);
 
-            spotted_unit.GetLastBounds(&bounds);
-
-            for (int32_t x = bounds.ulx; x < bounds.lrx; ++x) {
-                for (int32_t y = bounds.uly; y < bounds.lry; ++y) {
-                    if (world->GetSurfaceType(x, y) == SURFACE_TYPE_WATER) {
-                        is_water_present = true;
-                    }
+        for (int32_t x = bounds.ulx; x < bounds.lrx; ++x) {
+            for (int32_t y = bounds.uly; y < bounds.lry; ++y) {
+                if (world->GetSurfaceType(x, y) == SURFACE_TYPE_WATER) {
+                    is_water_present = true;
                 }
-            }
-
-            if (is_water_present) {
-                table.Add(CORVETTE, 1);
-            }
-
-            if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
-                table.Add(SUBMARNE, 1);
             }
         }
 
-        for (uint32_t i = 0; i < table.GetCount(); ++i) {
-            if (table[i].unit_type != INVALID_ID) {
-                int32_t surface_type = ResourceManager_GetUnit(table[i].unit_type).GetLandType();
-                int32_t unit_range = team_units->GetCurrentUnitValues(table[i].unit_type)->GetAttribute(ATTRIB_RANGE);
+        if (is_water_present) {
+            table.Add(CORVETTE, 1);
+        }
+    }
 
-                if (surface_type == SURFACE_TYPE_LAND &&
-                    !IsSurfaceTypePresent(position, unit_range, SURFACE_TYPE_LAND)) {
-                    table[i].weight = 0;
-                }
+    for (uint32_t i = 0; i < table.GetCount(); ++i) {
+        if (table[i].unit_type != INVALID_ID) {
+            int32_t surface_type = ResourceManager_GetUnit(table[i].unit_type).GetLandType();
+            int32_t unit_range = team_units->GetCurrentUnitValues(table[i].unit_type)->GetAttribute(ATTRIB_RANGE);
 
-                if (surface_type == SURFACE_TYPE_WATER &&
-                    !IsSurfaceTypePresent(position, unit_range, SURFACE_TYPE_WATER)) {
-                    table[i].weight = 0;
-                }
+            if (surface_type == SURFACE_TYPE_LAND && !IsSurfaceTypePresent(position, unit_range, SURFACE_TYPE_LAND)) {
+                table[i].weight = 0;
+            }
+
+            if (surface_type == SURFACE_TYPE_WATER && !IsSurfaceTypePresent(position, unit_range, SURFACE_TYPE_WATER)) {
+                table[i].weight = 0;
             }
         }
     }

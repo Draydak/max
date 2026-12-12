@@ -99,6 +99,16 @@ class TaskMove : public Task {
      */
     GroundPath* CutAtTurnStop(GroundPath* path);
 
+    /* The side step reserve of the passenger: none for a move without caution, as a retreat, and none where the
+     * passenger stands in danger.
+     */
+    int32_t GetPassengerReserve();
+
+    /* The path cut where the passenger keeps its side step reserve on a safe cell, null when it has no speed beyond
+     * the reserve. The waypoint follows the cut.
+     */
+    GroundPath* CutAtSideStepReserve(GroundPath* path);
+
     /* The number of cells of a walk from start along the cells that ends every turn on a safe cell, the cell count
      * when the walk is safe; stops gets the number of cells walked by the end of each turn when a cell is dangerous.
      */
@@ -189,6 +199,13 @@ public:
     bool ChangeDropOff();
 
     static UnitInfo* FindUnit(SmartList<UnitInfo>* units, uint16_t team, ResourceID unit_type);
+
+    /* The speed points that a stealth unit keeps at the end of its moves while it is hidden where it stands and no
+     * enemy team detects it, so that it can step aside once from a mover that runs into it: two, one for a unit of at
+     * most five speed points, and always less than its full speed. None for a carrier with passengers aboard, which
+     * takes them to their destinations at full speed.
+     */
+    static int32_t GetSideStepReserve(UnitInfo* unit);
 
     /* Cells that other units of the team, in the same layer as unit, are moving to.
      */

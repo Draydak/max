@@ -785,10 +785,6 @@ TaskDefenseReserve::TaskDefenseReserve(uint16_t team_, Point site_)
         managers[DEFENSE_TYPE_BASIC_LAND].AddRule(m_team, TANK, 12);
     }
 
-    if (ai_strategy == AI_STRATEGY_ESPIONAGE) {
-        managers[DEFENSE_TYPE_BASIC_LAND].AddRule(m_team, COMMANDO, 4);
-    }
-
     if (ai_strategy != AI_STRATEGY_TANK_HORDE) {
         managers[DEFENSE_TYPE_BASIC_LAND].AddRule(m_team, BOMBER, 6);
     }
@@ -822,10 +818,6 @@ TaskDefenseReserve::TaskDefenseReserve(uint16_t team_, Point site_)
 
     if (ai_strategy != AI_STRATEGY_AIR && ai_strategy != AI_STRATEGY_FAST_ATTACK &&
         ai_strategy != AI_STRATEGY_SCOUT_HORDE) {
-        if (ai_strategy != AI_STRATEGY_TANK_HORDE) {
-            managers[DEFENSE_TYPE_BASIC_SEA].AddRule(m_team, SUBMARNE, 6);
-        }
-
         managers[DEFENSE_TYPE_BASIC_SEA].AddRule(m_team, BATTLSHP, 6);
     }
 

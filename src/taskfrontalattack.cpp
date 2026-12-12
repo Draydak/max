@@ -358,6 +358,7 @@ void TaskFrontalAttack::Init() {
          it != it_end; ++it) {
         if ((*it).team == m_team &&
             ((*it).GetTask() == nullptr || (*it).GetTask()->ComparePriority(m_base_priority) > 0) &&
+            !UnitInfo_IsStealthUnitType((*it).GetUnitType()) &&
             AiPlayer_GetProjectedDamage(it->Get(), *spotted_unit, caution_level) > 0) {
             AddUnit(*it);
         }

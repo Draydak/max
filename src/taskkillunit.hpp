@@ -47,8 +47,6 @@ class TaskKillUnit : public Task {
     SmartPointer<UnitInfo> managed_unit;
     WeightTable weight_table;
     bool seek_target;
-    // a square next to the target that is being cleared for an infiltrator
-    SmartPointer<Zone> zone;
     // the turn from which the task recruits, a target added within reach of an attack keeps to the units on site
     int32_t recruit_turn{0};
     int32_t put_back_turn{0};
@@ -62,8 +60,6 @@ class TaskKillUnit : public Task {
     bool GetNewUnits();
     UnitInfo* FindClosestCombatUnit(SmartList<UnitInfo>* units, UnitInfo* unit, int32_t* distance, TransporterMap* map);
     bool GiveOrdersToUnit(UnitInfo* unit);
-    bool SabotageTarget(UnitInfo* unit);
-    void ClearSiteToSabotage(UnitInfo* unit);
     int32_t GetEscortsProjectedDamage(bool on_site_only) const;
 
 public:
@@ -93,7 +89,6 @@ public:
     void RemoveUnit(UnitInfo& unit);
     void EventUnitDestroyed(UnitInfo& unit);
     void EventEnemyUnitSpotted(UnitInfo& unit);
-    void EventZoneCleared(Zone* zone, bool status);
 
     int32_t GetTotalProjectedDamage();
     bool MoveUnits();

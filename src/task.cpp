@@ -89,7 +89,9 @@ static const std::string Task_TaskNames[] = {"Activate",
                                              "Transport",
                                              "UpdateTerrain",
                                              "Upgrade",
-                                             "WaitToAttack"};
+                                             "WaitToAttack",
+                                             "StealthManager",
+                                             "StealthOperation"};
 
 static SmartList<UnitInfo>* Task_GetUnitList(ResourceID unit_type);
 

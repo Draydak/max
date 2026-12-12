@@ -5022,15 +5022,21 @@ int32_t UnitsManager_GetAttackDamage(UnitInfo* attacker, UnitInfo* target, int32
 
 int32_t UnitsManager_GetAttackDamage(UnitInfo* attacker, ResourceID target_type, UnitValues* target_values,
                                      int32_t attack_potential) {
+    return UnitsManager_GetAttackDamage(attacker->GetUnitType(), attacker->GetBaseValues(), target_type, target_values,
+                                        attack_potential);
+}
+
+int32_t UnitsManager_GetAttackDamage(ResourceID attacker_type, UnitValues* attacker_values, ResourceID target_type,
+                                     UnitValues* target_values, int32_t attack_potential) {
     int32_t target_armor = target_values->GetAttribute(ATTRIB_ARMOR);
-    int32_t attacker_attack = attacker->GetBaseValues()->GetAttribute(ATTRIB_ATTACK);
+    int32_t attacker_attack = attacker_values->GetAttribute(ATTRIB_ATTACK);
     int32_t result;
 
     if (attack_potential > 1) {
         attacker_attack = ((5 - attack_potential) * attacker_attack) / 4;
     }
 
-    if (target_type == SUBMARNE && (attacker->GetUnitType() == BOMBER || attacker->GetUnitType() == ALNPLANE)) {
+    if (target_type == SUBMARNE && (attacker_type == BOMBER || attacker_type == ALNPLANE)) {
         attacker_attack /= 2;
     }
 

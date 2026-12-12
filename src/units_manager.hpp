@@ -102,6 +102,12 @@ void UnitsManager_RemoveUnitFromUnitLists(UnitInfo* unit);
 int32_t UnitsManager_GetAttackDamage(UnitInfo* attacker, UnitInfo* target, int32_t attack_potential);
 int32_t UnitsManager_GetAttackDamage(UnitInfo* attacker, ResourceID target_type, UnitValues* target_values,
                                      int32_t attack_potential);
+
+/* The damage of an attacker of the type and values to a target of the type and values.
+ */
+int32_t UnitsManager_GetAttackDamage(ResourceID attacker_type, UnitValues* attacker_values, ResourceID target_type,
+                                     UnitValues* target_values, int32_t attack_potential);
+
 bool UnitsManager_IsWithinAttackRange(UnitInfo* unit, UnitInfo* target);
 int32_t UnitsManager_GetReactionDamage(UnitInfo* reactor, UnitInfo* target);
 bool UnitsManager_IsAccessible(uint16_t team, ResourceID unit_type, int32_t grid_x, int32_t grid_y, uint32_t flags);

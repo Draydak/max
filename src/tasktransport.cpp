@@ -719,12 +719,7 @@ void TaskTransport::EventUnitLoaded(UnitInfo& unit1, UnitInfo& unit2) {
 void TaskTransport::EventUnitUnloaded(UnitInfo& unit1, UnitInfo& unit2) {
     AILOG(log, "Transport: {} Unloaded.", ResourceManager_GetUnit(unit2.GetUnitType()).GetSingularName().data());
 
-    if (unit2.GetTask() && unit2.GetTask()->GetType() == TaskType_TaskMove) {
-        dynamic_cast<TaskMove*>(unit2.GetTask())->RemoveTransport();
-    }
-
-    Task_RemindMoveFinished(&unit2, true);
-    Task_RemindMoveFinished(&unit1);
+    TaskTransport_EndRide(unit1, unit2);
 }
 
 void TaskTransport::EventZoneCleared(Zone* zone, bool status) {
@@ -789,6 +784,45 @@ void TaskTransport_MoveFinishedCallback(Task* task, UnitInfo* unit, char result)
     if (result == TASKMOVE_RESULT_SUCCESS) {
         Task_RemindMoveFinished(unit, unit->speed > 0 ? true : false);
     }
+}
+
+bool TaskTransport_FindPassenger(UnitInfo& transporter, UnitInfo** passenger, Point* destination) {
+    int32_t minimum_distance = INT32_MAX;
+    bool result = false;
+
+    for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
+         it != it_end; ++it) {
+        if ((*it).GetOrder() == ORDER_IDLE && (*it).GetParent() == &transporter && (*it).team == transporter.team) {
+            if (!(*it).GetTask() || (*it).GetTask()->GetType() != TaskType_TaskMove) {
+                SmartPointer<Task> move(new (std::nothrow) TaskMove(it->Get(), &TaskTransport_MoveFinishedCallback));
+
+                TaskManager.AppendTask(*move);
+            }
+
+            SDL_assert((*it).GetTask()->GetType() == TaskType_TaskMove);
+
+            const Point site = dynamic_cast<TaskMove*>((*it).GetTask())->GetDestination();
+            const int32_t distance = Access_GetSquaredDistance(&transporter, site);
+
+            if (site.x >= 0 && distance < minimum_distance) {
+                *passenger = it->Get();
+                *destination = site;
+                minimum_distance = distance;
+                result = true;
+            }
+        }
+    }
+
+    return result;
+}
+
+void TaskTransport_EndRide(UnitInfo& transporter, UnitInfo& client) {
+    if (client.GetTask() && client.GetTask()->GetType() == TaskType_TaskMove) {
+        dynamic_cast<TaskMove*>(client.GetTask())->RemoveTransport();
+    }
+
+    Task_RemindMoveFinished(&client, true);
+    Task_RemindMoveFinished(&transporter);
 }
 
 void TaskTransport_FinishTransport(Task* const task, UnitInfo* const transporter, UnitInfo* const client, Point site) {

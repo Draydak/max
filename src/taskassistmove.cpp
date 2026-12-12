@@ -82,7 +82,7 @@ void TaskAssistMove::CompleteTransport(UnitInfo* transporter, UnitInfo* client, 
 bool TaskAssistMove::IsUnitTransferable(UnitInfo& unit) { return unit.storage == 0; }
 
 bool TaskAssistMove::IsUnitUsable(UnitInfo& unit) {
-    return unit.GetUnitType() == AIRTRANS || unit.GetUnitType() == SEATRANS || unit.GetUnitType() == CLNTRANS;
+    return unit.GetUnitType() == AIRTRANS || unit.GetUnitType() == SEATRANS;
 }
 
 std::string TaskAssistMove::WriteStatusLog() const { return "Use transports to speed movement"; }
@@ -141,47 +141,6 @@ void TaskAssistMove::BeginTurn() {
             }
         }
     }
-
-    if (Builder_IsBuildable(m_team, CLNTRANS)) {
-        int32_t unit_count_transport{0};
-        int32_t unit_count_client{0};
-        bool is_found{false};
-
-        for (auto& transporter : transporters) {
-            if (transporter.GetUnitType() == CLNTRANS && transporter.storage == 0) {
-                is_found = true;
-                break;
-            }
-        }
-
-        if (!is_found) {
-            for (auto& unit : UnitsManager_MobileLandSeaUnits) {
-                if (unit.team == m_team) {
-                    if (unit.GetUnitType() == INFANTRY || unit.GetUnitType() == COMMANDO) {
-                        ++unit_count_client;
-
-                    } else if (unit.GetUnitType() == CLNTRANS) {
-                        ++unit_count_transport;
-                    }
-                }
-            }
-
-            for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end;
-                 ++it) {
-                if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskCreateUnit &&
-                    dynamic_cast<TaskCreate*>(it->Get())->GetUnitType() == CLNTRANS) {
-                    ++unit_count_transport;
-                }
-            }
-
-            if (unit_count_transport < (unit_count_client + 8) / 10) {
-                TaskCreateUnit* create_unit_task = new (std::nothrow)
-                    TaskCreateUnit(CLNTRANS, this, Point(ResourceManager_MapSize.x / 2, ResourceManager_MapSize.y / 2));
-
-                TaskManager.AppendTask(*create_unit_task);
-            }
-        }
-    }
 }
 
 void TaskAssistMove::EndTurn() {
@@ -202,9 +161,7 @@ bool TaskAssistMove::Execute(UnitInfo& transporter) {
 
     if (transporter.IsReadyForOrders(this)) {
         if (transporter.storage < transporter.GetBaseValues()->GetAttribute(ATTRIB_STORAGE) && transporter.speed > 0) {
-            TransporterMap map(&transporter, 1,
-                               (transporter.GetUnitType() == CLNTRANS) ? CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE
-                                                                       : CAUTION_LEVEL_AVOID_ALL_DAMAGE);
+            TransporterMap map(&transporter, 1, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
 
             for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
                  it != it_end; ++it) {
@@ -241,27 +198,15 @@ bool TaskAssistMove::Execute(UnitInfo& transporter) {
         }
 
         if (transporter.storage > 0) {
-            for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
-                 it != it_end; ++it) {
-                if ((*it).GetOrder() == ORDER_IDLE && (*it).GetParent() == &transporter && (*it).team == m_team) {
-                    if (!(*it).GetTask() || (*it).GetTask()->GetType() != TaskType_TaskMove) {
-                        TaskMove* task_move =
-                            new (std::nothrow) TaskMove(it->Get(), &TaskTransport_MoveFinishedCallback);
+            UnitInfo* passenger;
 
-                        TaskManager.AppendTask(*task_move);
-                    }
+            if (TaskTransport_FindPassenger(transporter, &passenger, &client_destination)) {
+                distance = Access_GetSquaredDistance(&transporter, client_destination);
 
-                    SDL_assert((*it).GetTask()->GetType() == TaskType_TaskMove);
-
-                    client_destination = dynamic_cast<TaskMove*>((*it).GetTask())->GetDestination();
-
-                    distance = Access_GetSquaredDistance(&transporter, client_destination);
-
-                    if (client_destination.x >= 0 && (client_unit == nullptr || distance < minimum_distance)) {
-                        client_unit = it->Get();
-                        minimum_distance = distance;
-                        client_position = client_destination;
-                    }
+                if (client_unit == nullptr || distance < minimum_distance) {
+                    client_unit = passenger;
+                    minimum_distance = distance;
+                    client_position = client_destination;
                 }
             }
         }
@@ -272,9 +217,7 @@ bool TaskAssistMove::Execute(UnitInfo& transporter) {
 
             } else {
                 SmartPointer<TaskMove> task_move = new (std::nothrow)
-                    TaskMove(&transporter, this, TaskAssistMove_GetReach(transporter),
-                             transporter.GetUnitType() == CLNTRANS ? CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE
-                                                                   : CAUTION_LEVEL_AVOID_ALL_DAMAGE,
+                    TaskMove(&transporter, this, TaskAssistMove_GetReach(transporter), CAUTION_LEVEL_AVOID_ALL_DAMAGE,
                              client_position, &TaskTransport_MoveFinishedCallback);
 
                 TaskManager.AppendTask(*task_move);

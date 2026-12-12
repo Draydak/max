@@ -26,7 +26,6 @@
 #include "aiplayer.hpp"
 #include "builder.hpp"
 #include "resource_manager.hpp"
-#include "settings.hpp"
 #include "task_manager.hpp"
 #include "taskobtainunits.hpp"
 #include "unit.hpp"
@@ -60,10 +59,6 @@ TaskExplore::TaskExplore(uint16_t team_, Point point_)
 
     explore_types[SCOUT] = true;
     explore_types[AWAC] = Builder_IsBuildable(m_team, AWAC);
-    explore_types[SUBMARNE] = Builder_IsBuildable(m_team, SUBMARNE) &&
-                              ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE;
-    explore_types[COMMANDO] = Builder_IsBuildable(m_team, COMMANDO) &&
-                              ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_EXPERT;
 
     memcpy(obtain_requests, explore_types, sizeof(obtain_requests));
 }
@@ -210,14 +205,6 @@ void TaskExplore::ObtainUnit() {
 
     if (obtain_requests[FASTBOAT]) {
         obtain_units_task->AddUnit(FASTBOAT);
-    }
-
-    if (obtain_requests[SUBMARNE]) {
-        obtain_units_task->AddUnit(SUBMARNE);
-    }
-
-    if (obtain_requests[COMMANDO]) {
-        obtain_units_task->AddUnit(COMMANDO);
     }
 
     TaskManager.AppendTask(*obtain_units_task);
