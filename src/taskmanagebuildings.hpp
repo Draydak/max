@@ -131,11 +131,15 @@ class TaskManageBuildings : public Task {
     void ClearBlocks(uint16_t** construction_map, struct Block** block_map, Rect bounds, int32_t area_marker,
                      int32_t unit_size);
     void LimitBlockSize(uint16_t** construction_map, int32_t unit_size);
-    int32_t EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type, const SiteFront& front);
+    int32_t EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type, const SiteFront& front,
+                              bool is_pulled);
     bool IsFavorableMiningSite(Point site);
     bool IsViableMiningSite(uint16_t** construction_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry);
     bool IsSafeSite(uint16_t** construction_map, Point site, ResourceID unit_type);
-    bool EvaluateSite(uint16_t** construction_map, ResourceID unit_type, Point& site, const ShopSite* shop_site);
+    int32_t GetSiteRank(uint16_t** construction_map, ResourceID unit_type, Point site, const ShopSite* shop_site,
+                        bool needs_land_access);
+    bool EvaluateSite(uint16_t** construction_map, ResourceID unit_type, Point& site, const ShopSite* shop_site,
+                      bool needs_land_access);
     bool FindSite(ResourceID unit_type, TaskCreateBuilding* task, Point& site, uint16_t task_priority);
     int32_t GetUnitCount(ResourceID unit_type, uint16_t task_priority);
     bool IsSupremeTeam(uint16_t team);

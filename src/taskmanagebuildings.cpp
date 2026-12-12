@@ -63,6 +63,19 @@ enum AreaMapMarkers {
     AREA_BUILT_IN = 0x9,
 };
 
+/* How a site ranks for a building that needs land access. Every land site ranks above every water site, and a repair
+ * shop's land site ranks higher inside its base margin and higher still at its spacing too. A water site, and any site
+ * of a building without the land rule, has to keep the base margin and the spacing.
+ */
+enum SiteRanks {
+    SITE_RANK_NONE = -1,
+    SITE_RANK_ANY,
+    SITE_RANK_LAND,
+    SITE_RANK_LAND_SPACED,
+    SITE_RANK_LAND_NEAR_BASE,
+    SITE_RANK_LAND_BEST,
+};
+
 enum ConnectionMapMarkers {
     MARKER_EMPTY_SQUARE,
     MARKER_PLANNED_SQUARE,
@@ -100,6 +113,10 @@ static int16_t* TaskManageBuildings_GetCargo(Cargo& cargo, int32_t cargo_type);
 static bool TaskManageBuildings_IsSiteValuable(Point site, uint16_t team);
 static bool TaskManageBuildings_IsUnitAvailable(uint16_t team, SmartList<UnitInfo>* units, ResourceID unit_type);
 static bool TaskManageBuildings_IsRepairShop(ResourceID unit_type);
+static bool TaskManageBuildings_NeedsLandAccess(ResourceID unit_type, uint16_t task_priority);
+static bool TaskManageBuildings_IsLandExit(uint16_t** construction_map, int32_t grid_x, int32_t grid_y);
+static bool TaskManageBuildings_IsLandSite(uint16_t** construction_map, ResourceID unit_type, Point site,
+                                           int32_t unit_size);
 static bool TaskManageBuildings_NeedsDefense(ResourceID unit_type);
 static bool TaskManageBuildings_IsInRange(Point position, int32_t range, const Rect& bounds);
 static Rect TaskManageBuildings_GetShopRing(const Rect& bounds);
@@ -224,6 +241,50 @@ bool TaskManageBuildings_IsUnitAvailable(uint16_t team, SmartList<UnitInfo>* uni
 bool TaskManageBuildings_IsRepairShop(ResourceID unit_type) {
     return unit_type == DEPOT || unit_type == HANGAR || unit_type == DOCK || unit_type == BARRACKS ||
            unit_type == LANDPAD;
+}
+
+/* The buildings whose units come and go over land: the land factories, the training hall and the repair shops of land
+ * units and of landed aircraft. A request at the land access threshold or more urgent takes any site.
+ */
+bool TaskManageBuildings_NeedsLandAccess(ResourceID unit_type, uint16_t task_priority) {
+    return task_priority > TASK_PRIORITY_LAND_ACCESS_THRESHOLD &&
+           (unit_type == LIGHTPLT || unit_type == LANDPLT || unit_type == DEPOT || unit_type == TRAINHAL ||
+            unit_type == LANDPAD || unit_type == BARRACKS);
+}
+
+/* Whether the cell is a free cell that is not water.
+ */
+bool TaskManageBuildings_IsLandExit(uint16_t** construction_map, int32_t grid_x, int32_t grid_y) {
+    return grid_x >= 0 && grid_x < ResourceManager_MapSize.x && grid_y >= 0 && grid_y < ResourceManager_MapSize.y &&
+           Access_GetSurfaceType(grid_x, grid_y) != SURFACE_TYPE_WATER &&
+           construction_map[grid_x][grid_y] < AREA_DANGERZONE;
+}
+
+/* Whether the site stands on land with land beside it: the building stands on each of its cells without a water
+ * platform, so a water platform's cell is no land, and a free cell that is not water lies on one of its sides.
+ */
+bool TaskManageBuildings_IsLandSite(uint16_t** construction_map, ResourceID unit_type, Point site, int32_t unit_size) {
+    const int32_t land_type = ResourceManager_GetUnit(unit_type).GetLandType();
+    bool result = site.x + unit_size <= ResourceManager_MapSize.x && site.y + unit_size <= ResourceManager_MapSize.y;
+
+    for (int32_t x = site.x; x < site.x + unit_size && result; ++x) {
+        for (int32_t y = site.y; y < site.y + unit_size && result; ++y) {
+            result = (land_type & Access_GetSurfaceType(x, y)) != 0;
+        }
+    }
+
+    if (result) {
+        result = false;
+
+        for (int32_t i = 0; i < unit_size && !result; ++i) {
+            result = TaskManageBuildings_IsLandExit(construction_map, site.x + i, site.y - 1) ||
+                     TaskManageBuildings_IsLandExit(construction_map, site.x + i, site.y + unit_size) ||
+                     TaskManageBuildings_IsLandExit(construction_map, site.x - 1, site.y + i) ||
+                     TaskManageBuildings_IsLandExit(construction_map, site.x + unit_size, site.y + i);
+        }
+    }
+
+    return result;
 }
 
 /* The buildings whose rings are defense sites: every 2x2 building and the radar.
@@ -653,12 +714,7 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
     }
 
     bool is_water = ResourceManager_GetUnit(unit_type).GetLandType() == SURFACE_TYPE_WATER;
-    bool needs_land_access = unit_type == LIGHTPLT || unit_type == LANDPLT || unit_type == DEPOT ||
-                             unit_type == TRAINHAL || unit_type == LANDPAD;
-
-    if (task_priority <= TASK_PRIORITY_LAND_ACCESS_THRESHOLD) {
-        needs_land_access = false;
-    }
+    const bool needs_land_access = TaskManageBuildings_NeedsLandAccess(unit_type, task_priority);
 
     auto world = ResourceManager_GetActiveWorld();
 
@@ -1075,8 +1131,11 @@ void TaskManageBuildings::LimitBlockSize(uint16_t** construction_map, int32_t un
     delete[] block_map;
 }
 
+/* The value of a site. A repair shop is drawn toward the nearest enemy base and the kill zones only where the pull is
+ * on; without it the shop stays near the building site of the manager.
+ */
 int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type,
-                                               const SiteFront& front) {
+                                               const SiteFront& front, bool is_pulled) {
     int32_t cargo_total;
 
     if (unit_type == MININGST) {
@@ -1101,7 +1160,8 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
         }
 
     } else {
-        const int32_t front_base = TaskManageBuildings_IsRepairShop(unit_type) ? FindFrontBase(site) : -1;
+        const bool is_shop = TaskManageBuildings_IsRepairShop(unit_type);
+        const int32_t front_base = (is_shop && is_pulled) ? FindFrontBase(site) : -1;
         int32_t marker;
 
         if (front_base >= 0) {
@@ -1112,8 +1172,8 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
             cargo_total = -Access_GetApproximateDistance(site, building_site);
         }
 
-        if (TaskManageBuildings_IsRepairShop(unit_type)) {
-            const int32_t zone_distance = TaskManageBuildings_GetZoneDistance(site, front.zones);
+        if (is_shop) {
+            const int32_t zone_distance = is_pulled ? TaskManageBuildings_GetZoneDistance(site, front.zones) : -1;
 
             if (zone_distance >= 0) {
                 cargo_total -= zone_distance;
@@ -1350,13 +1410,47 @@ bool TaskManageBuildings::IsSafeSite(uint16_t** construction_map, Point site, Re
     return result;
 }
 
+/* The rank of a site, SITE_RANK_NONE if it breaks a rule it has to keep. Only a land site of a building that needs
+ * land access may break the base margin or the spacing of a repair shop, as it still ranks above every water site.
+ */
+int32_t TaskManageBuildings::GetSiteRank(uint16_t** construction_map, ResourceID unit_type, Point site,
+                                         const ShopSite* shop_site, bool needs_land_access) {
+    const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
+    const bool is_land_site =
+        needs_land_access && TaskManageBuildings_IsLandSite(construction_map, unit_type, site, unit_size);
+    const bool is_spaced = !shop_site || IsShopSpaced(*shop_site, site, unit_size);
+    const bool is_near_base = !shop_site || IsShopNearBase(site);
+    int32_t result;
+
+    if (is_land_site) {
+        if (is_near_base) {
+            result = is_spaced ? SITE_RANK_LAND_BEST : SITE_RANK_LAND_NEAR_BASE;
+
+        } else {
+            result = is_spaced ? SITE_RANK_LAND_SPACED : SITE_RANK_LAND;
+        }
+
+    } else if (is_spaced && is_near_base) {
+        result = SITE_RANK_ANY;
+
+    } else {
+        result = SITE_RANK_NONE;
+    }
+
+    return result;
+}
+
+/* Finds the best site on the site map: the highest rank first, the highest value within a rank. A repair shop that
+ * needs land access is drawn toward the front on land only.
+ */
 bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID unit_type, Point& site,
-                                       const ShopSite* shop_site) {
+                                       const ShopSite* shop_site, bool needs_land_access) {
     const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
     Point position;
     SiteFront front;
     int32_t site_value;
     int32_t best_site_value{INT32_MIN};
+    int32_t best_site_rank{SITE_RANK_NONE};
     bool is_site_found = false;
     bool result;
 
@@ -1368,18 +1462,32 @@ bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID u
     for (position.x = 0; position.x < ResourceManager_MapSize.x; ++position.x) {
         for (position.y = 0; position.y < ResourceManager_MapSize.y; ++position.y) {
             if (construction_map[position.x][position.y] < AREA_FREE) {
-                site_value = EvaluateSiteValue(construction_map, position, unit_type, front);
+                const int32_t site_rank =
+                    GetSiteRank(construction_map, unit_type, position, shop_site, needs_land_access);
 
-                if ((!is_site_found || site_value > best_site_value) &&
-                    IsSafeSite(construction_map, position, unit_type) &&
-                    (!shop_site || (IsShopRingFree(*shop_site, position, unit_size) &&
-                                    IsShopSpaced(*shop_site, position, unit_size) && IsShopNearBase(position)))) {
-                    site = position;
-                    best_site_value = site_value;
-                    is_site_found = true;
+                if (site_rank >= best_site_rank && site_rank != SITE_RANK_NONE) {
+                    site_value = EvaluateSiteValue(construction_map, position, unit_type, front,
+                                                   !needs_land_access || site_rank >= SITE_RANK_LAND);
+
+                    if ((!is_site_found || site_rank > best_site_rank || site_value > best_site_value) &&
+                        IsSafeSite(construction_map, position, unit_type) &&
+                        (!shop_site || IsShopRingFree(*shop_site, position, unit_size))) {
+                        site = position;
+                        best_site_value = site_value;
+                        best_site_rank = site_rank;
+                        is_site_found = true;
+                    }
                 }
             }
         }
+    }
+
+    if (is_site_found && needs_land_access) {
+        static const char* const rank_names[] = {"water", "land outside the base margin and below its spacing",
+                                                 "land outside the base margin", "land below its spacing", "land"};
+
+        AILOG_LOG(log, "{} site [{},{}] is on {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
+                  site.x + 1, site.y + 1, rank_names[best_site_rank]);
     }
 
     if (is_site_found) {
@@ -1454,7 +1562,8 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
             }
         }
 
-        result = EvaluateSite(construction_map, unit_type, site, &shop_site);
+        result = EvaluateSite(construction_map, unit_type, site, &shop_site,
+                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority));
 
         if (result) {
             AILOG_LOG(log, "{} site [{},{}] keeps {} cells from {} shops of its type.",
@@ -1484,7 +1593,8 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
         }
 
     } else {
-        result = EvaluateSite(construction_map, unit_type, site, nullptr);
+        result = EvaluateSite(construction_map, unit_type, site, nullptr,
+                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority));
 
 #if !defined(NDEBUG)
         if (result && unit_type != MININGST) {
