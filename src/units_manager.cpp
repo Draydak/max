@@ -123,6 +123,7 @@ static bool UnitsManager_Popup_IsReady(UnitInfo* unit);
 static void UnitsManager_PinAttackTargets(UnitInfo* unit);
 static void UnitsManager_ProcessOrder(UnitInfo* unit);
 static void UnitsManager_ProcessUnitOrders(SmartList<UnitInfo>* units);
+static bool UnitsManager_IsEconomyOrderOpen(const UnitInfo* unit);
 static void UnitsManager_FinishUnitScaling(UnitInfo* unit);
 static void UnitsManager_ActivateEngineer(UnitInfo* unit);
 static void UnitsManager_DeployMasterBuilderInit(UnitInfo* unit);
@@ -3452,6 +3453,34 @@ void UnitsManager_ProcessUnitOrders(SmartList<UnitInfo>* units) {
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
         UnitsManager_ProcessOrder(it->Get());
     }
+}
+
+/* the building decided to power up, power down, start or stop building, and the next tick carries it out */
+bool UnitsManager_IsEconomyOrderOpen(const UnitInfo* unit) {
+    const UnitOrderType order = unit->GetOrder();
+    const UnitOrderStateType state = unit->GetOrderState();
+
+    return ((order == ORDER_POWER_ON || order == ORDER_POWER_OFF) && state == ORDER_STATE_INIT) ||
+           (order == ORDER_BUILD && (state == ORDER_STATE_INIT || state == ORDER_STATE_BUILD_CANCEL ||
+                                     state == ORDER_STATE_BUILD_ABORT));
+}
+
+/* carries out the open economy orders of the team's buildings now instead of in the next tick */
+void UnitsManager_ProcessEconomyOrders(uint16_t team) {
+    bool is_order_open;
+
+    do {
+        is_order_open = false;
+
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+             it != it_end; ++it) {
+            if ((*it).team == team && UnitsManager_IsEconomyOrderOpen(it->Get())) {
+                UnitsManager_ProcessOrder(it->Get());
+
+                is_order_open = true;
+            }
+        }
+    } while (is_order_open);
 }
 
 void UnitsManager_ActivateEngineer(UnitInfo* unit) {

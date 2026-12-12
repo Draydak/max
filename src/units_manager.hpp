@@ -79,6 +79,7 @@ void UnitsManager_EndAttack(UnitInfo* unit);
 SmartPointer<UnitInfo> UnitsManager_SpawnUnit(ResourceID unit_type, uint16_t team, int32_t grid_x, int32_t grid_y,
                                               UnitInfo* parent);
 void UnitsManager_ProcessOrders();
+void UnitsManager_ProcessEconomyOrders(uint16_t team);
 void UnitsManager_NewOrderWhileScaling(UnitInfo* unit);
 void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state);
 void UnitsManager_SetNewOrder(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state);

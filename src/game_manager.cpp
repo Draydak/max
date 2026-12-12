@@ -2110,6 +2110,14 @@ void GameManager_ManageEconomy(uint16_t team) {
 
     UnitsManager_TeamInfo[team].team_units->OptimizeComplexes(team);
 
+    UnitsManager_ProcessEconomyOrders(team);
+
+    const auto& complexes = UnitsManager_TeamInfo[team].team_units->GetComplexes();
+
+    for (auto it = complexes.Begin(), it_end = complexes.End(); it != it_end; ++it) {
+        Access_UpdateResourcesTotal(it->Get());
+    }
+
     SDL_assert(!GameManager_IsEconomyOrderPending(team));
 
     GameManager_UpdateProductions(team, &UnitsManager_MobileLandSeaUnits);
