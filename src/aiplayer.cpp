@@ -2330,11 +2330,11 @@ void AiPlayer::PlanMinefields() {
                         bounds.uly = std::max(0, bounds.uly - 2);
                         bounds.lrx = std::min(static_cast<int32_t>(ResourceManager_MapSize.x), bounds.lrx + 2);
                         bounds.lry = std::min(static_cast<int32_t>(ResourceManager_MapSize.y), bounds.lry + 2);
+                    }
 
-                        for (int32_t x = bounds.ulx; x < 0; ++x) {
-                            for (int32_t y = bounds.uly; y < 0; ++y) {
-                                access_map(x, y) = 0x00;
-                            }
+                    for (int32_t x = bounds.ulx; x < 0; ++x) {
+                        for (int32_t y = bounds.uly; y < 0; ++y) {
+                            access_map(x, y) = 0x00;
                         }
                     }
                 }
@@ -2344,15 +2344,17 @@ void AiPlayer::PlanMinefields() {
         /// \todo The entire block is dead code due to the inner for loops.
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            Rect bounds;
+            if ((*it).team == player_team) {
+                Rect bounds;
 
-            (*it).GetBounds(&bounds);
+                (*it).GetBounds(&bounds);
 
-            if (ResourceManager_GetUnit((*it).GetUnitType()).GetFlags() & BUILDING) {
-                bounds.ulx = std::max(0, bounds.ulx - 2);
-                bounds.uly = std::max(0, bounds.uly - 2);
-                bounds.lrx = std::min(static_cast<int32_t>(ResourceManager_MapSize.x), bounds.lrx + 2);
-                bounds.lry = std::min(static_cast<int32_t>(ResourceManager_MapSize.y), bounds.lry + 2);
+                if (ResourceManager_GetUnit((*it).GetUnitType()).GetFlags() & BUILDING) {
+                    bounds.ulx = std::max(0, bounds.ulx - 2);
+                    bounds.uly = std::max(0, bounds.uly - 2);
+                    bounds.lrx = std::min(static_cast<int32_t>(ResourceManager_MapSize.x), bounds.lrx + 2);
+                    bounds.lry = std::min(static_cast<int32_t>(ResourceManager_MapSize.y), bounds.lry + 2);
+                }
 
                 for (int32_t x = bounds.ulx; x < 0; ++x) {
                     for (int32_t y = bounds.uly; y < 0; ++y) {
