@@ -261,6 +261,17 @@ public:
         return orders == ORDER_MOVE || orders == ORDER_MOVE_TO_UNIT || orders == ORDER_MOVE_TO_ATTACK;
     }
 
+    // the order has to finish before the turn can end
+    [[nodiscard]] bool IsBlockingEndTurn() const noexcept {
+        return orders == ORDER_FIRE || orders == ORDER_EXPLODE || orders == ORDER_ACTIVATE ||
+               orders == ORDER_AWAIT_TAPE_POSITIONING || orders == ORDER_AWAIT_DISABLE_UNIT ||
+               orders == ORDER_AWAIT_STEAL_UNIT || orders == ORDER_AWAIT_SCALING || state == ORDER_STATE_DESTROY ||
+               (HasMoveOrder() && state != ORDER_STATE_EXECUTING_ORDER) ||
+               (orders == ORDER_BUILD && (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION ||
+                                          state == ORDER_STATE_BUILD_CANCEL || state == ORDER_STATE_BUILD_ABORT)) ||
+               state == ORDER_STATE_INIT;
+    }
+
     UnitInfo* GetFirstFromUnitList() const;
     SmartList<UnitInfo>* GetUnitList() const;
     uint32_t GetAiStateBits() const;

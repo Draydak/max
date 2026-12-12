@@ -422,17 +422,6 @@ static bool OrderLog_IsUtility(ResourceID unit_type) noexcept {
     return unit_type == LRGTAPE || unit_type == SMLTAPE || unit_type == LRGCONES || unit_type == SMLCONES;
 }
 
-/* the per unit conditions of Access_AreTaskEventsPending() */
-static bool OrderLog_IsBlockingEndTurn(const UnitInfo* unit) noexcept {
-    const auto order = unit->GetOrder();
-    const auto state = unit->GetOrderState();
-
-    return order == ORDER_FIRE || order == ORDER_EXPLODE || order == ORDER_ACTIVATE ||
-           order == ORDER_AWAIT_TAPE_POSITIONING || order == ORDER_AWAIT_DISABLE_UNIT ||
-           order == ORDER_AWAIT_STEAL_UNIT || order == ORDER_AWAIT_SCALING || state == ORDER_STATE_DESTROY ||
-           (unit->HasMoveOrder() && state != ORDER_STATE_EXECUTING_ORDER) || state == ORDER_STATE_INIT;
-}
-
 static int32_t OrderLog_GetDistance(const UnitInfo* unit, const UnitInfo* target) noexcept {
     const int32_t size = (target->flags & BUILDING) ? 2 : 1;
     const int32_t distance_x = std::max({0, target->grid_x - unit->grid_x, unit->grid_x - (target->grid_x + size - 1)});
@@ -725,7 +714,7 @@ static void OrderLog_CheckUnit(const UnitInfo* unit, OrderLogShadow& shadow, boo
             shadow.quiet_pinned_ticks = 0;
         }
 
-        if (OrderLog_IsBlockingEndTurn(unit) && OrderLog_Tick - shadow.changed_tick >= ORDER_LOG_STALL_TICKS) {
+        if (unit->IsBlockingEndTurn() && OrderLog_Tick - shadow.changed_tick >= ORDER_LOG_STALL_TICKS) {
             OrderLog_Report(ORDER_LOG_STALL, unit, OrderLog_Tick - shadow.changed_tick, 0, nullptr, false);
         }
     }
@@ -771,7 +760,7 @@ static void OrderLog_CheckMapHash(bool is_baseline) noexcept {
                             grid_y >= unit->grid_y + size) {
                             OrderLog_ReportGhost(ORDER_LOG_GHOST_CELL, unit, grid_x, grid_y, is_baseline);
 
-                        } else if ((unit->flags & MOBILE_AIR_UNIT) && !OrderLog_IsBlockingEndTurn(unit)) {
+                        } else if ((unit->flags & MOBILE_AIR_UNIT) && !unit->IsBlockingEndTurn()) {
                             /* aircraft block each other's cells, the partner is the first one at rest there */
                             if (aircraft) {
                                 OrderLog_Report(ORDER_LOG_AIR_STACK, unit, grid_x, grid_y, aircraft, is_baseline);
