@@ -244,7 +244,8 @@ void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
                 char_code = FT_Get_First_Char(font_face, &glyph_index);
 
                 while (glyph_index) {
-                    if (FT_Load_Glyph(font_face, glyph_index, FT_LOAD_DEFAULT | FT_LOAD_NO_BITMAP) == FT_Err_Ok) {
+                    if (FT_Load_Glyph(font_face, glyph_index,
+                                      FT_LOAD_DEFAULT | FT_LOAD_NO_BITMAP | FT_LOAD_NO_AUTOHINT) == FT_Err_Ok) {
                         const FT_GlyphSlot slot = font_face->glyph;
                         struct FontGlyph font_glyph = TEXT_DEFAULT_GLYPH;
 
