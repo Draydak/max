@@ -250,10 +250,10 @@ void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
                         struct FontGlyph font_glyph = TEXT_DEFAULT_GLYPH;
 
                         if (FT_Render_Glyph(slot, FT_RENDER_MODE_MONO) == FT_Err_Ok) {
-                            font_glyph.width = slot->metrics.width / TEXT_GLYPH_METRICS_SCALE;
-                            font_glyph.height = slot->metrics.height / TEXT_GLYPH_METRICS_SCALE;
-                            font_glyph.ulx = slot->metrics.horiBearingX / TEXT_GLYPH_METRICS_SCALE;
-                            font_glyph.uly = font.ascender - (slot->metrics.horiBearingY / TEXT_GLYPH_METRICS_SCALE);
+                            font_glyph.width = slot->bitmap.width;
+                            font_glyph.height = slot->bitmap.rows;
+                            font_glyph.ulx = slot->bitmap_left;
+                            font_glyph.uly = font.ascender - slot->bitmap_top;
                             font_glyph.advance = slot->metrics.horiAdvance / TEXT_GLYPH_METRICS_SCALE;
 
                             font_glyph.pitch = slot->bitmap.pitch;
