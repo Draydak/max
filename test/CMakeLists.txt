@@ -40,6 +40,7 @@ add_executable(
     smartstring.cpp
     utf8.cpp
     ../src/utf8.cpp
+    icu.cpp
 )
 
 if(NOT BUILD_SHARED_LIBS)

@@ -1,0 +1,78 @@
+diff --git CMakeLists.txt CMakeLists.txt
+new file mode 100644
+index 0000000..262dcb2
+--- /dev/null
++++ CMakeLists.txt
+@@ -0,0 +1,72 @@
++cmake_minimum_required(VERSION 3.28)
++project(icu VERSION 79.1 LANGUAGES CXX)
++
++set(ICU_SRC ${CMAKE_CURRENT_SOURCE_DIR}/source)
++
++file(STRINGS ${ICU_SRC}/stubdata/sources.txt ICU_DATA_SOURCES)
++file(STRINGS ${ICU_SRC}/common/sources.txt ICU_UC_SOURCES)
++file(STRINGS ${ICU_SRC}/i18n/sources.txt ICU_I18N_SOURCES)
++
++list(TRANSFORM ICU_DATA_SOURCES PREPEND ${ICU_SRC}/stubdata/)
++list(TRANSFORM ICU_UC_SOURCES PREPEND ${ICU_SRC}/common/)
++list(TRANSFORM ICU_I18N_SOURCES PREPEND ${ICU_SRC}/i18n/)
++
++# Static in every build, like LZ4: Linux packages carry no second ICU, and a system ICU of the same version loaded by
++# another library cannot bind to the game's copy.
++add_library(icudata STATIC ${ICU_DATA_SOURCES})
++add_library(icuuc STATIC ${ICU_UC_SOURCES})
++add_library(icui18n STATIC ${ICU_I18N_SOURCES})
++
++# Users see the public headers only, as in an installed ICU.
++file(COPY ${ICU_SRC}/common/unicode ${ICU_SRC}/i18n/unicode DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/include)
++
++target_include_directories(icudata PRIVATE ${ICU_SRC}/common)
++target_include_directories(icuuc PRIVATE ${ICU_SRC}/common)
++target_include_directories(icui18n PRIVATE ${ICU_SRC}/i18n ${ICU_SRC}/common)
++
++target_compile_definitions(icudata PRIVATE STUBDATA_BUILD)
++target_compile_definitions(icuuc PRIVATE U_COMMON_IMPLEMENTATION)
++target_compile_definitions(icui18n PRIVATE U_I18N_IMPLEMENTATION)
++
++target_link_libraries(icuuc PUBLIC icudata)
++target_link_libraries(icui18n PUBLIC icuuc)
++
++foreach(ICU_TARGET icudata icuuc icui18n)
++	set_target_properties(${ICU_TARGET} PROPERTIES
++		CXX_STANDARD 17
++		CXX_STANDARD_REQUIRED ON
++		POSITION_INDEPENDENT_CODE ON
++	)
++
++	target_include_directories(${ICU_TARGET} PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/include)
++
++	# No code that loads libraries.
++	target_compile_definitions(${ICU_TARGET} PRIVATE U_ENABLE_DYLOAD=0)
++
++	# The game builds with a stricter warning set than ICU's own, and none of it is the game's to fix.
++	target_compile_options(${ICU_TARGET} PRIVATE -w)
++
++	# Users compile against the same configuration.
++	target_compile_definitions(${ICU_TARGET} PUBLIC
++		U_STATIC_IMPLEMENTATION
++		U_CHARSET_IS_UTF8=1
++		U_USING_ICU_NAMESPACE=0
++		UNISTR_FROM_CHAR_EXPLICIT=explicit
++		UNISTR_FROM_STRING_EXPLICIT=explicit
++		U_NO_DEFAULT_INCLUDE_UTF_HEADERS=1
++		U_HIDE_OBSOLETE_UTF_OLD_H=1
++		UCONFIG_NO_COLLATION=1
++		UCONFIG_NO_TRANSLITERATION=1
++		UCONFIG_NO_REGULAR_EXPRESSIONS=1
++		UCONFIG_NO_IDNA=1
++		UCONFIG_NO_SERVICE=1
++		UCONFIG_NO_MF2=1
++		UCONFIG_NO_FILTERED_BREAK_ITERATION=1
++		UCONFIG_NO_CONVERSION=1
++		UCONFIG_NO_FILE_IO=1
++	)
++endforeach()
++
++add_library(ICU::data ALIAS icudata)
++add_library(ICU::uc ALIAS icuuc)
++add_library(ICU::i18n ALIAS icui18n)
