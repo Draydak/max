@@ -97,5 +97,6 @@ int32_t Cargo_GetPowerConsumptionRate(const ResourceID unit_type);
 int32_t Cargo_GetLifeConsumptionRate(const ResourceID unit_type);
 int32_t Cargo_GetGoldConsumptionRate(const ResourceID unit_type);
 void Cargo_UpdateResourceLevels(UnitInfo* const unit, const int32_t factor);
+void Cargo_RemoveNetProduction(UnitInfo* const unit);
 
 #endif /* CARGO_HPP */

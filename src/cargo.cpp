@@ -288,3 +288,15 @@ void Cargo_UpdateResourceLevels(UnitInfo* const unit, const int32_t factor) {
     complex->workers += Cargo_GetLifeConsumptionRate(unit->GetUnitType()) * factor;
     complex->gold += Cargo_GetGoldConsumptionRate(unit->GetUnitType()) * factor;
 }
+
+/* Takes what the count of a complex holds for the unit out of the complex's totals. */
+void Cargo_RemoveNetProduction(UnitInfo* const unit) {
+    SmartPointer<Complex> complex = unit->GetComplex();
+    const Cargo cargo = Cargo_GetNetProduction(unit);
+
+    complex->material -= cargo.raw;
+    complex->fuel -= cargo.fuel;
+    complex->gold -= cargo.gold;
+    complex->power -= cargo.power;
+    complex->workers -= cargo.life;
+}
