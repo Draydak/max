@@ -29,25 +29,22 @@
 
 #if !defined(NDEBUG)
 
-#include <SDL3/SDL_mutex.h>
-
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
 #include <cstdint>
 #include <format>
 #include <fstream>
+#include <mutex>
 #include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
 
-#include "resource_manager.hpp"
-
 class AiLog {
     // a writer thread owns the file, the entries reach it in batches
     static std::atomic<bool> AiLog_Enabled;
-    static SDL_Mutex* AiLog_Mutex;
+    static std::mutex AiLog_Mutex;
     static int32_t AiLog_SectionCount;
     static int32_t AiLog_EntryCount;
     static int32_t AiLog_EntryLimit;
@@ -58,7 +55,6 @@ class AiLog {
     const char* m_function;
     const bool m_is_filtered;
 
-    static void AiLog_InitMutex();
     void WriteLog(std::string_view message);
     void NoLockLog(std::string_view message);
     [[nodiscard]] bool ShouldFilter() const noexcept;
@@ -74,9 +70,7 @@ public:
           m_file(file),
           m_function(function),
           m_is_filtered(ShouldFilter()) {
-        AiLog_InitMutex();
-
-        ResourceManager_MutexLock lock(AiLog_Mutex);
+        std::lock_guard<std::mutex> lock(AiLog_Mutex);
 
         if (AiLog_Enabled.load(std::memory_order_relaxed) && !m_is_filtered) {
             auto message = std::format(fmt, std::forward<Args>(args)...);
@@ -90,9 +84,7 @@ public:
 
     template <typename... Args>
     void Log(std::format_string<Args...> fmt, Args&&... args) {
-        AiLog_InitMutex();
-
-        ResourceManager_MutexLock lock(AiLog_Mutex);
+        std::lock_guard<std::mutex> lock(AiLog_Mutex);
 
         if (AiLog_Enabled.load(std::memory_order_relaxed) && !m_is_filtered) {
             auto message = std::format(fmt, std::forward<Args>(args)...);

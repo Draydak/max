@@ -26,14 +26,14 @@
 #include <SDL3/SDL.h>
 
 #include <cstdarg>
-#include <mutex>
 
 #include "logwriter.hpp"
 #include "order_log.hpp"
+#include "resource_manager.hpp"
 #include "settings.hpp"
 
 std::atomic<bool> AiLog::AiLog_Enabled{false};
-SDL_Mutex* AiLog::AiLog_Mutex = nullptr;
+std::mutex AiLog::AiLog_Mutex;
 int32_t AiLog::AiLog_SectionCount = 0;
 int32_t AiLog::AiLog_EntryCount = 0;
 int32_t AiLog::AiLog_EntryLimit = 0;
@@ -41,21 +41,6 @@ std::optional<std::regex> AiLog::AiLog_Filter;
 
 static uint32_t AiLog_Tick;
 static LogWriter AiLog_Writer;
-
-void AiLog::AiLog_InitMutex() {
-    /* Worker threads log too, and an unsynchronized lazy create lets two of them build one
-     * mutex each and then lock different objects, leaving the first concurrent use unguarded.
-     */
-    static std::once_flag mutex_once;
-
-    std::call_once(mutex_once, []() {
-        AiLog_Mutex = ResourceManager_CreateMutex(&AiLog_Mutex);
-
-        if (!AiLog_Mutex) {
-            ResourceManager_ExitGame(EXIT_CODE_INSUFFICIENT_MEMORY);
-        }
-    });
-}
 
 bool AiLog::ShouldFilter() const noexcept {
     if (!AiLog_Filter.has_value()) {
@@ -100,9 +85,7 @@ void AiLog::WriteLog(std::string_view message) {
 void AiLog::NoLockLog(std::string_view message) { WriteLog(message); }
 
 AiLog::~AiLog() {
-    AiLog_InitMutex();
-
-    ResourceManager_MutexLock lock(AiLog_Mutex);
+    std::lock_guard<std::mutex> lock(AiLog_Mutex);
 
     --AiLog_SectionCount;
 
@@ -128,9 +111,7 @@ AiLog::~AiLog() {
 }
 
 void AiLog_Open() {
-    AiLog::AiLog_InitMutex();
-
-    ResourceManager_MutexLock lock(AiLog::AiLog_Mutex);
+    std::lock_guard<std::mutex> lock(AiLog::AiLog_Mutex);
 
     if (!AiLog::AiLog_Enabled.load()) {
         AiLog_Writer.Open((ResourceManager_FilePathGamePref / "ai_log.txt").lexically_normal(),
@@ -162,9 +143,7 @@ void AiLog_Open() {
 }
 
 void AiLog_Close() {
-    AiLog::AiLog_InitMutex();
-
-    ResourceManager_MutexLock lock(AiLog::AiLog_Mutex);
+    std::lock_guard<std::mutex> lock(AiLog::AiLog_Mutex);
 
     if (AiLog::AiLog_Enabled.load()) {
         AiLog_Writer.Close();

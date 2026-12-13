@@ -38,7 +38,7 @@
 #include "units_manager.hpp"
 #include "world.hpp"
 
-PathsManager::PathsManager() : m_next_job_id(0) { m_worker.Start("PathWorker"); }
+PathsManager::PathsManager() : m_next_job_id(0) { m_worker.Start(); }
 
 PathsManager::~PathsManager() {
     m_worker.Stop();
@@ -59,7 +59,7 @@ void PathsManager::Clear() {
     m_dispatched_requests.clear();
     m_cancelled_job_ids.clear();
 
-    m_worker.Start("PathWorker");
+    m_worker.Start();
 }
 
 void PathsManager::PushFront(PathRequest& object) { m_pending_requests.PushFront(object); }

@@ -23,6 +23,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <mutex>
 #include <unordered_map>
 
 #include "lua.hpp"
@@ -53,10 +54,10 @@ constexpr uint64_t TimeBudgetMinimum = 10uLL;
 constexpr uint64_t TimeBudgetTickRate = 1000uLL;
 
 static MaxRegistryType MaxRegistry;
-static SDL_Mutex* MaxRegistryMutex;
+static std::mutex MaxRegistryMutex;
 
 static MaxRegistryFunctionMapType MaxRegistryFunctions;
-static SDL_Mutex* MaxRegistryFunctionsMutex;
+static std::mutex MaxRegistryFunctionsMutex;
 
 static inline SmartList<UnitInfo>& GetRelevantUnits(ResourceID unit_type);
 static lua_Integer HasMaterials(const lua_Integer team, const lua_Integer cargo_type);
@@ -1576,24 +1577,6 @@ static inline void MaxRegistryToLuaValue(lua_State* lua, const MaxRegistryValueT
     }
 }
 
-void Init() {
-    if (MaxRegistryMutex == nullptr) {
-        MaxRegistryMutex = ResourceManager_CreateMutex(&MaxRegistryMutex);
-
-        if (MaxRegistryMutex == nullptr) {
-            ResourceManager_ExitGame(EXIT_CODE_INSUFFICIENT_MEMORY);
-        }
-    }
-
-    if (MaxRegistryFunctionsMutex == nullptr) {
-        MaxRegistryFunctionsMutex = ResourceManager_CreateMutex(&MaxRegistryFunctionsMutex);
-
-        if (MaxRegistryFunctionsMutex == nullptr) {
-            ResourceManager_ExitGame(EXIT_CODE_INSUFFICIENT_MEMORY);
-        }
-    }
-}
-
 static int MaxRegistryTableIndex(lua_State* lua) {
     auto key = lua_tostring(lua, 2);
 
@@ -1603,18 +1586,20 @@ static int MaxRegistryTableIndex(lua_State* lua) {
         return 1;
     }
 
+    MaxRegistryValueType value;
+
     {
-        ResourceManager_MutexLock lock(MaxRegistryMutex);
+        std::lock_guard<std::mutex> lock(MaxRegistryMutex);
 
         auto it = MaxRegistry.find(key);
 
         if (it != MaxRegistry.end()) {
-            MaxRegistryToLuaValue(lua, it->second);
-
-        } else {
-            lua_pushnil(lua);
+            value = it->second;
         }
     }
+
+    /* the push may run Lua finalizers that read the registry again */
+    MaxRegistryToLuaValue(lua, value);
 
     return 1;
 }
@@ -1627,7 +1612,7 @@ static int MaxRegistryTableAddRemove(lua_State* lua) {
     }
 
     {
-        ResourceManager_MutexLock lock(MaxRegistryFunctionsMutex);
+        std::lock_guard<std::mutex> lock(MaxRegistryFunctionsMutex);
 
         auto it = MaxRegistryFunctions.find(key);
 
@@ -1639,7 +1624,7 @@ static int MaxRegistryTableAddRemove(lua_State* lua) {
     auto value = MaxRegistryFromLuaValue(lua, 3);
 
     {
-        ResourceManager_MutexLock lock(MaxRegistryMutex);
+        std::lock_guard<std::mutex> lock(MaxRegistryMutex);
 
         if (std::holds_alternative<std::monostate>(value)) {
             MaxRegistry.erase(key);
@@ -1664,30 +1649,27 @@ void RegisterMaxRegistry(lua_State* lua) {
 }
 
 void MaxRegistryRegister(const std::string key, MaxRegistryFunctionType fn) {
-    ResourceManager_MutexLock lock(MaxRegistryFunctionsMutex);
+    std::lock_guard<std::mutex> lock(MaxRegistryFunctionsMutex);
 
     MaxRegistryFunctions[key] = fn;
 }
 
 void MaxRegistryRemove(const std::string key) {
-    ResourceManager_MutexLock lock1(MaxRegistryFunctionsMutex);
-    ResourceManager_MutexLock lock2(MaxRegistryMutex);
+    std::scoped_lock lock(MaxRegistryFunctionsMutex, MaxRegistryMutex);
 
     MaxRegistryFunctions.erase(key);
     MaxRegistry.erase(key);
 }
 
 void MaxRegistryReset() {
-    ResourceManager_MutexLock lock1(MaxRegistryFunctionsMutex);
-    ResourceManager_MutexLock lock2(MaxRegistryMutex);
+    std::scoped_lock lock(MaxRegistryFunctionsMutex, MaxRegistryMutex);
 
     MaxRegistryFunctions.clear();
     MaxRegistry.clear();
 }
 
 void MaxRegistryUpdate() {
-    ResourceManager_MutexLock lock1(MaxRegistryFunctionsMutex);
-    ResourceManager_MutexLock lock2(MaxRegistryMutex);
+    std::scoped_lock lock(MaxRegistryFunctionsMutex, MaxRegistryMutex);
 
     for (const auto& [key, fn] : MaxRegistryFunctions) {
         auto value = fn();

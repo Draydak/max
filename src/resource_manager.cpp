@@ -28,8 +28,10 @@
 #include <format>
 #include <fstream>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unordered_map>
 
 #include "access.hpp"
@@ -55,7 +57,6 @@
 #include "rpk/rpk_encoding.hpp"
 #include "rpk/rpk_frame.hpp"
 #include "screendump.h"
-#include "scripter.hpp"
 #include "settings.hpp"
 #include "sha2.h"
 #include "sound_manager.hpp"
@@ -102,8 +103,8 @@ static const std::unordered_map<TeamClanType, std::string> ResourceManager_Clans
     {TEAM_CLAN_SACRED_EIGHTS, "Clan F"}, {TEAM_CLAN_7_KNIGHTS, "Clan G"},  {TEAM_CLAN_AXIS_INC, "Clan H"}};
 
 static std::unique_ptr<std::ofstream> ResourceManager_LogFile;
-static SDL_Mutex* ResourceManager_LogMutex;
-static SDL_ThreadID ResourceManager_MainThreadID;
+static std::mutex ResourceManager_LogMutex;
+static std::thread::id ResourceManager_MainThreadID;
 static std::shared_ptr<MissionManager> ResourceManager_MissionManager;
 static std::shared_ptr<Attributes> ResourceManager_UnitAttributes;
 static std::shared_ptr<Clans> ResourceManager_Clans;
@@ -114,7 +115,6 @@ static std::shared_ptr<Help> ResourceManager_HelpManager;
 static std::unique_ptr<PathsManager> ResourceManager_PathsManager;
 static std::unique_ptr<SoundManager> ResourceManager_SoundManager;
 static std::unique_ptr<std::unordered_map<std::string, ResourceID>> ResourceManager_ResourceIDLUT;
-static std::unique_ptr<std::vector<SDL_Mutex**>> ResourceManager_SDLMutexes;
 static std::string ResourceManager_SystemLocale{"en-US"};
 
 FILE* res_file_handle_array[2];
@@ -491,7 +491,6 @@ void ResourceManager_InitResources() {
     ResourceManager_InitPathsManager();
     // PathsManager is available
     Randomizer_Init();
-    Scripter::Init();
     ResourceManager_InitInternals();
     ResourceManager_InitHelpManager();
     ResourceManager_InitMissionManager();
@@ -611,8 +610,6 @@ void ResourceManager_Exit() {
     win_exit();
     ResourceManager_PathsManager.reset();
     SDL_Quit();
-
-    ResourceManager_DestroyMutexes();
 
     exit(0);
 }
@@ -1470,7 +1467,7 @@ SDL_AssertState SDLCALL ResourceManager_AssertionHandler(const SDL_AssertData* d
      */
     SDL_Log("%s", caption.c_str());
 
-    if (SDL_GetCurrentThreadID() == ResourceManager_MainThreadID) {
+    if (std::this_thread::get_id() == ResourceManager_MainThreadID) {
         result = static_cast<SDL_AssertState>(AssertMenu(caption.c_str()).Run());
 
     } else {
@@ -1492,8 +1489,7 @@ void ResourceManager_InitLogFile() {
     auto filepath = (ResourceManager_FilePathGamePref / "stdout.txt").lexically_normal();
     std::error_code ec;
 
-    ResourceManager_MainThreadID = SDL_GetCurrentThreadID();
-    ResourceManager_LogMutex = ResourceManager_CreateMutex(&ResourceManager_LogMutex);
+    ResourceManager_MainThreadID = std::this_thread::get_id();
     const auto size = std::filesystem::file_size(filepath, ec);
     const bool truncate = ec || size >= ResourceManager_LogFileSizeLimit;
 
@@ -1524,11 +1520,11 @@ void ResourceManager_LogOutputHandler(void* userdata, int category, SDL_LogPrior
     /* SDL_Log() may be called from any thread, so the stream is created up front by
      * ResourceManager_InitLogFile() and every write is serialized.
      */
-    if (!ResourceManager_LogFile || !ResourceManager_LogMutex) {
+    if (!ResourceManager_LogFile) {
         return;
     }
 
-    ResourceManager_MutexLock lock(ResourceManager_LogMutex);
+    std::lock_guard<std::mutex> lock(ResourceManager_LogMutex);
 
     if (ResourceManager_LogFile->is_open()) {
         *ResourceManager_LogFile << message << '\n';
@@ -1536,11 +1532,11 @@ void ResourceManager_LogOutputHandler(void* userdata, int category, SDL_LogPrior
 }
 
 void ResourceManager_LogOutputFlush() {
-    if (!ResourceManager_LogFile || !ResourceManager_LogMutex) {
+    if (!ResourceManager_LogFile) {
         return;
     }
 
-    ResourceManager_MutexLock lock(ResourceManager_LogMutex);
+    std::lock_guard<std::mutex> lock(ResourceManager_LogMutex);
 
     if (ResourceManager_LogFile->is_open()) {
         ResourceManager_LogFile->flush();
@@ -1753,37 +1749,6 @@ std::string ResourceManager_GetClanID(const TeamClanType clan_id) {
 }
 
 std::shared_ptr<MissionManager> ResourceManager_GetMissionManager() { return ResourceManager_MissionManager; }
-
-[[nodiscard]] SDL_Mutex* ResourceManager_CreateMutex(SDL_Mutex** holder) {
-    SDL_assert(holder != nullptr);
-
-    if (!ResourceManager_SDLMutexes) {
-        ResourceManager_SDLMutexes = std::make_unique<std::vector<SDL_Mutex**>>();
-
-        if (!ResourceManager_SDLMutexes) {
-            ResourceManager_ExitGame(EXIT_CODE_INSUFFICIENT_MEMORY);
-        }
-    }
-
-    auto mutex = SDL_CreateMutex();
-
-    if (mutex) {
-        *holder = mutex;
-
-        ResourceManager_SDLMutexes->push_back(holder);
-    }
-
-    return mutex;
-}
-
-void ResourceManager_DestroyMutexes() {
-    for (SDL_Mutex** holder : *ResourceManager_SDLMutexes) {
-        SDL_DestroyMutex(*holder);
-        *holder = nullptr;
-    }
-
-    ResourceManager_SDLMutexes->clear();
-}
 
 std::vector<std::filesystem::path> ResourceManager_GetFileList(const std::filesystem::path& folder,
                                                                const std::string& extension) {

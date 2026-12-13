@@ -148,25 +148,6 @@ Units& ResourceManager_GetUnits();
 TeamClanType ResourceManager_GetClanID(const std::string clan_id);
 std::string ResourceManager_GetClanID(const TeamClanType clan_id);
 [[nodiscard]] World* ResourceManager_GetActiveWorld();
-
-class ResourceManager_MutexLock {
-private:
-    SDL_Mutex* m_mutex;
-
-public:
-    explicit ResourceManager_MutexLock(SDL_Mutex* mutex) : m_mutex(mutex) { SDL_LockMutex(m_mutex); }
-    virtual ~ResourceManager_MutexLock() { SDL_UnlockMutex(m_mutex); }
-};
-
-/**
- * \brief Create a mutex and register the caller's pointer for destruction.
- *
- * \param holder address of the variable that owns the mutex. The registry keeps
- *        this address so ResourceManager_DestroyMutexes can null the owner's own
- *        pointer rather than a copy of it.
- */
-[[nodiscard]] SDL_Mutex* ResourceManager_CreateMutex(SDL_Mutex** holder);
-void ResourceManager_DestroyMutexes();
 std::vector<std::filesystem::path> ResourceManager_GetFileList(const std::filesystem::path& folder,
                                                                const std::string& extension);
 

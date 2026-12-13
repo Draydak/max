@@ -1053,7 +1053,7 @@ void CrashReporter_BuildSystemInfo() {
                  "Version         : M.A.X. Port %d.%d.%d\n"
                  "Revision        : %s\n"
                  "Build ID        : %s\n"
-                 "Build           : %s %s, %s, built %s %s\n"
+                 "Build           : %s %s, built %s %s\n"
                  "Compiler        : %s\n"
                  "SDL             : %d.%d.%d headers, %d.%d.%d runtime (%s)\n"
                  "Platform        : %s, %d logical cores, %d MB RAM\n"
@@ -1065,14 +1065,8 @@ void CrashReporter_BuildSystemInfo() {
 #else
                  "unknown",
 #endif
-                 CrashReporter_BuildId[0] != '\0' ? CrashReporter_BuildId : "unavailable",
-                 CrashReporter_BuildType(), CrashReporter_Architecture(),
-#if defined(CROSS)
-                 "cross compiled",
-#else
-                 "native",
-#endif
-                 __DATE__, __TIME__,
+                 CrashReporter_BuildId[0] != '\0' ? CrashReporter_BuildId : "unavailable", CrashReporter_BuildType(),
+                 CrashReporter_Architecture(), __DATE__, __TIME__,
 #if defined(__clang__)
                  "clang " __clang_version__,
 #elif defined(__GNUC__)

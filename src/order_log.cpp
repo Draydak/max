@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <iterator>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -297,7 +298,7 @@ static bool OrderLog_Enabled;
 static bool OrderLog_BulkStopped;
 static bool OrderLog_Stopped;
 static uint64_t OrderLog_Size;
-static SDL_ThreadID OrderLog_MainThread;
+static std::thread::id OrderLog_MainThread;
 static uint32_t OrderLog_Tick;
 static std::atomic<uint32_t> OrderLog_TickInProgress;
 static int32_t OrderLog_TickDepth;
@@ -893,7 +894,7 @@ void OrderLog_GameStart() noexcept {
     OrderLog_Enabled = ResourceManager_GetSettings()->GetNumericValue("order_log") != 0;
 
     if (OrderLog_Enabled && (OrderLog_IsOpen || OrderLog_Open())) {
-        OrderLog_MainThread = SDL_GetCurrentThreadID();
+        OrderLog_MainThread = std::this_thread::get_id();
         OrderLog_Shadows.clear();
         OrderLog_Transitions.clear();
         OrderLog_Reports.clear();
@@ -954,7 +955,7 @@ void OrderLog_Shutdown() noexcept {
 }
 
 void OrderLog_NoteWrite(const UnitInfo* unit, const void* writer) noexcept {
-    if (OrderLog_Enabled && SDL_GetCurrentThreadID() == OrderLog_MainThread) {
+    if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread) {
         const auto it = OrderLog_Shadows.find(unit);
 
         if (it != OrderLog_Shadows.end()) {
@@ -966,7 +967,7 @@ void OrderLog_NoteWrite(const UnitInfo* unit, const void* writer) noexcept {
 /* a build order that reaches a unit in a step starts the building while the step's in transit entry stays behind
  */
 void OrderLog_NoteBuildOrder(const UnitInfo* unit) noexcept {
-    if (OrderLog_Enabled && SDL_GetCurrentThreadID() == OrderLog_MainThread &&
+    if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread &&
         (unit->in_transit || OrderLog_IsStepOrder(unit->GetOrder(), unit->GetOrderState()))) {
         OrderLog_Report(ORDER_LOG_BUILD_IN_STEP, unit, unit->GetOrder(), unit->GetOrderState(), nullptr, false);
     }

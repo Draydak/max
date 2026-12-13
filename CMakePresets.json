@@ -37,15 +37,6 @@
             }
         },
         {
-            "name": "base-cross-windows",
-            "hidden": true,
-            "inherits": "base",
-            "generator": "Ninja",
-            "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "c:/Program Files/M.A.X. Port"
-            }
-        },
-        {
             "name": "msys2-ucrt64-debug",
             "displayName": "MSYS2 UCRT64 Debug",
             "description": "Preferred 64 bit Windows configuration. Links the Universal CRT instead of the legacy msvcrt.dll used by the mingw64 prefix.",
@@ -460,86 +451,6 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "MinSizeRel"
             }
-        },
-        {
-            "name": "cross-windowsxp-x64-debug",
-            "displayName": "Cross Windows XP x64 Debug",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-relwithdebinfo",
-            "displayName": "Cross Windows XP x64 RelWithDebInfo",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-release",
-            "displayName": "Cross Windows XP x64 Release",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-minsizerel",
-            "displayName": "Cross Windows XP x64 MinSizeRel",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-debug",
-            "displayName": "Cross Windows XP x86 Debug",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-relwithdebinfo",
-            "displayName": "Cross Windows XP x86 RelWithDebInfo",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-release",
-            "displayName": "Cross Windows XP x86 Release",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-minsizerel",
-            "displayName": "Cross Windows XP x86 MinSizeRel",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
         }
     ],
     "buildPresets": [
@@ -788,54 +699,6 @@
             "inherits": "base-build",
             "configurePreset": "macos-universal-minsizerel",
             "description": "Build macOS Universal MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x64-debug",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-debug",
-            "description": "Build Cross Windows XP x64 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x64-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-relwithdebinfo",
-            "description": "Build Cross Windows XP x64 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x64-release",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-release",
-            "description": "Build Cross Windows XP x64 Release"
-        },
-        {
-            "name": "cross-windowsxp-x64-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-minsizerel",
-            "description": "Build Cross Windows XP x64 MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x86-debug",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-debug",
-            "description": "Build Cross Windows XP x86 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x86-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-relwithdebinfo",
-            "description": "Build Cross Windows XP x86 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x86-release",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-release",
-            "description": "Build Cross Windows XP x86 Release"
-        },
-        {
-            "name": "cross-windowsxp-x86-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-minsizerel",
-            "description": "Build Cross Windows XP x86 MinSizeRel"
         }
     ],
     "testPresets": [
@@ -1376,46 +1239,6 @@
             "name": "macos-universal-minsizerel",
             "configurePreset": "macos-universal-minsizerel",
             "description": "Package macOS Universal MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x64-debug",
-            "configurePreset": "cross-windowsxp-x64-debug",
-            "description": "Package Cross Windows XP x64 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x64-relwithdebinfo",
-            "configurePreset": "cross-windowsxp-x64-relwithdebinfo",
-            "description": "Package Cross Windows XP x64 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x64-release",
-            "configurePreset": "cross-windowsxp-x64-release",
-            "description": "Package Cross Windows XP x64 Release"
-        },
-        {
-            "name": "cross-windowsxp-x64-minsizerel",
-            "configurePreset": "cross-windowsxp-x64-minsizerel",
-            "description": "Package Cross Windows XP x64 MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x86-debug",
-            "configurePreset": "cross-windowsxp-x86-debug",
-            "description": "Package Cross Windows XP x86 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x86-relwithdebinfo",
-            "configurePreset": "cross-windowsxp-x86-relwithdebinfo",
-            "description": "Package Cross Windows XP x86 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x86-release",
-            "configurePreset": "cross-windowsxp-x86-release",
-            "description": "Package Cross Windows XP x86 Release"
-        },
-        {
-            "name": "cross-windowsxp-x86-minsizerel",
-            "configurePreset": "cross-windowsxp-x86-minsizerel",
-            "description": "Package Cross Windows XP x86 MinSizeRel"
         }
     ]
 }

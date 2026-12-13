@@ -22,7 +22,6 @@
 #include "transport_udp_default.hpp"
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_thread.h>
 #include <enet/enet.h>
 
 #if defined(MAX_ENABLE_UPNP)
@@ -32,6 +31,9 @@
 
 #include <atomic>
 #include <deque>
+#include <mutex>
+#include <system_error>
+#include <thread>
 #include <utility>
 
 #include "ailog.hpp"
@@ -95,9 +97,9 @@ struct UpnpDevice {
 };
 
 struct TransportUdpDefault_Context {
-    SDL_Thread* Thread;
+    std::thread Thread;
     ENetHost* Host;
-    SDL_SpinLock QueueLock;
+    std::mutex QueueLock;
     SmartObjectArray<ENetPeer*> Peers;
     SmartObjectArray<ENetPeer*> RemotePeers;
     std::deque<NetPacket> TxPackets;
@@ -115,8 +117,8 @@ struct TransportUdpDefault_Context {
     const char* LastError;
 };
 
-static int TransportUdpDefault_ClientFunction(void* data) noexcept;
-static int TransportUdpDefault_ServerFunction(void* data) noexcept;
+static void TransportUdpDefault_ClientFunction(struct TransportUdpDefault_Context* const context) noexcept;
+static void TransportUdpDefault_ServerFunction(struct TransportUdpDefault_Context* const context) noexcept;
 static inline uint16_t TransportUdpDefault_GetHostPort();
 static inline void TransportUdpDefault_GetServerAddress(ENetAddress& address);
 static inline bool TransportUdpDefault_SendTpPacket(struct TransportUdpDefault_Context* const context,
@@ -204,9 +206,7 @@ bool TransportUdpDefault::Init(int32_t mode) {
     if (context == nullptr) {
         context = new (std::nothrow) TransportUdpDefault_Context;
 
-        context->Thread = nullptr;
         context->Host = nullptr;
-        context->QueueLock = 0;
         context->Peers.Clear();
         context->RemotePeers.Clear();
         context->TxPackets.clear();
@@ -233,24 +233,24 @@ bool TransportUdpDefault::Init(int32_t mode) {
             context->ErrorCode.store(TRANSPORT_ERROR_NONE, std::memory_order_release);
             context->NetState.store(TRANSPORT_NETSTATE_INITED, std::memory_order_release);
 
-            SDL_assert(context->Thread == nullptr);
+            SDL_assert(!context->Thread.joinable());
 
-            if (mode == TRANSPORT_SERVER) {
-                context->ServerAddress.host = ENET_HOST_ANY;
-                context->ServerAddress.port = TransportUdpDefault_GetHostPort();
+            try {
+                if (mode == TRANSPORT_SERVER) {
+                    context->ServerAddress.host = ENET_HOST_ANY;
+                    context->ServerAddress.port = TransportUdpDefault_GetHostPort();
 
-                context->Thread = SDL_CreateThread(&TransportUdpDefault_ServerFunction, "TransportUdpDefault", context);
+                    context->Thread = std::thread(TransportUdpDefault_ServerFunction, context);
 
-            } else {
-                TransportUdpDefault_GetServerAddress(context->ServerAddress);
+                } else {
+                    TransportUdpDefault_GetServerAddress(context->ServerAddress);
 
-                context->Thread = SDL_CreateThread(&TransportUdpDefault_ClientFunction, "TransportUdpDefault", context);
-            }
+                    context->Thread = std::thread(TransportUdpDefault_ClientFunction, context);
+                }
 
-            if (context->Thread) {
                 result = true;
 
-            } else {
+            } catch (const std::system_error&) {
                 Deinit();
                 SetError("ENET worker thread initialization error.");
             }
@@ -268,14 +268,9 @@ bool TransportUdpDefault::Init(int32_t mode) {
 
 bool TransportUdpDefault::Deinit() {
     if (context) {
-        if (context->Thread) {
-            int result;
-
+        if (context->Thread.joinable()) {
             context->ExitThread.store(true, std::memory_order_release);
-            SDL_WaitThread(context->Thread, &result);
-            context->Thread = nullptr;
-
-            /// \todo Handle error.
+            context->Thread.join();
         }
 
         if (context->NetState.load(std::memory_order_acquire) != TRANSPORT_NETSTATE_DEINITED) {
@@ -358,15 +353,14 @@ bool TransportUdpDefault::TransmitPacket(NetPacket&& packet) {
     NETLOG(log, "Transmit");
     NETLOG_LOG(log, packet);
 
-    SDL_LockSpinlock(&context->QueueLock);
     {
+        std::lock_guard<std::mutex> lock(context->QueueLock);
+
         if (context->TxPackets.size() < TransportUdpDefault_MaximumQueuedPackets) {
             context->TxPackets.push_back(std::move(packet));
 
             result = true;
         }
-
-        SDL_UnlockSpinlock(&context->QueueLock);
     }
 
     if (!result) {
@@ -381,16 +375,15 @@ bool TransportUdpDefault::ReceivePacket(NetPacket& packet) {
 
     packet.Reset();
 
-    SDL_LockSpinlock(&context->QueueLock);
     {
+        std::lock_guard<std::mutex> lock(context->QueueLock);
+
         if (!context->RxPackets.empty()) {
             packet = std::move(context->RxPackets.front());
             context->RxPackets.pop_front();
 
             result = true;
         }
-
-        SDL_UnlockSpinlock(&context->QueueLock);
     }
 
     if (result) {
@@ -745,15 +738,14 @@ void TransportUdpDefault_ProcessApplPacket(struct TransportUdpDefault_Context* c
 bool TransportUdpDefault_QueueRxPacket(struct TransportUdpDefault_Context* const context, NetPacket& packet) {
     bool accepted{false};
 
-    SDL_LockSpinlock(&context->QueueLock);
     {
+        std::lock_guard<std::mutex> lock(context->QueueLock);
+
         if (context->RxPackets.size() < TransportUdpDefault_MaximumQueuedPackets) {
             context->RxPackets.push_back(std::move(packet));
 
             accepted = true;
         }
-
-        SDL_UnlockSpinlock(&context->QueueLock);
     }
 
     return accepted;
@@ -807,16 +799,15 @@ void TransportUdpDefault_TransmitApplPackets(struct TransportUdpDefault_Context*
         NetPacket local;
         bool packet_pending{false};
 
-        SDL_LockSpinlock(&context->QueueLock);
         {
+            std::lock_guard<std::mutex> lock(context->QueueLock);
+
             if (!context->TxPackets.empty()) {
                 local = std::move(context->TxPackets.front());
                 context->TxPackets.pop_front();
 
                 packet_pending = true;
             }
-
-            SDL_UnlockSpinlock(&context->QueueLock);
         }
 
         if (!packet_pending) {
@@ -995,8 +986,7 @@ bool TransportUdpDefault_UpnpRemovePortMapping(struct UpnpDevice& device, ENetAd
 }
 #endif
 
-int TransportUdpDefault_ServerFunction(void* data) noexcept {
-    auto context = reinterpret_cast<struct TransportUdpDefault_Context*>(data);
+void TransportUdpDefault_ServerFunction(struct TransportUdpDefault_Context* const context) noexcept {
     ENetEvent event;
 
     context->NetRole = TRANSPORT_SERVER;
@@ -1064,13 +1054,9 @@ int TransportUdpDefault_ServerFunction(void* data) noexcept {
         context->NetRole = -1;
         context->NetState.store(TRANSPORT_NETSTATE_DISCONNECTED, std::memory_order_release);
     }
-
-    return 0;
 }
 
-int TransportUdpDefault_ClientFunction(void* data) noexcept {
-    struct TransportUdpDefault_Context* context = reinterpret_cast<struct TransportUdpDefault_Context*>(data);
-
+void TransportUdpDefault_ClientFunction(struct TransportUdpDefault_Context* const context) noexcept {
     context->NetRole = TRANSPORT_CLIENT;
 
     context->Host = enet_host_create(nullptr, TransportUdpDefault_MaximumPeers, TransportUdpDefault_Channels, 0, 0);
@@ -1190,6 +1176,4 @@ int TransportUdpDefault_ClientFunction(void* data) noexcept {
         context->NetRole = -1;
         context->NetState.store(TRANSPORT_NETSTATE_DISCONNECTED, std::memory_order_release);
     }
-
-    return 0;
 }

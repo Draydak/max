@@ -40,8 +40,6 @@ enum ScriptType : uint8_t {
 using ScriptTable = std::vector<std::variant<bool, int64_t, double, std::string>>;
 using ScriptParameters = std::vector<std::variant<bool, int64_t, double, std::string, ScriptTable>>;
 
-void Init();
-
 bool TestScript(const ResourceID script, std::string* error = nullptr);
 ResourceID FindScript(const std::string& name, std::string* error = nullptr);
 bool RunScript(void* const handle, const ResourceID script, const ScriptParameters& args, ScriptParameters& results,
