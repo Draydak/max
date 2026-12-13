@@ -36,7 +36,7 @@ class TaskDebugger {
     WindowInfo window;
     uint16_t team;
     SmartArray<Task> tasks;
-    uint32_t row_index;
+    uint32_t row_index{0};
     uint32_t task_count;
     uint32_t row_count;
     Image* image;
