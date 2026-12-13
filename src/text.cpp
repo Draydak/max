@@ -36,7 +36,6 @@
 #define TEXT_FONT_META(id, height) {(id), (height)}
 #define TEXT_DEFAULT_GLYPH {nullptr, 0, 0, 0, 0, 0, 0}
 #define TEXT_GLYPH_METRICS_SCALE (64)
-#define TEXT_CACHE_ENTRIES (30)
 
 typedef void (*text_font_func)(int32_t);
 
@@ -66,10 +65,6 @@ static int32_t Text_GetSizeTTF(const char* str);
 static bool Text_FitBounds(Rect* output, Rect* bounds1, Rect* bounds2);
 static bool Text_IsFitting(Rect* bounds1, Rect* bounds2);
 static inline const struct FontGlyph& Text_GetGlyph(Uint32 key);
-static Uint32* Text_Utf8ToUcs4(const char* str);
-static uint32_t Text_GetHash(const char* str);
-static Uint32* Text_GetCachedString(const char* str, uint32_t& hash);
-static void Text_AddCachedString(Uint32* buffer, uint32_t& hash);
 
 struct FontGlyph {
     uint8_t* buffer;
@@ -90,18 +85,7 @@ struct Font {
     int32_t ascender;
     int32_t max_width;
     int32_t max_height;
-    SDL_iconv_t cd;
     std::map<Uint32, struct FontGlyph> glyphs;
-};
-
-struct TextCacheEntry {
-    uint32_t hash;
-    Uint32* buffer;
-};
-
-struct TextCache {
-    struct TextCacheEntry entries[TEXT_CACHE_ENTRIES];
-    int32_t write_index;
 };
 
 const struct FontMeta Text_FontMetas[] = {
@@ -110,7 +94,6 @@ const struct FontMeta Text_FontMetas[] = {
     TEXT_FONT_META(GNW_TEXT_FONT_6, 16),
 };
 
-static struct TextCache Text_StringCache;
 static struct Font Text_Fonts[GNW_TEXT_FONT_COUNT];
 static struct FontMgr Text_FontManagers[TEXT_FONT_MANAGER_COUNT];
 static int32_t Text_TotalManagers;
@@ -139,8 +122,6 @@ int32_t Text_Init(void) {
 
         return -1;
     }
-
-    memset(&Text_StringCache, 0, sizeof(Text_StringCache));
 
     int32_t first_font = -1;
     int32_t result;
@@ -178,18 +159,7 @@ int32_t Text_Init(void) {
 
 void Text_Exit(void) {
     for (int32_t i = GNW_TEXT_FONT_0; i < GNW_TEXT_FONT_COUNT; ++i) {
-        if (Text_Fonts[i].cd != reinterpret_cast<SDL_iconv_t>(-1)) {
-            SDL_iconv_close(Text_Fonts[i].cd);
-            Text_Fonts[i].cd = reinterpret_cast<SDL_iconv_t>(-1);
-        }
-
         Text_Fonts[i].glyphs.clear();
-    }
-
-    for (auto& entry : Text_StringCache.entries) {
-        delete[] entry.buffer;
-        entry.buffer = nullptr;
-        entry.hash = 0;
     }
 }
 
@@ -210,21 +180,11 @@ void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
         } break;
 
         default: {
-            font.cd = reinterpret_cast<SDL_iconv_t>(-1);
-
             return;
         } break;
     }
 
     FT_Face font_face = nullptr;
-
-    font.cd = SDL_iconv_open("UCS-4LE", "UTF-8");
-
-    if (font.cd == reinterpret_cast<SDL_iconv_t>(-1)) {
-        font.glyphs.clear();
-
-        return;
-    }
 
     uint32_t file_size = ResourceManager_GetResourceSize(id);
     uint8_t* file_base = ResourceManager_ReadResource(id);
@@ -279,23 +239,17 @@ void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
                 FT_Done_Face(font_face);
 
             } else {
-                SDL_iconv_close(font.cd);
-                font.cd = reinterpret_cast<SDL_iconv_t>(-1);
                 FT_Done_Face(font_face);
                 font.glyphs.clear();
             }
 
         } else {
-            SDL_iconv_close(font.cd);
-            font.cd = reinterpret_cast<SDL_iconv_t>(-1);
             font.glyphs.clear();
         }
 
         delete[] file_base;
 
     } else {
-        SDL_iconv_close(font.cd);
-        font.cd = reinterpret_cast<SDL_iconv_t>(-1);
         font.glyphs.clear();
     }
 }
@@ -428,83 +382,6 @@ bool Text_HasGlyphs(const char* const text) {
     return result;
 }
 
-uint32_t Text_GetHash(const char* str) {
-    uint32_t hash = 0;
-
-    for (; *str; ++str) {
-        hash += *str;
-        hash += (hash << 10);
-        hash ^= (hash >> 6);
-    }
-
-    hash += (hash << 3);
-    hash ^= (hash >> 11);
-    hash += (hash << 15);
-
-    return hash;
-}
-
-Uint32* Text_GetCachedString(const char* str, uint32_t& hash) {
-    hash = Text_GetHash(str);
-
-    for (auto& cache : Text_StringCache.entries) {
-        if (cache.hash == hash) {
-            return cache.buffer;
-        }
-    }
-
-    return nullptr;
-}
-
-void Text_AddCachedString(Uint32* buffer, uint32_t& hash) {
-    ++Text_StringCache.write_index;
-
-    if (Text_StringCache.write_index >= TEXT_CACHE_ENTRIES) {
-        Text_StringCache.write_index = 0;
-    }
-
-    auto& entry = Text_StringCache.entries[Text_StringCache.write_index];
-
-    delete[] entry.buffer;
-    entry.buffer = buffer;
-    entry.hash = hash;
-}
-
-Uint32* Text_Utf8ToUcs4(const char* str) {
-    uint32_t hash;
-    Uint32* result = Text_GetCachedString(str, hash);
-
-    if (result) {
-        return result;
-    }
-
-    if (Text_CurrentFont->cd != reinterpret_cast<SDL_iconv_t>(-1)) {
-        size_t src_len = strlen(str) + 1;
-        size_t dst_len = src_len;
-        Uint32* buffer = new (std::nothrow) Uint32[dst_len];
-
-        if (buffer) {
-            const char* src_str = const_cast<char*>(str);
-            char* dst_str = reinterpret_cast<char*>(buffer);
-
-            buffer[dst_len - 1] = 0;
-            dst_len *= sizeof(Uint32);
-
-            SDL_iconv(Text_CurrentFont->cd, nullptr, nullptr, nullptr, nullptr);
-
-            if (SDL_iconv(Text_CurrentFont->cd, &src_str, &src_len, &dst_str, &dst_len) != SDL_ICONV_ERROR) {
-                Text_AddCachedString(buffer, hash);
-                result = buffer;
-
-            } else {
-                delete[] buffer;
-            }
-        }
-    }
-
-    return result;
-}
-
 void Text_BlitTTF(uint8_t* buf, const char* str, int32_t swidth, int32_t fullw, int32_t color) {
     uint8_t* data;
     uint8_t* bstart;
@@ -517,43 +394,39 @@ void Text_BlitTTF(uint8_t* buf, const char* str, int32_t swidth, int32_t fullw, 
         Text_Blit(&buf[fullw + 1], str, swidth, fullw, (color & (~GNW_TEXT_COLOR_MASK)) | Color_RGB2Color(0));
     }
 
-    Uint32* uni_str = Text_Utf8ToUcs4(str);
+    for (const char32_t code_point : utf8_decode(str)) {
+        const struct FontGlyph& glyph = Text_GetGlyph(code_point);
+        const int32_t offset = fullw * glyph.uly + glyph.ulx;
 
-    if (uni_str) {
-        for (Uint32* uni_str_pos = uni_str; *uni_str_pos; ++uni_str_pos) {
-            const struct FontGlyph& glyph = Text_GetGlyph(*uni_str_pos);
-            const int32_t offset = fullw * glyph.uly + glyph.ulx;
+        bnext = &buf[glyph.advance];
 
-            bnext = &buf[glyph.advance];
-
-            if (glyph.width && glyph.height) {
-                if ((intptr_t)(bnext - bstart) > swidth) {
-                    break;
-                }
-
-                for (int32_t h = 0; h < glyph.height; ++h) {
-                    uint8_t mask = 0x80;
-                    data = &glyph.buffer[glyph.pitch * h];
-
-                    for (int32_t w = 0; w < glyph.width; ++w, ++buf) {
-                        if (!mask) {
-                            mask = 0x80;
-                            ++data;
-                        }
-
-                        if (mask & *data) {
-                            buf[offset] = color;
-                        }
-
-                        mask >>= 1;
-                    }
-
-                    buf += fullw - glyph.width;
-                }
+        if (glyph.width && glyph.height) {
+            if ((intptr_t)(bnext - bstart) > swidth) {
+                break;
             }
 
-            buf = bnext;
+            for (int32_t h = 0; h < glyph.height; ++h) {
+                uint8_t mask = 0x80;
+                data = &glyph.buffer[glyph.pitch * h];
+
+                for (int32_t w = 0; w < glyph.width; ++w, ++buf) {
+                    if (!mask) {
+                        mask = 0x80;
+                        ++data;
+                    }
+
+                    if (mask & *data) {
+                        buf[offset] = color;
+                    }
+
+                    mask >>= 1;
+                }
+
+                buf += fullw - glyph.width;
+            }
         }
+
+        buf = bnext;
     }
 
     if (color & GNW_TEXT_UNDERLINE) {
@@ -570,14 +443,9 @@ int32_t Text_GetHeightTTF(void) { return Text_CurrentFont->max_height; }
 
 int32_t Text_GetWidthTTF(const char* str) {
     int32_t width = 0;
-    Uint32* uni_str = Text_Utf8ToUcs4(str);
 
-    if (uni_str) {
-        for (Uint32* uni_str_pos = uni_str; *uni_str_pos; ++uni_str_pos) {
-            const struct FontGlyph& glyph = Text_GetGlyph(*uni_str_pos);
-
-            width += glyph.advance;
-        }
+    for (const char32_t code_point : utf8_decode(str)) {
+        width += Text_GetGlyph(code_point).advance;
     }
 
     return width;
@@ -590,14 +458,7 @@ int32_t Text_GetGlyphWidthTTF(Uint32 glyph) {
 }
 
 int32_t Text_GetMonospaceWidthTTF(const char* str) {
-    int32_t count = 0;
-    Uint32* uni_str = Text_Utf8ToUcs4(str);
-
-    if (uni_str) {
-        for (Uint32* uni_str_pos = uni_str; *uni_str_pos; ++uni_str_pos) {
-            ++count;
-        }
-    }
+    const auto count = static_cast<int32_t>(utf8_decode(str).size());
 
     return count * Text_CurrentFont->max_width;
 }
