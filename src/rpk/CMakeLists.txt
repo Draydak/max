@@ -54,6 +54,7 @@ if(MINGW)
 endif()
 
 add_library(rpk_core STATIC
+	rpk_icudata.cpp
 	rpk_lua.cpp
 	rpk_meta.cpp
 	rpk_pack.cpp

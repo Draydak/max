@@ -547,7 +547,8 @@
 		{ "name": "SC_WT012", "lua": "scripts/missions/training0012.winloss_conditions.lua" },
 		{ "name": "SC_WT013", "lua": "scripts/missions/training0013.winloss_conditions.lua" },
 		{ "name": "SC_WT014", "lua": "scripts/missions/training0014.winloss_conditions.lua" },
-		{ "name": "SC_WT015", "lua": "scripts/missions/training0015.winloss_conditions.lua" }
+		{ "name": "SC_WT015", "lua": "scripts/missions/training0015.winloss_conditions.lua" },
+		{ "name": "ICU_DATA", "packed": "icu_data.dat", "generated": true }
 	],
 	"ranges": {
 		"SC_MIS": ["SC_CUST1", "SC_D0003"]

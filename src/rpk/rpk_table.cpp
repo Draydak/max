@@ -133,8 +133,7 @@ TableText GenerateTable(const Meta& meta, const std::string& header_name) {
     return text;
 }
 
-bool WriteIfChanged(const std::filesystem::path& path, const std::string& text, std::string& error) {
-    const std::vector<uint8_t> data(text.begin(), text.end());
+bool WriteIfChanged(const std::filesystem::path& path, const std::vector<uint8_t>& data, std::string& error) {
     std::error_code code;
 
     if (std::filesystem::exists(path, code)) {
@@ -150,6 +149,10 @@ bool WriteIfChanged(const std::filesystem::path& path, const std::string& text, 
     }
 
     return WriteFile(path, data, error);
+}
+
+bool WriteIfChanged(const std::filesystem::path& path, const std::string& text, std::string& error) {
+    return WriteIfChanged(path, std::vector<uint8_t>(text.begin(), text.end()), error);
 }
 
 }  // namespace Rpk

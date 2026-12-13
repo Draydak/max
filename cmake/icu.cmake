@@ -30,3 +30,7 @@ FetchContent_MakeAvailable(ICU)
 
 # Restore build configuration
 set(CMAKE_BUILD_TYPE ${CMAKE_BUILD_TYPE_BACKUP})
+
+# The sources come with ICU's full common data package; rpk keeps the items that the game uses (cmake/rpk.cmake).
+string(REGEX MATCH "^[0-9]+" ICU_VERSION_MAJOR "${ICU_VERSION}")
+set(ICU_DATA_PACKAGE "${icu_SOURCE_DIR}/source/data/in/icudt${ICU_VERSION_MAJOR}l.dat")

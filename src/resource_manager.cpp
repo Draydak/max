@@ -22,6 +22,7 @@
 #include "resource_manager.hpp"
 
 #include <SDL3/SDL.h>
+#include <unicode/udata.h>
 
 #include <algorithm>
 #include <format>
@@ -174,6 +175,7 @@ static void ResourceManager_TestDiskSpace();
 static void ResourceManager_InitInternals();
 static void ResourceManager_InitResourceHandler();
 static void ResourceManager_PreloadPatches();
+static void ResourceManager_InitIcu();
 static void ResourceManager_LoadMaxResources();
 static int32_t ResourceManager_InitResManager();
 static void ResourceManager_TestMouse();
@@ -462,6 +464,8 @@ void ResourceManager_InitResources() {
     ResourceManager_InitResourceHandler();
     ResourceManager_PreloadPatches();
     // resources from patches are available
+    ResourceManager_InitIcu();
+    // ICU data is available
     ResourceManager_InitLanguageManager();
     // localized strings are available
     ResourceManager_InitBasePath();
@@ -644,6 +648,22 @@ void ResourceManager_PreloadPatches() {
     if (ResourceManager_BuildResourceTable(
             (ResourceManager_GetFileResourcePath("PATCHES.RES", path)).lexically_normal()) != EXIT_CODE_NO_ERROR) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "M.A.X. Error", "Failed to load PATCHES.RES.", nullptr);
+        exit(EXIT_FAILURE);
+    }
+}
+
+/* ICU reads its data from the buffer until the process ends. */
+void ResourceManager_InitIcu() {
+    size_t size{0};
+    uint8_t* const data = ResourceManager_ReadPackedResource(ICU_DATA, &size);
+    UErrorCode status = data ? U_ZERO_ERROR : U_MISSING_RESOURCE_ERROR;
+
+    udata_setCommonData(data, &status);
+
+    if (U_FAILURE(status)) {
+        SDL_aligned_free(data);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "M.A.X. Error", "Failed to load the ICU data from PATCHES.RES.",
+                                 nullptr);
         exit(EXIT_FAILURE);
     }
 }
