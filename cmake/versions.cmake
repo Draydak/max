@@ -10,10 +10,10 @@ set(MINIAUDIO_URI https://github.com/mackron/miniaudio/archive/refs/tags/${MINIA
 set(MINIAUDIO_HASH a0c86a113216a65fb43189e2eea72d03)
 set(MINIAUDIO_HASH_TYPE MD5)
 
-set(SDL3_VERSION 3.4.20)
+set(SDL3_VERSION 3.4.22)
 set(SDL3_FILE SDL3-${SDL3_VERSION}.tar.gz)
 set(SDL3_URI https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/${SDL3_FILE})
-set(SDL3_HASH 52746752ea700bb59e4d9f94d94f651a)
+set(SDL3_HASH 10f84081e8e826f6289d40cf032de9a6)
 set(SDL3_HASH_TYPE MD5)
 
 set(ENET_VERSION 1.3.18)
