@@ -216,6 +216,20 @@ TEST(SmartStringTest, Sprintf) {
     EXPECT_TRUE(string8.IsEqual(""));
 }
 
+TEST(SmartStringTest, SprintfCutsBetweenCharacters) {
+    SmartString string1;
+    SmartString string2;
+
+    string1.Sprintf(3, "%s", reinterpret_cast<const char*>(u8"aдд"));
+    string2.Sprintf(4, "%s", reinterpret_cast<const char*>(u8"aдд"));
+    string1 += "b";
+
+    EXPECT_STREQ(string1.GetCStr(), "ab");
+    EXPECT_EQ(string1.GetLength(), 2);
+    EXPECT_STREQ(string2.GetCStr(), reinterpret_cast<const char*>(u8"aд"));
+    EXPECT_EQ(string2.GetLength(), 3);
+}
+
 TEST(SmartStringTest, Resize) {
     SmartString string1(static_cast<size_t>(0));
     SmartString string2(5);

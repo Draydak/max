@@ -151,3 +151,54 @@ TEST(Utf8Test, Blank) {
     EXPECT_FALSE(utf8_is_blank("\xFF"));
     EXPECT_FALSE(utf8_is_blank(" \xC3"));
 }
+
+static std::string Utf8Test_Truncate(std::string text, const size_t max_bytes) {
+    utf8_truncate(text, max_bytes);
+
+    return text;
+}
+
+TEST(Utf8Test, TruncatesBetweenCharacters) {
+    EXPECT_EQ(Utf8Test_Truncate("abc", 5), "abc");
+    EXPECT_EQ(Utf8Test_Truncate("abc", 3), "abc");
+    EXPECT_EQ(Utf8Test_Truncate("abc", 2), "ab");
+    EXPECT_EQ(Utf8Test_Truncate("abc", 0), "");
+    EXPECT_EQ(Utf8Test_Truncate("", 0), "");
+
+    /* letters of two bytes */
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 1), "");
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 2), "д");
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 3), "д");
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 5), "дд");
+}
+
+TEST(Utf8Test, TruncatesBetweenGraphemeClusters) {
+    /* e and a combining acute accent */
+    EXPECT_EQ(Utf8Test_Truncate("e\u0301e\u0301", 5), "e\u0301");
+    EXPECT_EQ(Utf8Test_Truncate("e\u0301e\u0301", 2), "");
+
+    /* man, woman and girl joined by zero width joiners */
+    EXPECT_EQ(Utf8Test_Truncate("\U0001F468\u200D\U0001F469\u200D\U0001F467a", 17), "");
+    EXPECT_EQ(Utf8Test_Truncate("\U0001F468\u200D\U0001F469\u200D\U0001F467a", 18),
+              "\U0001F468\u200D\U0001F469\u200D\U0001F467");
+
+    /* two flags of two regional indicators each */
+    EXPECT_EQ(Utf8Test_Truncate("\U0001F1ED\U0001F1FA\U0001F1E9\U0001F1EA", 15), "\U0001F1ED\U0001F1FA");
+
+    /* a carriage return and a line feed */
+    EXPECT_EQ(Utf8Test_Truncate("a\r\nb", 2), "a");
+}
+
+TEST(Utf8Test, TruncatesInvalidBytesAsCharacters) {
+    EXPECT_EQ(Utf8Test_Truncate("ab\xFF\xFE", 3), "ab\xFF");
+
+    /* the bytes of a truncated sequence stay together */
+    EXPECT_EQ(Utf8Test_Truncate("a\xE2\x82"
+                                "b",
+                                2),
+              "a");
+    EXPECT_EQ(Utf8Test_Truncate("a\xE2\x82"
+                                "b",
+                                3),
+              "a\xE2\x82");
+}

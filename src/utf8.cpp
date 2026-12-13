@@ -169,3 +169,33 @@ bool utf8_is_blank(const std::string& input) {
 
     return result;
 }
+
+/* Cuts the text to at most max_bytes bytes, between two user-perceived characters (grapheme clusters), between two code
+ * points if ICU fails.
+ */
+void utf8_truncate(std::string& text, const size_t max_bytes) {
+    if (text.size() > max_bytes) {
+        size_t end{0};
+
+        if (text.size() <= INT32_MAX) {
+            const auto data = reinterpret_cast<const uint8_t*>(text.data());
+            UErrorCode status{U_ZERO_ERROR};
+            icu::LocalUTextPointer utext(
+                utext_openUTF8(nullptr, text.data(), static_cast<int64_t>(text.size()), &status));
+            const auto iterator = utf8_grapheme_iterator(utext.getAlias(), status);
+            int32_t position = static_cast<int32_t>(max_bytes);
+
+            U8_SET_CP_START(data, 0, position);
+
+            if (iterator && !iterator->isBoundary(position)) {
+                position = iterator->preceding(position);
+            }
+
+            if (position > 0) {
+                end = static_cast<size_t>(position);
+            }
+        }
+
+        text.resize(end);
+    }
+}
