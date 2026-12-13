@@ -29,6 +29,7 @@
 #include <unicode/utf8.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 
@@ -350,4 +351,35 @@ std::vector<std::string> TextWrap_SplitText(const char* const text, const std::s
     }
 
     return layout.rows;
+}
+
+/* Splits a text in two rows at the break opportunity that gives them the most even widths. False if it has none.
+ */
+bool TextWrap_SplitInTwo(const std::string& text, const std::string& language, const text_char_width_func glyph_width,
+                         std::string& first_row, std::string& second_row) {
+    bool result{false};
+
+    if (text.size() <= INT32_MAX) {
+        const std::vector<TextWrapSegment> segments = TextWrap_GetSegments(text, language);
+        const int32_t text_end = segments.back().content_end;
+        int32_t best_difference{INT32_MAX};
+
+        for (size_t i = 0; i + 1 < segments.size(); ++i) {
+            const TextWrapSegment& segment = segments[i];
+
+            if (segment.content_end > 0 && segment.end < text_end) {
+                const int32_t difference = std::abs(TextWrap_GetWidth(text, 0, segment.content_end, glyph_width) -
+                                                    TextWrap_GetWidth(text, segment.end, text_end, glyph_width));
+
+                if (difference < best_difference) {
+                    best_difference = difference;
+                    first_row = text.substr(0, segment.content_end);
+                    second_row = text.substr(segment.end, text_end - segment.end);
+                    result = true;
+                }
+            }
+        }
+    }
+
+    return result;
 }

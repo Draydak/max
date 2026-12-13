@@ -118,3 +118,24 @@ TEST(TextWrapTest, RowsAreWholeCharacters) {
         }
     }
 }
+
+TEST(TextWrapTest, SplitsInTwoNearTheMiddle) {
+    std::string first_row;
+    std::string second_row;
+
+    EXPECT_TRUE(TextWrap_SplitInTwo("one two three four", "en-US", &TextWrapTest_GlyphWidth, first_row, second_row));
+    EXPECT_EQ(first_row, "one two");
+    EXPECT_EQ(second_row, "three four");
+
+    EXPECT_TRUE(TextWrap_SplitInTwo("anti-aircraft ", "en-US", &TextWrapTest_GlyphWidth, first_row, second_row));
+    EXPECT_EQ(first_row, "anti-");
+    EXPECT_EQ(second_row, "aircraft");
+
+    EXPECT_TRUE(
+        TextWrap_SplitInTwo("Подводная лодка уничтожена", "ru-RU", &TextWrapTest_GlyphWidth, first_row, second_row));
+    EXPECT_EQ(first_row, "Подводная лодка");
+    EXPECT_EQ(second_row, "уничтожена");
+
+    EXPECT_FALSE(TextWrap_SplitInTwo("nothing", "en-US", &TextWrapTest_GlyphWidth, first_row, second_row));
+    EXPECT_FALSE(TextWrap_SplitInTwo("nothing \n", "en-US", &TextWrapTest_GlyphWidth, first_row, second_row));
+}
