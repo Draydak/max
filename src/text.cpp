@@ -30,6 +30,7 @@
 #include "resource_manager.hpp"
 #include "sound_manager.hpp"
 #include "textwrap.hpp"
+#include "utf8.hpp"
 
 #define TEXT_FONT_MANAGER_COUNT 10
 #define TEXT_FONT_META(id, height) {(id), (height)}
@@ -719,10 +720,10 @@ void Text_TextLine(WindowInfo* window, const char* str, int32_t ulx, int32_t uly
 void Text_TypeWriter_TextBox(WindowInfo* window, const char* text, int32_t ulx, int32_t uly, int32_t width,
                              int32_t alignment) {
     int32_t width_text;
-    int32_t text_position;
+    size_t text_position;
+    uint32_t character_count;
     uint64_t initial_time_stamp;
     uint64_t time_stamp;
-    char character[2];
 
     width_text = Text_GetWidth(text);
 
@@ -733,7 +734,7 @@ void Text_TypeWriter_TextBox(WindowInfo* window, const char* text, int32_t ulx, 
     }
 
     text_position = 0;
-    character[1] = '\0';
+    character_count = 0;
     initial_time_stamp = timer_get();
     time_stamp = timer_get();
 
@@ -742,13 +743,14 @@ void Text_TypeWriter_TextBox(WindowInfo* window, const char* text, int32_t ulx, 
     }
 
     while (text[text_position] && width > 0) {
+        const size_t next_position = utf8_next_char_offset(text, text_position);
+        const std::string character(&text[text_position], next_position - text_position);
         Rect bounds;
         int32_t character_width;
 
-        character[0] = text[text_position];
-        Text_TextLine(window, character, ulx, uly, width, false, Fonts_BrightSilverColor);
+        Text_TextLine(window, character.c_str(), ulx, uly, width, false, Fonts_BrightSilverColor);
 
-        character_width = Text_GetWidth(character);
+        character_width = Text_GetWidth(character.c_str());
         width -= character_width;
 
         bounds.ulx = ulx;
@@ -757,7 +759,8 @@ void Text_TypeWriter_TextBox(WindowInfo* window, const char* text, int32_t ulx, 
         bounds.lry = uly + Text_GetHeight();
 
         ulx += character_width;
-        ++text_position;
+        text_position = next_position;
+        ++character_count;
 
         win_draw_rect(window->id, &bounds);
 
@@ -768,7 +771,7 @@ void Text_TypeWriter_TextBox(WindowInfo* window, const char* text, int32_t ulx, 
             }
 
             for (;;) {
-                if (timer_elapsed_time(initial_time_stamp) >= (Text_TypeWriter_CharacterTimeMs * text_position)) {
+                if (timer_elapsed_time(initial_time_stamp) >= (Text_TypeWriter_CharacterTimeMs * character_count)) {
                     break;
                 }
 
