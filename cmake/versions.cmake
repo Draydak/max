@@ -52,12 +52,6 @@ set(JSONSCHEMA_URI https://github.com/pboettch/json-schema-validator/archive/ref
 set(JSONSCHEMA_HASH 7b479e0717f7418443a5aece325866bf)
 set(JSONSCHEMA_HASH_TYPE MD5)
 
-set(UTF8PROC_VERSION 2.12.0)
-set(UTF8PROC_FILE utf8proc-${UTF8PROC_VERSION}.tar.gz)
-set(UTF8PROC_URI https://github.com/JuliaStrings/utf8proc/releases/download/v${UTF8PROC_VERSION}/${UTF8PROC_FILE})
-set(UTF8PROC_HASH 9d88df87d4de2170a3025e520455086c)
-set(UTF8PROC_HASH_TYPE MD5)
-
 set(LUA_VERSION 5.4.9)
 set(LUA_FILE lua-${LUA_VERSION}.tar.gz)
 set(LUA_URI https://www.lua.org/ftp/${LUA_FILE})

@@ -45,14 +45,6 @@ Files: dependencies/json-schema-validator-2.4.1.tar.gz
 Copyright: Copyright (c) 2016 Patrick Boettcher
 License: MIT
 
-Files: dependencies/utf8proc-2.12.0.tar.gz
-Copyright: Copyright © 2014-2021 by Steven G. Johnson, Jiahao Chen,
-           Tony Kelman, Jonas Fonseca, and other contributors listed
-           in the git history.
-License: MIT
- See license file at https://github.com/JuliaStrings/utf8proc/blob/
-                     v2.12.0/LICENSE.md
-
 Files: dependencies/lua-5.4.9.tar.gz
 Copyright: Copyright © 1994–2026 Lua.org, PUC-Rio.
 License: MIT

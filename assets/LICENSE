@@ -214,14 +214,6 @@ License:   BSD-3-Clause
  IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  POSSIBILITY OF SUCH DAMAGE.
 
-Files:     utf8proc library
-Copyright: Copyright © 2014-2021 by Steven G. Johnson, Jiahao Chen,
-           Tony Kelman, Jonas Fonseca, and other contributors listed
-           in the git history.
-License:   MIT
- See license file at https://github.com/JuliaStrings/utf8proc/blob/
-                     v2.12.0/LICENSE.md
-
 Files:     Lua library
 Copyright: Copyright © 1994–2026 Lua.org, PUC-Rio.
 License:   MIT
