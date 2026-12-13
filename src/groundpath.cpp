@@ -228,8 +228,6 @@ int32_t GroundPath::GetMovementCost(UnitInfo* unit) {
 
 /* the unit has no movement left this turn and waits on its path */
 static void GroundPath_WaitForNextTurn(UnitInfo* unit) {
-    SDL_assert(unit->GetOrder() != ORDER_BUILD);
-
     unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
     unit->MoveFinished();
 }

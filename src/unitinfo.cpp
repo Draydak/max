@@ -2946,9 +2946,7 @@ void UnitInfo::Resupply() {
 int32_t UnitInfo::GetRawConsumptionRate() { return Cargo_GetRawConsumptionRate(unit_type, GetMaxAllowedBuildRate()); }
 
 void UnitInfo::UpdateProduction() {
-    if (orders == ORDER_BUILD && state != ORDER_STATE_UNIT_READY && (flags & MOBILE_LAND_UNIT)) {
-        SDL_assert(state == ORDER_STATE_BUILD_IN_PROGRESS);
-
+    if (orders == ORDER_BUILD && state == ORDER_STATE_BUILD_IN_PROGRESS && (flags & MOBILE_LAND_UNIT)) {
         int32_t maximum_build_rate = BuildMenu_GetMaxPossibleBuildRate(unit_type, build_time, storage);
 
         build_rate = std::min(static_cast<int32_t>(build_rate), maximum_build_rate);

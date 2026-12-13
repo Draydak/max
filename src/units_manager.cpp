@@ -2890,6 +2890,12 @@ void UnitsManager_ProcessOrderBuild(UnitInfo* unit) {
             }
         } break;
 
+        case ORDER_STATE_EXECUTING_ORDER: {
+            if (unit->path && unit->speed > 0) {
+                unit->SetOrderState(ORDER_STATE_IN_PROGRESS);
+            }
+        } break;
+
         case ORDER_STATE_IN_PROGRESS: {
             if (unit->ExecuteMove()) {
                 Ai_SetTasksPendingFlag("Moving");
