@@ -202,3 +202,48 @@ TEST(Utf8Test, TruncatesInvalidBytesAsCharacters) {
                                 3),
               "a\xE2\x82");
 }
+
+TEST(Utf8Test, ComposesToNfc) {
+    EXPECT_EQ(utf8_nfc(""), "");
+    EXPECT_EQ(utf8_nfc("abc"), "abc");
+
+    /* e and a combining acute accent */
+    EXPECT_EQ(utf8_nfc("e\u0301"), "\u00E9");
+    EXPECT_EQ(utf8_nfc("\u00E9"), "\u00E9");
+
+    /* o and a combining double acute accent */
+    EXPECT_EQ(utf8_nfc("o\u030B"), "\u0151");
+
+    /* a dot above and a dot below in canonical order */
+    EXPECT_EQ(utf8_nfc("q\u0307\u0323"), "q\u0323\u0307");
+
+    /* the angstrom sign */
+    EXPECT_EQ(utf8_nfc("\u212B"), "\u00C5");
+
+    /* Hangul jamo */
+    EXPECT_EQ(utf8_nfc("\u1100\u1161"), "\uAC00");
+}
+
+TEST(Utf8Test, KeepsInvalidBytesInNfc) {
+    EXPECT_EQ(utf8_nfc("a\xFF"
+                       "e\u0301"),
+              "a\xFF\u00E9");
+}
+
+TEST(Utf8Test, DecodesCodePoints) {
+    EXPECT_EQ(utf8_decode(""), U"");
+    EXPECT_EQ(utf8_decode("a\u00E9\u20AC\U0001F600"), U"a\u00E9\u20AC\U0001F600");
+}
+
+TEST(Utf8Test, DecodesInvalidBytesAsReplacementCharacters) {
+    /* one U+FFFD for each maximal subpart */
+    EXPECT_EQ(utf8_decode("a\xFF"
+                          "b"),
+              U"a\uFFFDb");
+    EXPECT_EQ(utf8_decode("a\xE2\x82"
+                          "b"),
+              U"a\uFFFDb");
+    EXPECT_EQ(utf8_decode("a\xF0\x9F"), U"a\uFFFD");
+    EXPECT_EQ(utf8_decode("\xC0\x80"), U"\uFFFD\uFFFD");
+    EXPECT_EQ(utf8_decode("\xED\xA0\x80"), U"\uFFFD\uFFFD\uFFFD");
+}

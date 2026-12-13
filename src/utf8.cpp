@@ -23,7 +23,9 @@
 
 #include <SDL3/SDL.h>
 #include <unicode/brkiter.h>
+#include <unicode/bytestream.h>
 #include <unicode/locid.h>
+#include <unicode/normalizer2.h>
 #include <unicode/uchar.h>
 #include <unicode/utext.h>
 #include <unicode/utf8.h>
@@ -198,4 +200,51 @@ void utf8_truncate(std::string& text, const size_t max_bytes) {
 
         text.resize(end);
     }
+}
+
+/* The text in Unicode Normalization Form C, or the text unchanged if ICU fails. Ill-formed bytes stay as they are.
+ */
+std::string utf8_nfc(const std::string& input) {
+    std::string result;
+    bool is_normalized{false};
+
+    if (input.size() <= INT32_MAX) {
+        UErrorCode status{U_ZERO_ERROR};
+        const icu::Normalizer2* const normalizer = icu::Normalizer2::getNFCInstance(status);
+
+        if (U_SUCCESS(status)) {
+            const auto length = static_cast<int32_t>(input.size());
+            icu::StringByteSink<std::string> sink(&result, length);
+
+            normalizer->normalizeUTF8(0, icu::StringPiece(input.data(), length), sink, nullptr, status);
+
+            is_normalized = U_SUCCESS(status);
+        }
+    }
+
+    if (!is_normalized) {
+        result = input;
+    }
+
+    return result;
+}
+
+/* The code points of the text, one U+FFFD for each ill-formed sequence.
+ */
+std::u32string utf8_decode(const std::string_view input) {
+    const auto data = reinterpret_cast<const uint8_t*>(input.data());
+    const int32_t length = (input.size() <= INT32_MAX) ? static_cast<int32_t>(input.size()) : 0;
+    std::u32string result;
+
+    result.reserve(static_cast<size_t>(length));
+
+    for (int32_t i = 0; i < length;) {
+        UChar32 code_point;
+
+        U8_NEXT_OR_FFFD(data, i, length, code_point);
+
+        result.push_back(static_cast<char32_t>(code_point));
+    }
+
+    return result;
 }

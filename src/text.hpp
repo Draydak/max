@@ -49,6 +49,8 @@ void Text_TypeWriter_TextBoxMultiLineWrapText(WindowInfo* window, const char* te
 void Text_AutofitTextBox(uint8_t* buffer, uint16_t pitch, const char* text, Rect* text_area, Rect* draw_area,
                          int32_t color, bool horizontal_align);
 
+bool Text_HasGlyphs(const char* text);
+
 /**
  * \brief Appends UTF-8 text to a bounded buffer without splitting a code point.
  *

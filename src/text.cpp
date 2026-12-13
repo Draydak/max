@@ -65,7 +65,7 @@ static int32_t Text_GetSpacingTTF(void);
 static int32_t Text_GetSizeTTF(const char* str);
 static bool Text_FitBounds(Rect* output, Rect* bounds1, Rect* bounds2);
 static bool Text_IsFitting(Rect* bounds1, Rect* bounds2);
-static inline struct FontGlyph& Text_GetGlyph(Uint32 key);
+static inline const struct FontGlyph& Text_GetGlyph(Uint32 key);
 static Uint32* Text_Utf8ToUcs4(const char* str);
 static uint32_t Text_GetHash(const char* str);
 static Uint32* Text_GetCachedString(const char* str, uint32_t& hash);
@@ -398,14 +398,34 @@ int32_t Text_FontExistsTTF(int32_t font_num, FontMgrPtr* mgr) {
     return result;
 }
 
-struct FontGlyph& Text_GetGlyph(Uint32 key) {
-    if (!Text_CurrentFont->glyphs.contains(key)) {
-        struct FontGlyph font_glyph = TEXT_DEFAULT_GLYPH;
+/* The glyph of the current font for the code point, an empty glyph if the font has none.
+ */
+const struct FontGlyph& Text_GetGlyph(const Uint32 key) {
+    static const struct FontGlyph missing_glyph = TEXT_DEFAULT_GLYPH;
+    const auto glyph = Text_CurrentFont->glyphs.find(key);
+    const struct FontGlyph* result{&missing_glyph};
 
-        Text_CurrentFont->glyphs.insert({key, font_glyph});
+    if (glyph != Text_CurrentFont->glyphs.end()) {
+        result = &glyph->second;
     }
 
-    return Text_CurrentFont->glyphs[key];
+    return *result;
+}
+
+/* Whether every loaded font has a glyph for each code point of the text. An ill-formed sequence counts as U+FFFD.
+ */
+bool Text_HasGlyphs(const char* const text) {
+    bool result{true};
+
+    for (const char32_t code_point : utf8_decode(text)) {
+        for (const struct Font& font : Text_Fonts) {
+            if (!font.glyphs.empty() && !font.glyphs.contains(code_point)) {
+                result = false;
+            }
+        }
+    }
+
+    return result;
 }
 
 uint32_t Text_GetHash(const char* str) {
