@@ -240,8 +240,10 @@ bool TaskDebugger::ProcessKeyPress(uint32_t key) {
 
         if (tasks.GetCount() > index) {
             if (index == task_count) {
-                GameManager_RequestMenuExit = true;
-                TaskDebugger_DebugTask = tasks[task_count].GetId();
+                if (task_count > 0) {
+                    GameManager_RequestMenuExit = true;
+                    TaskDebugger_DebugTask = tasks[task_count].GetId();
+                }
 
             } else {
                 task_count = index;
