@@ -879,7 +879,7 @@ void ProductionManager_OptimizeProduction(const uint16_t team, Complex* const co
                         !manager.OptimizeAuxilaryIndustry(GREENHSE, true) &&
                         !manager.OptimizeAuxilaryIndustry(COMMTWR, true) && !manager.OptimizeIndustry(true) &&
                         !manager.OptimizeMiningIndustry()) {
-                        return;
+                        break;
                     }
                 }
             }
