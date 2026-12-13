@@ -5344,6 +5344,7 @@ void UnitInfo::ProcessTransfer() {
     SmartPointer<UnitInfo> target(GetParent());
     Unit::CargoType cargo_type = ResourceManager_GetUnit(GetUnitType()).GetCargoType();
     int32_t transfer_amount = transfer_cargo;
+    int32_t source_amount;
 
     if (transfer_amount < 0) {
         source = target;
@@ -5352,7 +5353,17 @@ void UnitInfo::ProcessTransfer() {
         transfer_amount = labs(transfer_amount);
     }
 
-    SDL_assert(source->GetComplex() || source->storage >= transfer_amount);
+    if (cargo_type == Unit::CargoType::CARGO_TYPE_RAW) {
+        source_amount = source->GetRaw();
+
+    } else if (cargo_type == Unit::CargoType::CARGO_TYPE_FUEL) {
+        source_amount = source->GetFuel();
+
+    } else {
+        source_amount = source->GetGold();
+    }
+
+    transfer_amount = std::min(transfer_amount, std::max(source_amount, 0));
 
     if (cargo_type == Unit::CargoType::CARGO_TYPE_RAW) {
         target->TransferRaw(transfer_amount);
