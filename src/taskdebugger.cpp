@@ -160,13 +160,13 @@ void TaskDebugger::DrawRows() {
 
     for (uint64_t i = row_index; i < limit; ++i) {
         if (i < task_count) {
-            DrawRow(uly, "Parent: ", &tasks[i], COLOR_GREEN);
+            DrawRow(uly, "Parent: ", tasks.Get(i), COLOR_GREEN);
 
         } else if (i == task_count) {
-            DrawRow(uly, "Task: ", &tasks[i], 48);
+            DrawRow(uly, "Task: ", tasks.Get(i), 48);
 
         } else {
-            DrawRow(uly, "Child: ", &tasks[i], COLOR_YELLOW);
+            DrawRow(uly, "Child: ", tasks.Get(i), COLOR_YELLOW);
         }
 
         uly += Text_GetHeight() * 2;
@@ -248,7 +248,7 @@ bool TaskDebugger::ProcessKeyPress(uint32_t key) {
             } else {
                 task_count = index;
 
-                InitTaskList(&tasks[task_count]);
+                InitTaskList(tasks.Get(task_count));
                 DrawRows();
             }
         }

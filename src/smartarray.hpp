@@ -101,6 +101,13 @@ public:
 
         return *smartarray[index];
     }
+
+    // the object at the index, nullptr for an empty slot
+    [[nodiscard]] inline T* Get(const uint32_t index) const noexcept {
+        SDL_assert(index < count);
+
+        return smartarray[index].Get();
+    }
 };
 
 #endif /* SMARTARRAY_HPP */
