@@ -29,6 +29,7 @@
 #include "point.hpp"
 #include "resource_manager.hpp"
 #include "sound_manager.hpp"
+#include "textwrap.hpp"
 
 #define TEXT_FONT_MANAGER_COUNT 10
 #define TEXT_FONT_META(id, height) {(id), (height)}
@@ -585,114 +586,21 @@ int32_t Text_GetSpacingTTF(void) { return 0; }
 int32_t Text_GetSizeTTF(const char* str) { return Text_GetWidth(str) * Text_GetHeight(); }
 
 SmartString* Text_SplitText(const char* text, int32_t max_row_count, int32_t width, int32_t* row_count) {
-    SmartString string;
-    SmartString* string_array;
-    bool flag;
+    SmartString* string_array{nullptr};
 
-    if (max_row_count && text) {
-        string_array = nullptr;
+    if (max_row_count > 0 && text) {
+        const std::vector<std::string> rows =
+            TextWrap_SplitText(text, ResourceManager_GetSystemLocale(), max_row_count, width, Text_GetGlyphWidth);
+
+        string_array = new (std::nothrow) SmartString[rows.size()];
         *row_count = 0;
-        flag = true;
 
-        do {
-            const char* text_copy = text;
-            string.Clear();
-
-            for (; *text_copy && *text_copy != ' ' && *text_copy != '\n'; ++text_copy) {
-                if (*text_copy != '\r') {
-                    string += *text_copy;
-                }
-            }
-
-            int32_t string_character_count = string.GetLength();
-            int32_t string_pixel_count = Text_GetWidth(string.GetCStr());
-
-            if (string_pixel_count > width && string_character_count >= 4 && *row_count < (max_row_count - 1)) {
-                int32_t pixels_remaining = width;
-
-                if (!flag) {
-                    pixels_remaining -= Text_GetWidth(string_array[*row_count - 1].GetCStr()) + Text_GetGlyphWidth(' ');
-
-                    if (*row_count < (max_row_count - 1)) {
-                        int32_t segment_pixels =
-                            Text_GetGlyphWidth('-') + Text_GetGlyphWidth(string[0]) + Text_GetGlyphWidth(string[1]);
-
-                        if (pixels_remaining < segment_pixels) {
-                            pixels_remaining = width;
-                        }
-                    }
-                }
-
-                pixels_remaining -= Text_GetGlyphWidth('-') + Text_GetWidth(string.GetCStr());
-
-                for (int32_t i = string_character_count - 2; i < string_character_count; ++i) {
-                    pixels_remaining += Text_GetGlyphWidth(string[i]);
-                }
-
-                string_character_count -= 2;
-
-                while (string_character_count > 1 && pixels_remaining < 0) {
-                    --string_character_count;
-                    pixels_remaining += Text_GetGlyphWidth(string[string_character_count]);
-                }
-
-                if (string_character_count > 1) {
-                    text_copy = &text[string_character_count];
-                    string[string_character_count] = '-';
-                    string[string_character_count + 1] = '\0';
-                }
-            }
-
-            if (*text_copy == ' ') {
-                while (*text_copy == ' ') {
-                    ++text_copy;
-                }
-
-                if (*text_copy == '\r') {
-                    ++text_copy;
-                }
-
-                if (*text_copy == '\n') {
-                    ++text_copy;
-                }
-            }
-
-            if (*text == '\r') {
-                ++text;
-            }
-
-            text = text_copy;
-
-            if (*text == '\n') {
-                ++text;
-            }
-
-            if ((*row_count < max_row_count) &&
-                (flag || (Text_GetWidth(string_array[*row_count - 1].GetCStr()) + Text_GetGlyphWidth(' ') +
-                              Text_GetWidth(string.GetCStr()) >
-                          width))) {
-                SmartString* new_array = new (std::nothrow) SmartString[*row_count + 1];
-
-                for (int32_t i = 0; i < *row_count; ++i) {
-                    new_array[i] = string_array[i];
-                }
-
-                delete[] string_array;
-                string_array = new_array;
-
-                string_array[*row_count] = string;
+        if (string_array) {
+            for (const std::string& row : rows) {
+                string_array[*row_count] = row.c_str();
                 ++(*row_count);
-
-            } else {
-                string_array[*row_count - 1] += ' ';
-                string_array[*row_count - 1] += string;
             }
-
-            flag = *text_copy == '\n';
-        } while (*text);
-
-    } else {
-        string_array = nullptr;
+        }
     }
 
     return string_array;

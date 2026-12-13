@@ -46,6 +46,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/cargo.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/text.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/textedit.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/textwrap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/drawloadbar.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/drawmap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/assertmenu.cpp
