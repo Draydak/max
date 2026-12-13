@@ -8198,11 +8198,7 @@ void GameManager_MenuDeinitDisplayControls() {
 
 void GameManager_SpawnNewUnits(uint16_t team, SmartList<UnitInfo>* units, uint32_t* counts) {
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-        const UnitOrderType order = (*it).GetOrder();
-        const UnitOrderStateType state = (*it).GetOrderState();
-
-        if ((*it).team == team && (*it).build_time && order != ORDER_HALT_BUILDING && order != ORDER_HALT_BUILDING_2 &&
-            !(order == ORDER_BUILD && (state == ORDER_STATE_BUILD_CANCEL || state == ORDER_STATE_BUILD_ABORT))) {
+        if ((*it).team == team && (*it).build_time && (*it).IsBuildRunning()) {
             if ((*it).build_time <= (*it).GetBuildRate()) {
                 (*it).build_time = 0;
 

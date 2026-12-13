@@ -272,6 +272,13 @@ public:
                state == ORDER_STATE_INIT;
     }
 
+    // a build or a clearing under way, which the turn start advances
+    [[nodiscard]] bool IsBuildRunning() const noexcept {
+        return (orders == ORDER_BUILD && (flags & STATIONARY) && state == ORDER_STATE_EXECUTING_ORDER) ||
+               (orders == ORDER_BUILD && !(flags & STATIONARY) && state == ORDER_STATE_BUILD_IN_PROGRESS) ||
+               (orders == ORDER_CLEAR && state == ORDER_STATE_IN_PROGRESS);
+    }
+
     UnitInfo* GetFirstFromUnitList() const;
     SmartList<UnitInfo>* GetUnitList() const;
     uint32_t GetAiStateBits() const;
