@@ -310,15 +310,10 @@ void TaskSearchDestination::SearchTrySite() {
             ((*it).GetOrder() == ORDER_AWAIT || (*it).GetOrder() == ORDER_SENTRY || (*it).GetOrder() == ORDER_MOVE ||
              (*it).GetOrder() == ORDER_MOVE_TO_UNIT) &&
             Access_GetSquaredDistance(&*unit, best_site) > Access_GetSquaredDistance(it->Get(), best_site)) {
-            bool flag = false;
+            bool flag = Task_IsUnitReleased(it->Get(), m_base_priority);
 
-            if ((*it).GetTask()) {
-                if ((*it).GetTask()->ComparePriority(m_base_priority) > 0) {
-                    flag = unit->GetTask()->IsUnitTransferable(*it);
-                }
-
-            } else {
-                flag = true;
+            if (flag && (*it).GetTask()) {
+                flag = unit->GetTask()->IsUnitTransferable(*it);
             }
 
             if (flag) {

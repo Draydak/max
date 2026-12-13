@@ -58,23 +58,11 @@ bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priori
                (unit->GetOrder() != ORDER_MOVE_TO_ATTACK || unit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER)) {
         result = false;
 
+    } else if (mode) {
+        result = unit->GetTask() == nullptr;
+
     } else {
-        Task* task = unit->GetTask();
-
-        if (task) {
-            if (mode) {
-                result = false;
-
-            } else if (!task->IsUnitTransferable(*unit)) {
-                result = false;
-
-            } else {
-                result = task->ComparePriority(priority) > 0;
-            }
-
-        } else {
-            result = true;
-        }
+        result = Task_IsUnitReleased(unit, priority);
     }
 
     return result;

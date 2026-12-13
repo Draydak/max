@@ -347,8 +347,7 @@ void TaskFrontalAttack::AddUnit(UnitInfo& unit) {
 void TaskFrontalAttack::Init() {
     for (auto it = UnitsManager_MobileAirUnits.Begin(), it_end = UnitsManager_MobileAirUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == m_team &&
-            ((*it).GetTask() == nullptr || (*it).GetTask()->ComparePriority(m_base_priority) > 0) &&
+        if ((*it).team == m_team && Task_IsUnitReleased(it->Get(), m_base_priority) &&
             AiPlayer_GetProjectedDamage(it->Get(), *spotted_unit, caution_level) > 0) {
             AddUnit(*it);
         }
@@ -356,8 +355,7 @@ void TaskFrontalAttack::Init() {
 
     for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
          it != it_end; ++it) {
-        if ((*it).team == m_team &&
-            ((*it).GetTask() == nullptr || (*it).GetTask()->ComparePriority(m_base_priority) > 0) &&
+        if ((*it).team == m_team && Task_IsUnitReleased(it->Get(), m_base_priority) &&
             !UnitInfo_IsStealthUnitType((*it).GetUnitType()) &&
             AiPlayer_GetProjectedDamage(it->Get(), *spotted_unit, caution_level) > 0) {
             AddUnit(*it);

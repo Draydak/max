@@ -210,28 +210,11 @@ void TaskGetMaterials::FindTruck() {
             (*it).storage > 0 && (*it).hits > 0 &&
             ((*it).GetOrder() == ORDER_AWAIT || ((*it).GetOrder() == ORDER_MOVE && (*it).speed == 0)) &&
             requestor != *it) {
-            bool candidate_found;
+            Task* const task = (*it).GetTask();
+            const bool is_later_request =
+                task && task->GetType() == TaskType_TaskGetMaterials && task->GetId() > this->GetId();
 
-            if ((*it).GetTask()) {
-                if ((*it).GetTask()->ComparePriority(m_base_priority) <= 0) {
-                    if ((*it).GetTask()->ComparePriority(m_base_priority) == 0 &&
-                        (*it).GetTask()->GetType() == TaskType_TaskGetMaterials &&
-                        (*it).GetTask()->GetId() > this->GetId()) {
-                        candidate_found = true;
-
-                    } else {
-                        candidate_found = false;
-                    }
-
-                } else {
-                    candidate_found = true;
-                }
-
-            } else {
-                candidate_found = true;
-            }
-
-            if (candidate_found) {
+            if (Task_IsUnitReleased(it->Get(), m_base_priority, is_later_request)) {
                 const int32_t distance = Access_GetApproximateDistance(it->Get(), requestor.Get());
 
                 if (!truck || distance < minimum_distance) {

@@ -96,7 +96,7 @@ void TaskReload::SelectOperator() {
             if ((*it).team == m_team && (*it).GetUnitType() == unit_type && (*it).hits > 0 &&
                 ((*it).GetOrder() == ORDER_AWAIT || ((*it).GetOrder() == ORDER_MOVE && (*it).speed == 0)) &&
                 target_unit != (*it)) {
-                if ((*it).GetTask() == nullptr || (*it).GetTask()->ComparePriority(m_base_priority) > 0) {
+                if (Task_IsUnitReleased(it->Get(), m_base_priority)) {
                     distance = Access_GetApproximateDistance(it->Get(), &*target_unit);
 
                     if (unit == nullptr || distance < minimum_distance) {

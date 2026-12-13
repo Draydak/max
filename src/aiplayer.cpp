@@ -4648,8 +4648,7 @@ int32_t AiPlayer_GetProjectedDamage(UnitInfo* friendly_unit, const SpottedUnit& 
         AiAttack_IsValidAttackTarget(friendly_unit, target)) {
         if (caution_level != CAUTION_LEVEL_AVOID_REACTION_FIRE ||
             friendly_unit->GetBaseValues()->GetAttribute(ATTRIB_MOVE_AND_FIRE)) {
-            if (!friendly_unit->GetTask() ||
-                friendly_unit->GetTask()->ComparePriority(TASK_PRIORITY_FRONTAL_ATTACK) > 0) {
+            if (Task_IsUnitReleased(friendly_unit, TASK_PRIORITY_FRONTAL_ATTACK)) {
                 result = AiPlayer_CalculateProjectedDamage(friendly_unit, target, caution_level);
 
             } else {
