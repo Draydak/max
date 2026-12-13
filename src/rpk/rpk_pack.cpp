@@ -21,6 +21,9 @@
 
 #include "rpk_pack.hpp"
 
+#include <lz4frame.h>
+#include <lz4hc.h>
+
 #include <algorithm>
 #include <nlohmann/json.hpp>
 
@@ -82,6 +85,32 @@ bool MinifyJson(const std::string& text, const Meta& meta, std::string& output, 
     return true;
 }
 
+bool PackFrame(const std::vector<uint8_t>& content, std::vector<uint8_t>& frame, std::string& error) {
+    LZ4F_preferences_t preferences{};
+
+    if (content.empty()) {
+        error = "an empty file has no packed form";
+        return false;
+    }
+
+    preferences.frameInfo.contentChecksumFlag = LZ4F_contentChecksumEnabled;
+    preferences.frameInfo.contentSize = content.size();
+    preferences.compressionLevel = LZ4HC_CLEVEL_MAX;
+
+    frame.resize(LZ4F_compressFrameBound(content.size(), &preferences));
+
+    const size_t size = LZ4F_compressFrame(frame.data(), frame.size(), content.data(), content.size(), &preferences);
+
+    if (LZ4F_isError(size)) {
+        error = LZ4F_getErrorName(size);
+        return false;
+    }
+
+    frame.resize(size);
+
+    return true;
+}
+
 static bool BuildEntry(const Resource& resource, const Meta& meta, const std::filesystem::path& generated_dir,
                        PackResult& result, std::string& error) {
     ResEntry entry;
@@ -122,6 +151,15 @@ static bool BuildEntry(const Resource& resource, const Meta& meta, const std::fi
         case ContentKind::Lua: {
             if (!CompileLua(std::string(data.begin(), data.end()), path.filename().generic_string(), entry.data,
                             error)) {
+                return false;
+            }
+
+            Encode(entry.data.data(), entry.data.size());
+        } break;
+
+        case ContentKind::Packed: {
+            if (!PackFrame(data, entry.data, error)) {
+                error = path.generic_string() + ": " + error;
                 return false;
             }
 

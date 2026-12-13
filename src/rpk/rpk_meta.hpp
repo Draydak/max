@@ -38,6 +38,7 @@ enum class ContentKind : uint8_t {
     Lua,
     Text,
     File,
+    Packed,
 };
 
 struct Resource {

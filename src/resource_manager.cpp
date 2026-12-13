@@ -52,6 +52,7 @@
 #include "paths_manager.hpp"
 #include "randomizer.hpp"
 #include "rpk/rpk_encoding.hpp"
+#include "rpk/rpk_frame.hpp"
 #include "screendump.h"
 #include "scripter.hpp"
 #include "settings.hpp"
@@ -725,6 +726,39 @@ std::string ResourceManager_ReadEncodedResource(const ResourceID id) {
     }
 
     return text;
+}
+
+/* Decodes and unpacks a packed resource into a 16-byte aligned buffer that the caller releases with
+ * SDL_aligned_free. Returns nullptr if the resource is missing or damaged.
+ */
+uint8_t* ResourceManager_ReadPackedResource(const ResourceID id, size_t* const size) {
+    const uint32_t frame_size = ResourceManager_GetResourceSize(id);
+    uint8_t* const frame = ResourceManager_ReadResource(id);
+    uint8_t* content = nullptr;
+
+    *size = 0;
+
+    if (frame) {
+        Rpk::Decode(frame, frame_size);
+
+        const size_t content_size = Rpk::GetFrameContentSize(frame, frame_size);
+
+        if (content_size > 0) {
+            content = static_cast<uint8_t*>(SDL_aligned_alloc(16, content_size));
+        }
+
+        if (content && Rpk::UnpackFrame(frame, frame_size, content, content_size)) {
+            *size = content_size;
+
+        } else {
+            SDL_aligned_free(content);
+            content = nullptr;
+        }
+
+        delete[] frame;
+    }
+
+    return content;
 }
 
 uint8_t* ResourceManager_LoadResource(ResourceID id) {

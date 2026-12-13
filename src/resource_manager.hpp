@@ -110,6 +110,7 @@ void ResourceManager_ExitGame(int32_t error_code);
 void ResourceManager_Exit();
 uint8_t* ResourceManager_ReadResource(ResourceID id);
 [[nodiscard]] std::string ResourceManager_ReadEncodedResource(const ResourceID id);
+[[nodiscard]] uint8_t* ResourceManager_ReadPackedResource(const ResourceID id, size_t* const size);
 uint8_t* ResourceManager_LoadResource(ResourceID id);
 uint32_t ResourceManager_GetResourceSize(ResourceID id);
 int32_t ResourceManager_ReadImageHeader(ResourceID id, struct ImageBigHeader* buffer);

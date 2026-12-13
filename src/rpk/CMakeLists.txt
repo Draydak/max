@@ -30,16 +30,24 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(RPK_LUA_SOURCE_DIR "" CACHE PATH "Patched Lua source tree of the game")
 set(RPK_JSON_SOURCE_DIR "" CACHE PATH "nlohmann json source tree")
+set(RPK_LZ4_SOURCE_DIR "" CACHE PATH "LZ4 source tree")
 set(RPK_GTEST_SOURCE_DIR "" CACHE PATH "GoogleTest source tree, the tests are built when set")
 
-if(NOT IS_DIRECTORY "${RPK_LUA_SOURCE_DIR}" OR NOT IS_DIRECTORY "${RPK_JSON_SOURCE_DIR}")
-	message(FATAL_ERROR "RPK_LUA_SOURCE_DIR and RPK_JSON_SOURCE_DIR must name source trees.")
+if(NOT IS_DIRECTORY "${RPK_LUA_SOURCE_DIR}" OR NOT IS_DIRECTORY "${RPK_JSON_SOURCE_DIR}" OR
+	NOT IS_DIRECTORY "${RPK_LZ4_SOURCE_DIR}")
+	message(FATAL_ERROR "RPK_LUA_SOURCE_DIR, RPK_JSON_SOURCE_DIR and RPK_LZ4_SOURCE_DIR must name source trees.")
 endif()
 
 set(BUILD_SHARED_LIBS OFF)
 set(LUA_BUILD_STATIC ON)
 
 add_subdirectory("${RPK_LUA_SOURCE_DIR}" lua EXCLUDE_FROM_ALL)
+
+# The static library only, as in the game. The command-line program is GPL-2.0 and never built.
+set(LZ4_BUNDLED_MODE ON)
+set(LZ4_BUILD_CLI OFF CACHE BOOL "Do not build lz4 CLI program")
+
+add_subdirectory("${RPK_LZ4_SOURCE_DIR}/build/cmake" lz4 EXCLUDE_FROM_ALL)
 
 if(MINGW)
 	set(RPK_LINK_OPTIONS -static)
@@ -60,7 +68,7 @@ target_include_directories(rpk_core PUBLIC
 
 target_compile_definitions(rpk_core PUBLIC JSON_USE_IMPLICIT_CONVERSIONS=0 JSON_USE_GLOBAL_UDLS=0)
 target_compile_options(rpk_core PRIVATE -Wall -Wextra)
-target_link_libraries(rpk_core PUBLIC lua_static)
+target_link_libraries(rpk_core PUBLIC lua_static lz4_static)
 
 add_executable(rpk rpk.cpp)
 target_compile_options(rpk PRIVATE -Wall -Wextra)
