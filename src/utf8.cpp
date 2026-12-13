@@ -248,3 +248,12 @@ std::u32string utf8_decode(const std::string_view input) {
 
     return result;
 }
+
+/* Whether the code point has no visible form: a control character or a default ignorable code point.
+ */
+bool utf8_is_invisible(const char32_t code_point) {
+    const auto character = static_cast<UChar32>(code_point);
+
+    return u_charType(character) == U_CONTROL_CHAR ||
+           u_hasBinaryProperty(character, UCHAR_DEFAULT_IGNORABLE_CODE_POINT);
+}

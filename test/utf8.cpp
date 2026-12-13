@@ -247,3 +247,21 @@ TEST(Utf8Test, DecodesInvalidBytesAsReplacementCharacters) {
     EXPECT_EQ(utf8_decode("\xC0\x80"), U"\uFFFD\uFFFD");
     EXPECT_EQ(utf8_decode("\xED\xA0\x80"), U"\uFFFD\uFFFD\uFFFD");
 }
+
+TEST(Utf8Test, FindsInvisibleCodePoints) {
+    /* controls */
+    EXPECT_TRUE(utf8_is_invisible(U'\n'));
+    EXPECT_TRUE(utf8_is_invisible(U'\t'));
+    EXPECT_TRUE(utf8_is_invisible(U'\x85'));
+
+    /* soft hyphen, zero width space, zero width joiner, byte order mark */
+    EXPECT_TRUE(utf8_is_invisible(U'\u00AD'));
+    EXPECT_TRUE(utf8_is_invisible(U'\u200B'));
+    EXPECT_TRUE(utf8_is_invisible(U'\u200D'));
+    EXPECT_TRUE(utf8_is_invisible(U'\uFEFF'));
+
+    EXPECT_FALSE(utf8_is_invisible(U' '));
+    EXPECT_FALSE(utf8_is_invisible(U'a'));
+    EXPECT_FALSE(utf8_is_invisible(U'\u00A0'));
+    EXPECT_FALSE(utf8_is_invisible(U'\uFFFD'));
+}

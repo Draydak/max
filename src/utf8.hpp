@@ -33,5 +33,6 @@ bool utf8_is_blank(const std::string& input);
 void utf8_truncate(std::string& text, size_t max_bytes);
 std::string utf8_nfc(const std::string& input);
 std::u32string utf8_decode(std::string_view input);
+bool utf8_is_invisible(char32_t code_point);
 
 #endif /* UTF8_HPP */

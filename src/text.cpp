@@ -25,6 +25,7 @@
 #include FT_FREETYPE_H
 
 #include <map>
+#include <set>
 
 #include "point.hpp"
 #include "resource_manager.hpp"
@@ -36,6 +37,7 @@
 #define TEXT_FONT_META(id, height) {(id), (height)}
 #define TEXT_DEFAULT_GLYPH {nullptr, 0, 0, 0, 0, 0, 0}
 #define TEXT_GLYPH_METRICS_SCALE (64)
+#define TEXT_REPLACEMENT_GLYPH (U'?')
 
 typedef void (*text_font_func)(int32_t);
 
@@ -352,12 +354,28 @@ int32_t Text_FontExistsTTF(int32_t font_num, FontMgrPtr* mgr) {
     return result;
 }
 
-/* The glyph of the current font for the code point, an empty glyph if the font has none.
+/* The glyph of the current font for the code point. A visible character that the font lacks draws as a question mark,
+ * an invisible one as nothing.
  */
 const struct FontGlyph& Text_GetGlyph(const Uint32 key) {
     static const struct FontGlyph missing_glyph = TEXT_DEFAULT_GLYPH;
-    const auto glyph = Text_CurrentFont->glyphs.find(key);
+    auto glyph = Text_CurrentFont->glyphs.find(key);
     const struct FontGlyph* result{&missing_glyph};
+
+    if (glyph == Text_CurrentFont->glyphs.end() && !utf8_is_invisible(key)) {
+#if !defined(NDEBUG)
+        static std::set<Uint32> reported_keys;
+
+        if (!reported_keys.contains(key)) {
+            reported_keys.insert(key);
+
+            SDL_Log("Text: font %i has no glyph for U+%04" SDL_PRIX32 ".",
+                    static_cast<int32_t>(Text_CurrentFont - Text_Fonts), key);
+        }
+#endif
+
+        glyph = Text_CurrentFont->glyphs.find(TEXT_REPLACEMENT_GLYPH);
+    }
 
     if (glyph != Text_CurrentFont->glyphs.end()) {
         result = &glyph->second;
