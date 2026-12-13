@@ -22,6 +22,8 @@
 #ifndef MESSAGE_MANAGER_HPP
 #define MESSAGE_MANAGER_HPP
 
+#include <string>
+
 #include "smartfile.hpp"
 #include "unitinfo.hpp"
 
@@ -70,7 +72,7 @@ void MessageManager_BuildMessageBoxColorTables(const World* world);
 
 class MessageLogEntry : public SmartObject {
     ResourceID id;
-    char* text;
+    std::string text;
     SmartPointer<UnitInfo> unit;
     Point point;
     bool is_alert_message;
@@ -80,13 +82,11 @@ public:
     MessageLogEntry(const char* text, ResourceID id);
     MessageLogEntry(const char* text, UnitInfo* unit, Point point);
 
-    virtual ~MessageLogEntry();
-
     void FileSave(SmartFileWriter& file);
 
     UnitInfo* GetUnit() const;
     Point GetPosition() const;
-    char* GetCStr() const;
+    const char* GetCStr() const;
     ResourceID GetIcon() const;
     void Select();
 };

@@ -295,37 +295,37 @@ MessageLogEntry::MessageLogEntry(SmartFileReader& file) {
     uint16_t length;
 
     file.Read(length);
-    text = new (std::nothrow) char[length];
-    file.Read(text, length);
+
+    std::string buffer(length, '\0');
+
+    file.Read(buffer.data(), length);
+    text = buffer.c_str();
     unit = dynamic_cast<UnitInfo*>(file.ReadObject());
     file.Read(point);
     file.Read(is_alert_message);
     file.Read(id);
 }
 
-MessageLogEntry::MessageLogEntry(const char* text, ResourceID id)
-    : id(id), text(strdup(text)), is_alert_message(false) {}
+MessageLogEntry::MessageLogEntry(const char* text, ResourceID id) : id(id), text(text), is_alert_message(false) {}
 
 MessageLogEntry::MessageLogEntry(const char* text, UnitInfo* unit, Point point)
-    : text(strdup(text)), unit(unit), point(point), is_alert_message(true), id(INVALID_ID) {}
-
-MessageLogEntry::~MessageLogEntry() { delete text; }
+    : text(text), unit(unit), point(point), is_alert_message(true), id(INVALID_ID) {}
 
 void MessageLogEntry::FileSave(SmartFileWriter& file) {
-    uint16_t length = strlen(text) + 1;
+    uint16_t length = text.size() + 1;
 
     file.Write(length);
-    file.Write(text, length);
+    file.Write(text.c_str(), length);
     file.WriteObject(&*unit);
     file.Write(point);
     file.Write(is_alert_message);
     file.Write(id);
 }
 
-char* MessageLogEntry::GetCStr() const { return text; }
+const char* MessageLogEntry::GetCStr() const { return text.c_str(); }
 
 void MessageLogEntry::Select() {
-    MessageManager_DrawMessage(text, MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+    MessageManager_DrawMessage(text.c_str(), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
 
     if (is_alert_message) {
         if (unit != nullptr && unit->hits > 0 && unit->IsVisibleToTeam(GameManager_PlayerTeam)) {
