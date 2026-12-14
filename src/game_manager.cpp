@@ -45,6 +45,7 @@
 #include "missionmanager.hpp"
 #include "mouseevent.hpp"
 #include "movie.hpp"
+#include "order_gate.hpp"
 #include "order_log.hpp"
 #include "paths.hpp"
 #include "paths_manager.hpp"
@@ -4402,20 +4403,7 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
     }
 
     if (GameManager_SelectedUnit == nullptr ||
-        (GameManager_SelectedUnit->GetOrder() == ORDER_MOVE &&
-         GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) ||
-        (GameManager_SelectedUnit->GetOrder() == ORDER_MOVE_TO_UNIT &&
-         GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) ||
-        (GameManager_SelectedUnit->GetOrder() == ORDER_MOVE_TO_ATTACK &&
-         GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) ||
-        GameManager_SelectedUnit->GetOrder() == ORDER_FIRE || GameManager_SelectedUnit->GetOrder() == ORDER_EXPLODE ||
-        GameManager_SelectedUnit->GetOrderState() == ORDER_STATE_DESTROY ||
-        GameManager_SelectedUnit->GetOrder() == ORDER_DISABLE ||
-        GameManager_SelectedUnit->GetOrder() == ORDER_AWAIT_DISABLE_UNIT ||
-        GameManager_SelectedUnit->GetOrder() == ORDER_AWAIT_STEAL_UNIT ||
-        GameManager_SelectedUnit->GetOrder() == ORDER_LOAD ||
-        GameManager_SelectedUnit->GetOrder() == ORDER_AWAIT_SCALING ||
-        GameManager_SelectedUnit->team != GameManager_PlayerTeam) {
+        !OrderGate_Admit(&*GameManager_SelectedUnit, ORDER_ISSUER_PLAYER, GameManager_PlayerTeam)) {
         uint8_t result;
 
         if (GameManager_SelectedUnit != nullptr && GameManager_SelectedUnit == team_unit &&
