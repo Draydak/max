@@ -1908,6 +1908,9 @@ void GameManager_GameSetup(int32_t game_state) {
 
         MouseEvent::Clear();
 
+        /* the intro's screen refresh runs no unit orders, so a game starts alike with or without it */
+        GameManager_GameState = GAME_STATE_11_TURN_ACTIVE;
+
         if (mission_category == MISSION_CATEGORY_CUSTOM) {
             if (GameManager_PlayScenarioIntro) {
                 Color* palette;
@@ -1927,7 +1930,6 @@ void GameManager_GameSetup(int32_t game_state) {
             }
         }
 
-        GameManager_GameState = GAME_STATE_11_TURN_ACTIVE;
         GameManager_LandingSequence.OpenPanel();
 
         zoom_level = 4;
@@ -5107,6 +5109,9 @@ void GameManager_ProcessTeamMissionSupplyUnits(uint16_t team) {
                             Randomizer_Generate(ResourceManager_GetUnit(SMLSLAB).GetFrameInfo().image_count));
 
     UnitsManager_UpdateConnectors(&*power_generator);
+
+    /* the start buildings work from the first turn start on, which comes before any tick */
+    UnitsManager_ProcessEconomyOrders(team);
 
     for (uint32_t i = 0; i < units->GetCount(); ++i) {
         unit_type = *units[i];
