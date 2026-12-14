@@ -159,7 +159,12 @@ void TaskGetMaterials::DoTransfer() {
             }
         }
 
-        if (amount > 0) {
+        if (amount > 0 && !UnitsManager_IsValidPartner(source.Get(), requestor.Get(), ORDER_TRANSFER)) {
+            AILOG_LOG(log, "{} at [{},{}] is no valid partner.",
+                      ResourceManager_GetUnit(requestor->GetUnitType()).GetSingularName().data(), requestor->grid_x + 1,
+                      requestor->grid_y + 1);
+
+        } else if (amount > 0) {
             source->transfer_cargo = amount;
             source->SetParent(requestor.Get());
 

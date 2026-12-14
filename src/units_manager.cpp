@@ -410,8 +410,11 @@ void UnitsManager_Popup_OnClick_Sentry(ButtonID bid, UnitInfo* unit) {
 
 void UnitsManager_Popup_OnClick_Upgrade(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
-    unit->SetParent(unit);
-    UnitsManager_SetNewOrder(unit, ORDER_UPGRADE, ORDER_STATE_INIT);
+
+    if (UnitsManager_IsValidPartner(unit, unit, ORDER_UPGRADE)) {
+        unit->SetParent(unit);
+        UnitsManager_SetNewOrder(unit, ORDER_UPGRADE, ORDER_STATE_INIT);
+    }
 }
 
 void UnitsManager_Popup_OnClick_UpgradeAll(ButtonID bid, UnitInfo* unit) {
@@ -433,7 +436,8 @@ void UnitsManager_Popup_OnClick_UpgradeAll(ButtonID bid, UnitInfo* unit) {
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
         if (unit->team == (*it).team && unit->GetUnitType() == (*it).GetUnitType() && (*it).IsUpgradeAvailable() &&
-            (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
+            (*it).GetOrderState() != ORDER_STATE_UNIT_READY &&
+            UnitsManager_IsValidPartner(it->Get(), it->Get(), ORDER_UPGRADE)) {
             for (index = 0; index < complexes.GetCount(); ++index) {
                 if ((*it).GetComplex() == &complexes[index]) {
                     break;
@@ -1405,6 +1409,116 @@ bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t
 
     } else {
         result = target_order != ORDER_DISABLE;
+    }
+
+    return result;
+}
+
+/* Whether the unit has hits and is not about to be destroyed.
+ */
+static bool UnitsManager_IsLiving(const UnitInfo* unit) {
+    return unit->hits > 0 && unit->GetOrderState() != ORDER_STATE_DESTROY &&
+           unit->GetOrderState() != ORDER_STATE_EXPLODE;
+}
+
+/* Gives the squares that the unit covers on the map.
+ */
+static Rect UnitsManager_GetMapBounds(const UnitInfo* unit) {
+    const int32_t size = (unit->flags & BUILDING) ? 2 : 1;
+    Rect bounds;
+
+    rect_init(&bounds, unit->grid_x, unit->grid_y, unit->grid_x + size, unit->grid_y + size);
+
+    return bounds;
+}
+
+/* Whether two areas share a square or lie next to each other.
+ */
+static bool UnitsManager_AreTouching(const Rect& bounds1, const Rect& bounds2) {
+    return bounds1.ulx <= bounds2.lrx && bounds2.ulx <= bounds1.lrx && bounds1.uly <= bounds2.lry &&
+           bounds2.uly <= bounds1.lry;
+}
+
+/* Whether the area touches the unit or a building of its complex.
+ */
+static bool UnitsManager_IsTouchingComplex(const Rect& bounds, const UnitInfo* unit) {
+    bool result = UnitsManager_AreTouching(bounds, UnitsManager_GetMapBounds(unit));
+
+    if (!result && unit->GetComplex()) {
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+             it != it_end && !result; ++it) {
+            result = (*it).GetComplex() == unit->GetComplex() &&
+                     UnitsManager_AreTouching(bounds, UnitsManager_GetMapBounds(it->Get()));
+        }
+    }
+
+    return result;
+}
+
+/* Whether the unit or a building of its complex touches the partner or a building of the partner's complex.
+ */
+static bool UnitsManager_IsWithinReach(const UnitInfo* unit, const UnitInfo* partner) {
+    bool result;
+
+    if (unit->GetComplex() && unit->GetComplex() == partner->GetComplex()) {
+        result = true;
+
+    } else {
+        result = UnitsManager_IsTouchingComplex(UnitsManager_GetMapBounds(unit), partner);
+
+        if (!result && unit->GetComplex()) {
+            for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+                 it != it_end && !result; ++it) {
+                result = (*it).GetComplex() == unit->GetComplex() &&
+                         UnitsManager_IsTouchingComplex(UnitsManager_GetMapBounds(it->Get()), partner);
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Whether the partner is stored inside the unit.
+ */
+static bool UnitsManager_IsHeldBy(const UnitInfo* partner, const UnitInfo* unit) {
+    return partner->GetOrder() == ORDER_IDLE && partner->GetParent() == unit;
+}
+
+/* The one rule for the partner of a repair, reload, upgrade or transfer. The cursor, the menus and the computers
+ * offer the order by it and the order resolves by it, so a partner that died, changed sides, moved away or no longer
+ * needs the action is refused.
+ */
+bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t order) {
+    bool result;
+
+    if (partner == nullptr || partner->team != unit->team || !UnitsManager_IsLiving(unit) ||
+        !UnitsManager_IsLiving(partner)) {
+        result = false;
+
+    } else if (order == ORDER_UPGRADE) {
+        result = (UnitsManager_IsHeldBy(partner, unit) ||
+                  (unit->GetComplex() && unit->GetComplex() == partner->GetComplex())) &&
+                 partner->HasUpgradeableAttributes();
+
+    } else if (partner == unit || (!UnitsManager_IsHeldBy(partner, unit) &&
+                                   (partner->GetOrder() == ORDER_IDLE || !UnitsManager_IsWithinReach(unit, partner)))) {
+        result = false;
+
+    } else if (order == ORDER_REPAIR) {
+        result = partner->hits < partner->GetBaseValues()->GetAttribute(ATTRIB_HITS);
+
+    } else if (order == ORDER_RELOAD) {
+        result = partner->ammo < partner->GetBaseValues()->GetAttribute(ATTRIB_AMMO);
+
+    } else if (order == ORDER_TRANSFER) {
+        const auto cargo_type = ResourceManager_GetUnit(unit->GetUnitType()).GetCargoType();
+
+        result = cargo_type >= Unit::CargoType::CARGO_TYPE_RAW && cargo_type <= Unit::CargoType::CARGO_TYPE_GOLD &&
+                 cargo_type == ResourceManager_GetUnit(partner->GetUnitType()).GetCargoType() &&
+                 partner->GetOrder() != ORDER_CLEAR && partner->GetOrder() != ORDER_BUILD;
+
+    } else {
+        result = false;
     }
 
     return result;
@@ -3177,22 +3291,59 @@ void UnitsManager_ProcessOrderIdle(UnitInfo* unit) {
     }
 }
 
+/* Confirms the partner of a repair, reload, upgrade or transfer when the order resolves. An order whose partner no
+ * longer qualifies ends without effect, and a dying unit keeps its order until its explosion clears it.
+ */
+static bool UnitsManager_ConfirmPartnerOrder(UnitInfo* unit) {
+    bool result;
+
+    if (UnitsManager_IsValidPartner(unit, unit->GetParent(), unit->GetOrder())) {
+        result = true;
+
+    } else {
+        if (UnitsManager_IsLiving(unit)) {
+            SmartPointer<UnitInfo> partner(unit->GetParent());
+
+            unit->RestoreOrders();
+            unit->SetParent(nullptr);
+
+            if (GameManager_SelectedUnit == unit) {
+                GameManager_UpdateInfoDisplay(unit);
+            }
+
+            if (partner) {
+                partner->ScheduleDelayedTasks(false);
+            }
+        }
+
+        result = false;
+    }
+
+    return result;
+}
+
 void UnitsManager_ProcessOrderRepair(UnitInfo* unit) {
     Ai_SetTasksPendingFlag("Repairing");
 
-    unit->ProcessRepair();
+    if (UnitsManager_ConfirmPartnerOrder(unit)) {
+        unit->ProcessRepair();
+    }
 }
 
 void UnitsManager_ProcessOrderReload(UnitInfo* unit) {
     Ai_SetTasksPendingFlag("Reloading");
 
-    unit->Reload(unit->GetParent());
+    if (UnitsManager_ConfirmPartnerOrder(unit)) {
+        unit->Reload(unit->GetParent());
+    }
 }
 
 void UnitsManager_ProcessOrderTransfer(UnitInfo* unit) {
     Ai_SetTasksPendingFlag("Tranferring");
 
-    unit->ProcessTransfer();
+    if (UnitsManager_ConfirmPartnerOrder(unit)) {
+        unit->ProcessTransfer();
+    }
 }
 
 void UnitsManager_ProcessOrderHaltBuilding(UnitInfo* unit) {
@@ -3284,7 +3435,9 @@ void UnitsManager_ProcessOrderDisable(UnitInfo* unit) { unit->Animate(); }
 void UnitsManager_ProcessOrderUpgrade(UnitInfo* unit) {
     Ai_SetTasksPendingFlag("Upgrading");
 
-    unit->Upgrade(unit->GetParent());
+    if (UnitsManager_ConfirmPartnerOrder(unit)) {
+        unit->Upgrade(unit->GetParent());
+    }
 }
 
 void UnitsManager_ProcessOrderLayMine(UnitInfo* unit) {

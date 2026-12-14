@@ -139,6 +139,12 @@ void TaskReload::IssueOrder() {
     AILOG(log, "Reloading {} from {}.", ResourceManager_GetUnit(target_unit->GetUnitType()).GetSingularName().data(),
           ResourceManager_GetUnit(operator_unit->GetUnitType()).GetSingularName().data());
 
-    operator_unit->SetParent(&*target_unit);
-    UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+    if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
+        operator_unit->SetParent(&*target_unit);
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+
+    } else {
+        AILOG_LOG(log, "{} is no valid partner.",
+                  ResourceManager_GetUnit(target_unit->GetUnitType()).GetSingularName().data());
+    }
 }

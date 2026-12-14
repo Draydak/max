@@ -608,7 +608,7 @@ void RepairShopMenu::Run() {
 bool RepairShopMenu::IsReloadViable(UnitInfo* target_unit) {
     bool result;
 
-    if (target_unit->ammo < target_unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO)) {
+    if (UnitsManager_IsValidPartner(&*repairshop, target_unit, ORDER_RELOAD)) {
         Cargo materials;
         Cargo capacity;
 
@@ -626,7 +626,7 @@ bool RepairShopMenu::IsReloadViable(UnitInfo* target_unit) {
 bool RepairShopMenu::IsRepairViable(UnitInfo* target_unit) {
     bool result;
 
-    if (target_unit->hits < target_unit->GetBaseValues()->GetAttribute(ATTRIB_HITS)) {
+    if (UnitsManager_IsValidPartner(&*repairshop, target_unit, ORDER_REPAIR)) {
         Cargo materials;
         Cargo capacity;
 
@@ -642,7 +642,8 @@ bool RepairShopMenu::IsRepairViable(UnitInfo* target_unit) {
 }
 
 bool RepairShopMenu::IsUpgradeViable(UnitInfo* target_unit) {
-    if ((target_unit->flags & REGENERATING_UNIT) || !target_unit->HasUpgradeableAttributes()) {
+    if ((target_unit->flags & REGENERATING_UNIT) ||
+        !UnitsManager_IsValidPartner(&*repairshop, target_unit, ORDER_UPGRADE)) {
         return false;
     }
 

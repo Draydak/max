@@ -518,13 +518,17 @@ void TaskRepair::CreateUnit() {
 void TaskRepair::IssueOrder() {
     AILOG(log, "Sending repair order.");
 
-    operator_unit->SetParent(&*target_unit);
-
-    if (target_unit->hits < target_unit->GetBaseValues()->GetAttribute(ATTRIB_HITS)) {
+    if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_REPAIR)) {
+        operator_unit->SetParent(&*target_unit);
         UnitsManager_SetNewOrder(&*operator_unit, ORDER_REPAIR, ORDER_STATE_INIT);
 
-    } else if (target_unit->ammo < target_unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO) &&
-               target_unit->GetOrderState() == ORDER_STATE_STORE) {
+    } else if (target_unit->GetOrderState() == ORDER_STATE_STORE &&
+               UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
+        operator_unit->SetParent(&*target_unit);
         UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+
+    } else {
+        AILOG_LOG(log, "{} is no valid partner.",
+                  ResourceManager_GetUnit(target_unit->GetUnitType()).GetSingularName().data());
     }
 }

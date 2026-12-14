@@ -73,6 +73,7 @@ void UnitsManager_InitDelayedReactionsTeam();
 int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitInfo* unit2, int32_t order);
 int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitValues* values, int32_t order);
 bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t order);
+bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t order);
 bool UnitsManager_IsEngaged(UnitInfo* unit);
 bool UnitsManager_IsLoweringUnit(UnitInfo* unit);
 void UnitsManager_EndAttack(UnitInfo* unit);

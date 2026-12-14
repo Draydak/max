@@ -4570,7 +4570,8 @@ void AiPlayer_UpgradeStationaryUnit(UnitInfo* unit) {
             for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
                  it != it_end; ++it) {
                 if ((*it).GetComplex() == complex && (*it).GetUnitType() == ADUMP) {
-                    if (Task_IsReadyToTakeOrders(it->Get())) {
+                    if (Task_IsReadyToTakeOrders(it->Get()) &&
+                        UnitsManager_IsValidPartner(it->Get(), unit, ORDER_UPGRADE)) {
                         (*it).SetParent(unit);
                         UnitsManager_SetNewOrder(it->Get(), ORDER_UPGRADE, ORDER_STATE_INIT);
                         break;

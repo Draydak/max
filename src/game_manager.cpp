@@ -321,7 +321,7 @@ static bool GameManager_DebugDelayedEndTurn(SmartList<UnitInfo>& units);
 static void GameManager_ProcessKey();
 static int32_t GameManager_GetBuilderUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
 static int32_t GameManager_GetAirUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
-static UnitInfo* GameManager_GetUnitWithCargoType(Complex* complex, int32_t cargo_type);
+static UnitInfo* GameManager_GetTransferPartner(UnitInfo* unit, UnitInfo* chosen_unit);
 static int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
 static bool GameManager_IsValidTransferTarget(UnitInfo* unit1, UnitInfo* unit2);
 static void GameManager_SetUnitOrder(const UnitOrderType, const UnitOrderStateType state, UnitInfo* unit,
@@ -4612,21 +4612,15 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                         GameManager_IsValidTransferTarget(GameManager_Unit, &*GameManager_SelectedUnit)) {
                         switch (GameManager_SelectedUnit->cursor) {
                             case CURSOR_ARROW_NE: {
-                                if (ResourceManager_GetUnit(
-                                        static_cast<ResourceID>(GameManager_SelectedUnit->GetUnitType()))
-                                            .GetCargoType() ==
-                                        ResourceManager_GetUnit(
-                                            static_cast<ResourceID>(GameManager_Unit->GetUnitType()))
-                                            .GetCargoType() &&
-                                    GameManager_Unit->GetOrder() != ORDER_CLEAR &&
-                                    GameManager_Unit->GetOrder() != ORDER_BUILD) {
+                                if (UnitsManager_IsValidPartner(&*GameManager_SelectedUnit, GameManager_Unit,
+                                                                ORDER_TRANSFER)) {
                                     return CURSOR_TRANSFER;
                                 }
                             } break;
 
                             case CURSOR_ARROW_S: {
-                                if (GameManager_Unit->ammo <
-                                    GameManager_Unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO)) {
+                                if (UnitsManager_IsValidPartner(&*GameManager_SelectedUnit, GameManager_Unit,
+                                                                ORDER_RELOAD)) {
                                     return CURSOR_RELOAD;
                                 }
                             } break;
@@ -4689,6 +4683,9 @@ void GameManager_ReloadUnit(UnitInfo* unit1, UnitInfo* unit2) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
         MessageManager_DrawMessage(_(d984), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
 
+    } else if (!UnitsManager_IsValidPartner(unit1, unit2, ORDER_RELOAD)) {
+        ResourceManager_GetSoundManager().PlaySfx(NCANC0);
+
     } else if (unit1->storage) {
         unit1->SetParent(unit2);
         MessageManager_DrawMessage(_(1fd7), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -4706,6 +4703,9 @@ void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
         MessageManager_DrawMessage(_(7c90), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
 
+    } else if (!UnitsManager_IsValidPartner(unit1, unit2, ORDER_REPAIR)) {
+        ResourceManager_GetSoundManager().PlaySfx(NCANC0);
+
     } else if (unit1->storage) {
         unit1->SetParent(unit2);
         MessageManager_DrawMessage(_(5ae3), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -4719,18 +4719,19 @@ void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
 }
 
 void GameManager_TransferCargo(UnitInfo* unit1, UnitInfo* unit2) {
+    UnitInfo* const partner = GameManager_GetTransferPartner(unit1, unit2);
+
     if (unit2->GetOrder() == ORDER_DISABLE) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
         MessageManager_DrawMessage(_(42b7), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
 
-    } else if (ResourceManager_GetUnit(unit1->GetUnitType()).GetCargoType() ==
-                   ResourceManager_GetUnit(unit2->GetUnitType()).GetCargoType() ||
-               (unit2->GetComplex() && (unit2->flags & STATIONARY) &&
-                (unit2 = GameManager_GetUnitWithCargoType(
-                     unit2->GetComplex(), ResourceManager_GetUnit(unit1->GetUnitType()).GetCargoType())) != nullptr)) {
+    } else if (partner == nullptr) {
+        ResourceManager_GetSoundManager().PlaySfx(NCANC0);
+
+    } else {
         int32_t cargo_transferred;
 
-        unit1->SetParent(unit2);
+        unit1->SetParent(partner);
 
         cargo_transferred = TransferMenu_Menu(unit1);
 
@@ -6078,16 +6079,26 @@ int32_t GameManager_GetAirUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t gr
     return result;
 }
 
-UnitInfo* GameManager_GetUnitWithCargoType(Complex* complex, int32_t cargo_type) {
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-         ++it) {
-        if ((*it).GetComplex() == complex &&
-            ResourceManager_GetUnit((*it).GetUnitType()).GetCargoType() == cargo_type) {
-            return it->Get();
+/* Gives the unit that a transfer from the unit to the chosen unit goes to: the chosen unit, or for a mobile unit that
+ * chose a building, a building of its complex that takes the same cargo.
+ */
+UnitInfo* GameManager_GetTransferPartner(UnitInfo* unit, UnitInfo* chosen_unit) {
+    UnitInfo* result{nullptr};
+
+    if (UnitsManager_IsValidPartner(unit, chosen_unit, ORDER_TRANSFER)) {
+        result = chosen_unit;
+
+    } else if (!(unit->flags & STATIONARY) && (chosen_unit->flags & STATIONARY) && chosen_unit->GetComplex()) {
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+             it != it_end && !result; ++it) {
+            if ((*it).GetComplex() == chosen_unit->GetComplex() &&
+                UnitsManager_IsValidPartner(unit, it->Get(), ORDER_TRANSFER)) {
+                result = it->Get();
+            }
         }
     }
 
-    return nullptr;
+    return result;
 }
 
 int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2) {
@@ -6142,20 +6153,10 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
         } else {
             GameManager_Unit = Access_GetUnit2(grid_x, grid_y, GameManager_PlayerTeam);
 
-            if (GameManager_Unit && GameManager_IsUnitNextToPosition(unit1, grid_x, grid_y) &&
-                GameManager_Unit != unit1 && GameManager_Unit->hits > 0) {
+            if (GameManager_Unit && GameManager_IsUnitNextToPosition(unit1, grid_x, grid_y)) {
                 switch (unit1->cursor) {
                     case CURSOR_ARROW_NE: {
-                        if (ResourceManager_GetUnit(unit1->GetUnitType()).GetCargoType() ==
-                                ResourceManager_GetUnit(GameManager_Unit->GetUnitType()).GetCargoType() &&
-                            GameManager_Unit->GetOrder() != ORDER_CLEAR &&
-                            GameManager_Unit->GetOrder() != ORDER_BUILD) {
-                            result = CURSOR_TRANSFER;
-
-                        } else if (!(unit1->flags & STATIONARY) && (GameManager_Unit->flags & STATIONARY) &&
-                                   GameManager_GetUnitWithCargoType(
-                                       GameManager_Unit->GetComplex(),
-                                       ResourceManager_GetUnit(unit1->GetUnitType()).GetCargoType())) {
+                        if (GameManager_GetTransferPartner(unit1, GameManager_Unit)) {
                             result = CURSOR_TRANSFER;
 
                         } else {
@@ -6164,7 +6165,7 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
                     } break;
 
                     case CURSOR_ARROW_E: {
-                        if (GameManager_Unit->hits < GameManager_Unit->GetBaseValues()->GetAttribute(ATTRIB_HITS)) {
+                        if (UnitsManager_IsValidPartner(unit1, GameManager_Unit, ORDER_REPAIR)) {
                             result = CURSOR_REPAIR;
 
                         } else {
@@ -6173,7 +6174,7 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
                     } break;
 
                     case CURSOR_ARROW_S: {
-                        if (GameManager_Unit->ammo < GameManager_Unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO)) {
+                        if (UnitsManager_IsValidPartner(unit1, GameManager_Unit, ORDER_RELOAD)) {
                             result = CURSOR_RELOAD;
 
                         } else {
