@@ -36,6 +36,7 @@
 #include "game_manager.hpp"
 #include "hash.hpp"
 #include "message_manager.hpp"
+#include "order_gate.hpp"
 #include "order_log.hpp"
 #include "paths_manager.hpp"
 #include "production_manager.hpp"
@@ -4721,19 +4722,7 @@ bool UnitsManager_ShouldAttack(UnitInfo* unit1, UnitInfo* unit2) {
         result = false;
 
     } else if (unit2->hits > 0) {
-        if (unit1->GetOrder() == ORDER_IDLE) {
-            result = false;
-
-        } else if (unit1->HasMoveOrder() && unit1->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
-            result = false;
-
-        } else if (unit1->GetOrder() == ORDER_DISABLE) {
-            result = false;
-
-        } else if (unit1->IsInSequence()) {
-            result = false;
-
-        } else if (unit1->GetOrderState() == ORDER_STATE_EXPLODE) {
+        if (!OrderGate_Admit(unit1, ORDER_ISSUER_REACTION_FIRE, unit1->team)) {
             result = false;
 
         } else if (unit2->IsVisibleToTeam(unit1->team)) {

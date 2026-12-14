@@ -55,6 +55,27 @@ static bool OrderGate_IsBusyForPlayer(const UnitInfo* unit) noexcept {
     return result;
 }
 
+/* Whether the unit is in an order or state that takes no reaction fire.
+ */
+static bool OrderGate_IsBusyForReactionFire(const UnitInfo* unit) noexcept {
+    bool result;
+
+    if (unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE) {
+        result = true;
+
+    } else if (unit->HasMoveOrder() && unit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
+        result = true;
+
+    } else if (unit->IsInSequence()) {
+        result = true;
+
+    } else {
+        result = unit->GetOrderState() == ORDER_STATE_EXPLODE;
+    }
+
+    return result;
+}
+
 bool OrderGate_Admit(const UnitInfo* unit, OrderIssuer issuer, uint16_t team) noexcept {
     bool result;
 
@@ -63,6 +84,9 @@ bool OrderGate_Admit(const UnitInfo* unit, OrderIssuer issuer, uint16_t team) no
 
     } else if (issuer == ORDER_ISSUER_PLAYER) {
         result = !OrderGate_IsBusyForPlayer(unit);
+
+    } else if (issuer == ORDER_ISSUER_REACTION_FIRE) {
+        result = !OrderGate_IsBusyForReactionFire(unit);
 
     } else {
         result = false;

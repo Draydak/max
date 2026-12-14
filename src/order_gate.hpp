@@ -33,6 +33,7 @@ class UnitInfo;
  */
 enum OrderIssuer : uint8_t {
     ORDER_ISSUER_PLAYER,
+    ORDER_ISSUER_REACTION_FIRE,
 };
 
 /* Whether the unit takes an order of the issuer, who acts for the team.
