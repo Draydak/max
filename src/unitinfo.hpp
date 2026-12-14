@@ -272,6 +272,12 @@ public:
                state == ORDER_STATE_INIT;
     }
 
+    // a sequence that has to run to its end
+    [[nodiscard]] bool IsInSequence() const noexcept {
+        return orders == ORDER_AWAIT_SCALING || orders == ORDER_TAKE_OFF || orders == ORDER_AWAIT_TAPE_POSITIONING ||
+               orders == ORDER_AWAIT_STEAL_UNIT || orders == ORDER_AWAIT_DISABLE_UNIT;
+    }
+
     // a build or a clearing under way, which the turn start advances
     [[nodiscard]] bool IsBuildRunning() const noexcept {
         return (orders == ORDER_BUILD && (flags & STATIONARY) && state == ORDER_STATE_EXECUTING_ORDER) ||

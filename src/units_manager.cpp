@@ -4730,6 +4730,9 @@ bool UnitsManager_ShouldAttack(UnitInfo* unit1, UnitInfo* unit2) {
         } else if (unit1->GetOrder() == ORDER_DISABLE) {
             result = false;
 
+        } else if (unit1->IsInSequence()) {
+            result = false;
+
         } else if (unit1->GetOrderState() == ORDER_STATE_EXPLODE) {
             result = false;
 
