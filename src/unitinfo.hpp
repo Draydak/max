@@ -405,6 +405,11 @@ public:
     bool Take();
     void PrepareFire();
     void ProgressFire();
+
+    /* Spends one of the turn's shots, which the unit must have left.
+     */
+    void SpendShot();
+
     void SpinningTurretAdvanceAnimation();
     void Redraw();
     void ChangeTeam(uint16_t target_team);

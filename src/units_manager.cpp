@@ -4354,7 +4354,7 @@ bool UnitsManager_AttemptStealthAction(UnitInfo* unit) {
 
     } else {
         if (!GameManager_RealTime) {
-            --unit->shots;
+            unit->SpendShot();
 
             if (unit->shots == 0) {
                 unit->cursor = CURSOR_HIDDEN;

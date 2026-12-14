@@ -4856,7 +4856,7 @@ void UnitInfo::PrepareFire() {
         }
 
     } else {
-        --shots;
+        SpendShot();
 
         if (!GetBaseValues()->GetAttribute(ATTRIB_MOVE_AND_FIRE)) {
             UpdateInfoDisplay();
@@ -4865,6 +4865,14 @@ void UnitInfo::PrepareFire() {
 
     state = ORDER_STATE_FIRE_IN_PROGRESS;
     ORDER_LOG_WRITE_HERE(this);
+}
+
+void UnitInfo::SpendShot() {
+#if !defined(NDEBUG)
+    SDL_assert(shots > 0);
+#endif /* !defined(NDEBUG) */
+
+    --shots;
 }
 
 void UnitInfo::ProgressFire() {
