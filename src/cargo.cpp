@@ -92,11 +92,7 @@ Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
     int32_t difficulty_factor;
     Cargo cargo;
 
-    orders = unit->GetOrder();
-
-    if (unit->GetOrderState() == ORDER_STATE_INIT && !current_order) {
-        orders = unit->GetPriorOrder();
-    }
+    orders = current_order ? unit->GetOrder() : unit->GetProductionOrder();
 
     switch (unit->GetUnitType()) {
         case SHIPYARD:

@@ -436,9 +436,7 @@ bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const boo
                     SatisfyPowerDemand(-production.power);
                 }
 
-                if (unit->GetOrder() == ORDER_POWER_ON && unit->GetOrderState() == ORDER_STATE_INIT &&
-                    unit->GetPriorOrder() == ORDER_POWER_OFF &&
-                    unit->GetPriorOrderState() == ORDER_STATE_EXECUTING_ORDER) {
+                if (unit->IsPowerOnPending()) {
                     UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_EXECUTING_ORDER);
 
                 } else {

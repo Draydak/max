@@ -444,8 +444,7 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
             if (!unit->GetTask() && unit->hits > 0) {
                 // a disabled unit gets no task: the disable removed its tasks, and the first turn start after the
                 // disable offers the unit again
-                if (unit->GetOrder() == ORDER_DISABLE ||
-                    (unit->GetOrder() == ORDER_IDLE && unit->GetPriorOrder() == ORDER_DISABLE)) {
+                if (unit->IsDisabled()) {
                     return;
                 }
 

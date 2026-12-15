@@ -1525,13 +1525,7 @@ bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t orde
 }
 
 static bool UnitsManager_IsStealthActionInProgress(UnitInfo* unit) {
-    const auto order = unit->GetOrder();
-    const auto prior_order = unit->GetPriorOrder();
-
-    return unit->hits > 0 && unit->GetOrderState() != ORDER_STATE_DESTROY &&
-           (order == ORDER_AWAIT_STEAL_UNIT || order == ORDER_AWAIT_DISABLE_UNIT ||
-            (order == ORDER_AWAIT_SCALING &&
-             (prior_order == ORDER_AWAIT_STEAL_UNIT || prior_order == ORDER_AWAIT_DISABLE_UNIT)));
+    return unit->hits > 0 && unit->GetOrderState() != ORDER_STATE_DESTROY && unit->IsInStealthAction();
 }
 
 static bool UnitsManager_IsEngagedByInfiltrator(UnitInfo* unit) {
@@ -2022,7 +2016,7 @@ void UnitsManager_ProcessOrders() {
 
             } else if ((*unit_it).GetOrder() != ORDER_FIRE) {
                 // a hit animation only suspends the fire order, any other order abandons the attack
-                if ((*unit_it).GetOrder() != ORDER_EXPLODE || (*unit_it).GetPriorOrder() != ORDER_FIRE) {
+                if (!(*unit_it).IsFireSuspended()) {
                     UnitsManager_EndAttack(unit_it->Get());
 
                     UnitsManager_PendingAttacks.Remove(unit_it);
@@ -3359,7 +3353,7 @@ void UnitsManager_ProcessOrderAwaitScaling(UnitInfo* unit) {
 
     unit->RefreshScreen();
 
-    if (unit->GetPriorOrder() == ORDER_AWAIT_DISABLE_UNIT || unit->GetPriorOrder() == ORDER_AWAIT_STEAL_UNIT) {
+    if (unit->IsInStealthAction()) {
         UnitsManager_CombatEffectsActive = true;
     }
 
@@ -4329,12 +4323,8 @@ bool UnitsManager_IsLoweringUnit(UnitInfo* unit) {
     const bool is_unloading =
         unit->GetOrder() == ORDER_UNLOAD &&
         (unit->GetOrderState() == ORDER_STATE_INIT || unit->GetOrderState() == ORDER_STATE_UNLOADING_IN_PROGRESS);
-    const bool is_suspended = (unit->GetOrder() == ORDER_DISABLE || unit->GetOrder() == ORDER_EXPLODE) &&
-                              unit->GetPriorOrder() == ORDER_UNLOAD &&
-                              (unit->GetPriorOrderState() == ORDER_STATE_INIT ||
-                               unit->GetPriorOrderState() == ORDER_STATE_UNLOADING_IN_PROGRESS);
 
-    return unit->hits > 0 && (unit->flags & MOBILE_AIR_UNIT) && (is_unloading || is_suspended);
+    return unit->hits > 0 && (unit->flags & MOBILE_AIR_UNIT) && (is_unloading || unit->IsUnloadSuspended());
 }
 
 void UnitsManager_StartClearing(UnitInfo* unit) {

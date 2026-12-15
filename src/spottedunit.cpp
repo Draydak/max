@@ -28,10 +28,6 @@
 #include "resource_manager.hpp"
 #include "teamunits.hpp"
 
-static bool SpottedUnit_IsDisabled(const UnitInfo& unit) {
-    return unit.GetOrder() == ORDER_DISABLE || (unit.GetOrder() == ORDER_IDLE && unit.GetPriorOrder() == ORDER_DISABLE);
-}
-
 // how far from its target an attacker of these values can stand
 static int32_t SpottedUnit_GetAreaReach(UnitValues* values) {
     return values->GetAttribute(ATTRIB_RANGE) + values->GetAttribute(ATTRIB_ATTACK_RADIUS);
@@ -165,7 +161,7 @@ void SpottedUnit::TakeSnapshot() {
         observed_flags |= OBSERVED_IDLE;
     }
 
-    if (SpottedUnit_IsDisabled(*unit)) {
+    if (unit->IsDisabled()) {
         observed_flags |= OBSERVED_DISABLED;
     }
 
@@ -373,7 +369,7 @@ bool SpottedUnit::IsDisabled() const {
     bool result;
 
     if (IsVisible()) {
-        result = SpottedUnit_IsDisabled(*unit);
+        result = unit->IsDisabled();
 
     } else {
         result = (observed_flags & OBSERVED_DISABLED) &&

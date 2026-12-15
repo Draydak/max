@@ -3005,7 +3005,7 @@ void UnitInfo::UpdateProduction() {
         }
     }
 
-    if (orders == ORDER_DISABLE || (orders == ORDER_IDLE && prior_orders == ORDER_DISABLE)) {
+    if (IsDisabled()) {
         if (team != PLAYER_TEAM_ALIEN) {
             // a disable that has run out stays at zero instead of wrapping around
             if (disabled_turns_remaining > 0) {

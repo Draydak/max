@@ -666,7 +666,7 @@ static void OrderLog_CheckUnit(const UnitInfo* unit, OrderLogShadow& shadow, boo
         if (OrderLog_IsStored(unit)) {
             OrderLog_Report(ORDER_LOG_ORPHAN_HELD, unit, parent->GetId(), 0, parent, is_baseline);
 
-        } else if (order == ORDER_AWAIT_SCALING && state == ORDER_STATE_SHRINK && unit->GetPriorOrder() == ORDER_IDLE) {
+        } else if (unit->IsEnteringContainer()) {
             OrderLog_Report(ORDER_LOG_ORPHAN_ENTERING, unit, parent->GetId(), 0, parent, is_baseline);
 
         } else if (order == ORDER_LAND) {

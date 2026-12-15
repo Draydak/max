@@ -285,6 +285,45 @@ public:
                (orders == ORDER_CLEAR && state == ORDER_STATE_IN_PROGRESS);
     }
 
+    // disabled on the map or stored while disabled
+    [[nodiscard]] bool IsDisabled() const noexcept {
+        return orders == ORDER_DISABLE || (orders == ORDER_IDLE && prior_orders == ORDER_DISABLE);
+    }
+
+    // shrinks to enter a container
+    [[nodiscard]] bool IsEnteringContainer() const noexcept {
+        return orders == ORDER_AWAIT_SCALING && state == ORDER_STATE_SHRINK && prior_orders == ORDER_IDLE;
+    }
+
+    // an infiltrator's steal or disable, the scaling under it included
+    [[nodiscard]] bool IsInStealthAction() const noexcept {
+        return orders == ORDER_AWAIT_STEAL_UNIT || orders == ORDER_AWAIT_DISABLE_UNIT ||
+               (orders == ORDER_AWAIT_SCALING &&
+                (prior_orders == ORDER_AWAIT_STEAL_UNIT || prior_orders == ORDER_AWAIT_DISABLE_UNIT));
+    }
+
+    // a hit's animation holds a fire order, which goes on after it
+    [[nodiscard]] bool IsFireSuspended() const noexcept {
+        return orders == ORDER_EXPLODE && prior_orders == ORDER_FIRE;
+    }
+
+    // a disable or a hit's animation holds an unload
+    [[nodiscard]] bool IsUnloadSuspended() const noexcept {
+        return (orders == ORDER_DISABLE || orders == ORDER_EXPLODE) && prior_orders == ORDER_UNLOAD &&
+               (prior_state == ORDER_STATE_INIT || prior_state == ORDER_STATE_UNLOADING_IN_PROGRESS);
+    }
+
+    // the order that the production follows: a new order once it started, the order beneath until then
+    [[nodiscard]] UnitOrderType GetProductionOrder() const noexcept {
+        return state == ORDER_STATE_INIT ? prior_orders : orders;
+    }
+
+    // switched on from a rest switched off, and the switch has not started
+    [[nodiscard]] bool IsPowerOnPending() const noexcept {
+        return orders == ORDER_POWER_ON && state == ORDER_STATE_INIT && prior_orders == ORDER_POWER_OFF &&
+               prior_state == ORDER_STATE_EXECUTING_ORDER;
+    }
+
     UnitInfo* GetFirstFromUnitList() const;
     SmartList<UnitInfo>* GetUnitList() const;
     uint32_t GetAiStateBits() const;
