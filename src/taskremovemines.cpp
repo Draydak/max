@@ -23,7 +23,6 @@
 
 #include <format>
 
-#include "access.hpp"
 #include "game_manager.hpp"
 #include "task_manager.hpp"
 #include "taskmove.hpp"
@@ -101,12 +100,7 @@ bool TaskRemoveMines::Execute(UnitInfo& unit_) {
 void TaskRemoveMines::ObtainUnit() {
     SmartPointer<TaskObtainUnits> obtain_task(new (std::nothrow) TaskObtainUnits(this, DeterminePosition()));
 
-    if (Access_GetModifiedSurfaceType(target->grid_x, target->grid_y) == SURFACE_TYPE_LAND) {
-        obtain_task->AddUnit(MINELAYR);
-
-    } else {
-        obtain_task->AddUnit(SEAMNLYR);
-    }
+    obtain_task->AddUnit(UnitsManager_GetMineLayerType(target->GetUnitType()));
 
     TaskManager.AppendTask(*obtain_task);
 }

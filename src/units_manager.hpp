@@ -90,6 +90,15 @@ void UnitsManager_SetInitialMining(UnitInfo* unit, int32_t grid_x, int32_t grid_
 void UnitsManager_StartBuild(UnitInfo* unit);
 bool UnitsManager_IsUnitUnderWater(UnitInfo* unit);
 bool UnitsManager_IsUnitUnderWater(ResourceID unit_type, Point position);
+
+/* The mine type that a unit of the type lays and picks up, INVALID_ID for a unit type that lays no mines.
+ */
+ResourceID UnitsManager_GetMineType(ResourceID unit_type);
+
+/* The first unit type that lays and picks up mines of the type, INVALID_ID for a type that no unit type lays.
+ */
+ResourceID UnitsManager_GetMineLayerType(ResourceID mine_type);
+
 void UnitsManager_UpdateConnectors(UnitInfo* unit);
 void UnitsManager_RecountBuiltStatistics();
 void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty = false);

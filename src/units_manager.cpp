@@ -2139,6 +2139,41 @@ bool UnitsManager_IsUnitUnderWater(ResourceID unit_type, Point position) {
     return result;
 }
 
+ResourceID UnitsManager_GetMineType(ResourceID unit_type) {
+    ResourceID result;
+
+    switch (unit_type) {
+        case MINELAYR: {
+            result = LANDMINE;
+        } break;
+
+        case SEAMNLYR: {
+            result = SEAMINE;
+        } break;
+
+        default: {
+            result = INVALID_ID;
+        } break;
+    }
+
+    return result;
+}
+
+ResourceID UnitsManager_GetMineLayerType(ResourceID mine_type) {
+    ResourceID result = INVALID_ID;
+
+    if (mine_type != INVALID_ID) {
+        for (ResourceID unit_type = UNIT_START; unit_type < UNIT_END && result == INVALID_ID;
+             unit_type = static_cast<ResourceID>(unit_type + 1)) {
+            if (UnitsManager_GetMineType(unit_type) == mine_type) {
+                result = unit_type;
+            }
+        }
+    }
+
+    return result;
+}
+
 void UnitsManager_RecountBuiltStatistics() {
     for (auto& team_info : UnitsManager_TeamInfo) {
         team_info.stats_factories_built = 0;

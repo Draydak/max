@@ -4565,8 +4565,9 @@ void UnitInfo::ReturnToConstructionSite(UnitInfo* building) {
 }
 
 void UnitInfo::PlaceMine() {
-    if ((unit_type == MINELAYR || unit_type == SEAMNLYR) && storage > 0) {
-        ResourceID mine_type{(unit_type == SEAMNLYR) ? SEAMINE : LANDMINE};
+    const ResourceID mine_type{UnitsManager_GetMineType(unit_type)};
+
+    if (mine_type != INVALID_ID && storage > 0) {
         bool is_found{false};
 
         {
@@ -4624,9 +4625,10 @@ void UnitInfo::PlaceMine() {
 }
 
 void UnitInfo::PickUpMine() {
-    if ((unit_type == MINELAYR || unit_type == SEAMNLYR) && storage < GetBaseValues()->GetAttribute(ATTRIB_STORAGE)) {
+    const ResourceID mine_type{UnitsManager_GetMineType(unit_type)};
+
+    if (mine_type != INVALID_ID && storage < GetBaseValues()->GetAttribute(ATTRIB_STORAGE)) {
         SmartPointer<UnitInfo> mine;
-        ResourceID mine_type{(unit_type == SEAMNLYR) ? SEAMINE : LANDMINE};
         const auto units = Hash_MapHash[Point(grid_x, grid_y)];
 
         if (units) {
