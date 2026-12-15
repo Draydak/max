@@ -40,7 +40,18 @@ void Ai_BeginTurn(uint16_t team);
 void Ai_Init();
 void Ai_CheckEndTurn();
 void Ai_ClearTasksPendingFlags();
+
+#if !defined(NDEBUG)
+/* Counts a computer team's end turn sweep and stops a run of computers alone at a stuck turn, whose sweeps run into
+ * the hundreds.
+ */
+void Ai_CountEndTurnSweep();
+
+/* Logs the turn's end turn sweeps, the last pending event and the end turn state of each computer team.
+ */
 void Ai_LogTurnTimeout();
+#endif /* !defined(NDEBUG) */
+
 void Ai_FileLoad(SmartFileReader& file);
 void Ai_FileSave(SmartFileWriter& file);
 void Ai_SelectStartingPosition(uint16_t team);

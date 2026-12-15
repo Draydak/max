@@ -169,7 +169,6 @@ class AiPlayer {
     bool CheckAttacks();
     void RegisterReadyAndAbleUnits(SmartList<UnitInfo>* units);
     bool AreActionsPending();
-    bool IsDemoMode();
     void RegisterIdleUnits();
     static int32_t GetTotalProjectedDamage(const SpottedUnit& target, int32_t caution_level, uint16_t team,
                                            SmartList<UnitInfo>* units);
@@ -231,6 +230,11 @@ public:
     void ChangeTasksPendingFlag(bool value);
     bool CheckEndTurn();
     void LogEndTurnState() const;
+
+    /* Whether computers play the game alone, without a player or a remote team.
+     */
+    static bool IsDemoMode();
+
     bool CreateBuilding(ResourceID unit_type, Point position, Task* task);
     void Init(uint16_t team);
     int32_t GetPredictedAttack(const SpottedUnit& target, int32_t caution_level);

@@ -45,6 +45,15 @@ static AiReactionStateType Ai_AiReactionState = AI_REACTION_STATE_IDLE;
 // the last event that kept the computers from ending their turns, for the log of a turn that runs out of time
 static const char* Ai_LastPendingEvent = "none";
 
+#if !defined(NDEBUG)
+// a turn of computers runs up to two hundred end turn sweeps of all teams, a stuck turn whose sweeps restart the end
+// turn checks runs them until the turn timer
+static constexpr uint32_t Ai_EndTurnSweepLimit = 400;
+
+static uint32_t Ai_EndTurnSweepCount;
+static int32_t Ai_EndTurnSweepCountedTurn = -1;
+#endif /* !defined(NDEBUG) */
+
 static bool Ai_IsValidStartingPosition(Rect* bounds);
 static bool Ai_IsSafeStartingPosition(int32_t grid_x, int32_t grid_y, uint16_t team);
 static bool Ai_AreThereActiveCombatEffects();
@@ -281,15 +290,52 @@ void Ai_ClearTasksPendingFlags() {
     }
 }
 
-void Ai_LogTurnTimeout() {
-    AILOG(log, "Turn timer ran out, last pending event: {}.", Ai_LastPendingEvent);
-
+#if !defined(NDEBUG)
+/* Logs the end turn state of each computer team.
+ */
+static void Ai_LogEndTurnStates() {
     for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
         if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
             AiPlayer_Teams[team].LogEndTurnState();
         }
     }
 }
+
+/* Starts the count of end turn sweeps anew in a new turn.
+ */
+static void Ai_SyncEndTurnSweepCount() {
+    if (Ai_EndTurnSweepCountedTurn != GameManager_TurnCounter) {
+        Ai_EndTurnSweepCount = 0;
+        Ai_EndTurnSweepCountedTurn = GameManager_TurnCounter;
+    }
+}
+
+void Ai_CountEndTurnSweep() {
+    Ai_SyncEndTurnSweepCount();
+
+    ++Ai_EndTurnSweepCount;
+
+    const bool is_end_turn_sweep_loop = Ai_EndTurnSweepCount == Ai_EndTurnSweepLimit && AiPlayer::IsDemoMode();
+
+    if (is_end_turn_sweep_loop) {
+        AILOG(log, "Sweep loop: {} end turn sweeps in turn {}, last pending event: {}.", Ai_EndTurnSweepCount,
+              GameManager_TurnCounter, Ai_LastPendingEvent);
+
+        Ai_LogEndTurnStates();
+    }
+
+    SDL_assert(!is_end_turn_sweep_loop);
+}
+
+void Ai_LogTurnTimeout() {
+    Ai_SyncEndTurnSweepCount();
+
+    AILOG(log, "Turn timer ran out after {} end turn sweeps, last pending event: {}.", Ai_EndTurnSweepCount,
+          Ai_LastPendingEvent);
+
+    Ai_LogEndTurnStates();
+}
+#endif /* !defined(NDEBUG) */
 
 int32_t Ai_DetermineCautionLevel(UnitInfo* unit) {
     int32_t result;
