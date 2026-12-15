@@ -427,15 +427,6 @@ void TaskManager::ClearUnitTasksAndRemindAvailable(UnitInfo* unit, bool priority
     }
 }
 
-/* Whether the factory holds the unit it finished, which leaves before the factory builds again.
- */
-static bool TaskManager_IsHoldingFinishedUnit(UnitInfo* factory) {
-    const UnitInfo* const unit = factory->GetParent();
-
-    return unit && unit->GetParent() == factory && unit->GetOrder() == ORDER_IDLE &&
-           unit->GetOrderState() == ORDER_STATE_STORE;
-}
-
 void TaskManager::FindTaskForUnit(UnitInfo* unit) {
     if (UnitsManager_TeamInfo[unit->team].team_type == TEAM_TYPE_COMPUTER) {
         if (!(unit->flags & STATIONARY) || unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO) ||
@@ -462,9 +453,8 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
 #endif /* !defined(NDEBUG) */
 
                 {
-                    /* in case a builder unit is blocked from activating another unit is disabled
-                     * make sure to restore operating states in a way to be able to continue the
-                     * requested activation later
+                    /* the container of a unit that waits for its activation gets no task, so the activation can go
+                     * on later
                      */
                     auto client{unit->GetParent()};
 
@@ -475,22 +465,16 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
                             auto activate_task{dynamic_cast<TaskActivate*>(client_task)};
 
                             if (activate_task->GetContainer() == unit) {
-                                if (unit->GetOrder() == ORDER_HALT_BUILDING_2) {
-                                    UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_UNIT_READY);
-                                }
-
                                 return;
                             }
                         }
                     }
                 }
 
-                if (TaskManager_IsHoldingFinishedUnit(unit)) {
-                    if (unit->GetOrder() == ORDER_HALT_BUILDING_2) {
-                        UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_UNIT_READY);
-                    }
-
-                    if (!unit->GetParent()->GetTask() && unit->GetOrderState() == ORDER_STATE_UNIT_READY) {
+                // a factory builds again only after its finished unit has left, by the unit's own task or by a new
+                // create unit task
+                if ((unit->flags & STATIONARY) && unit->IsHoldingFinishedUnit()) {
+                    if (!unit->GetParent()->GetTask()) {
                         Task* const manager = AiPlayer_Teams[unit->team].FindManager(Point(unit->grid_x, unit->grid_y));
 
                         if (manager) {

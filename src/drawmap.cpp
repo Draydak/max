@@ -758,7 +758,7 @@ void DrawMap_RenderNamesDisplay(UnitInfo* unit) {
     } else if (unit->GetOrderState() == ORDER_STATE_UNIT_READY) {
         UnitInfo* parent = unit->GetParent();
 
-        if (parent) {
+        if (unit->IsHoldingFinishedUnit()) {
             sprintf(text, DrawMap_UnitCompletionLabels[ResourceManager_GetUnit(parent->GetUnitType()).GetGender()],
                     ResourceManager_GetUnit(parent->GetUnitType()).GetSingularName().data());
 

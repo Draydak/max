@@ -4680,7 +4680,7 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
             if (parent->GetOrderState() == ORDER_STATE_SELECT_SITE) {
                 GameManager_SelectBuildSite(&*parent);
 
-            } else {
+            } else if (!parent->IsHoldingFinishedUnit()) {
                 do {
                     parent->CancelBuilding();
                 } while (parent->GetOrder() == ORDER_HALT_BUILDING);

@@ -5947,7 +5947,7 @@ int32_t GameManager_GetBuilderUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_
     int32_t result;
 
     if (unit1->GetOrderState() == ORDER_STATE_UNIT_READY) {
-        if (unit1->GetParent() && GameManager_IsUnitNextToPosition(unit1->GetParent(), grid_x, grid_y) &&
+        if (unit1->IsHoldingFinishedUnit() && GameManager_IsUnitNextToPosition(unit1->GetParent(), grid_x, grid_y) &&
             Access_IsAccessible(unit1->GetUnitType(), GameManager_PlayerTeam, grid_x, grid_y,
                                 AccessModifier_SameClassBlocks)) {
             result = CURSOR_UNIT_GO;
@@ -8000,7 +8000,7 @@ void GameManager_DrawBuilderUnitStatusMessage(UnitInfo* unit) {
     if (unit->GetUnitType() == BULLDOZR) {
         string.Sprintf(80, _(af4a), unit->build_time);
 
-    } else if (unit->GetOrderState() == ORDER_STATE_UNIT_READY) {
+    } else if (unit->IsHoldingFinishedUnit()) {
         const Unit& base_unit1 = ResourceManager_GetUnit(unit->GetUnitType());
         const Unit& base_unit2 = ResourceManager_GetUnit(unit->GetParent()->GetUnitType());
 

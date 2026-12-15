@@ -269,6 +269,16 @@ public:
                (orders == ORDER_CLEAR && state == ORDER_STATE_IN_PROGRESS);
     }
 
+    // the finished unit waits for its builder, inside a factory until it is placed or on its site until the builder
+    // leaves
+    [[nodiscard]] bool IsHoldingFinishedUnit() const noexcept {
+        const UnitInfo* const unit = GetParent();
+
+        return orders == ORDER_BUILD && state == ORDER_STATE_UNIT_READY && unit && unit->GetParent() == this &&
+               unit->orders == ORDER_IDLE &&
+               (unit->state == ORDER_STATE_STORE || unit->state == ORDER_STATE_BUILDING_READY);
+    }
+
     // disabled on the map or stored while disabled
     [[nodiscard]] bool IsDisabled() const noexcept {
         return orders == ORDER_DISABLE || (orders == ORDER_IDLE && prior_orders == ORDER_DISABLE);
