@@ -321,6 +321,7 @@ static bool GameManager_DebugDelayedEndTurn(SmartList<UnitInfo>& units);
 static void GameManager_ProcessKey();
 static int32_t GameManager_GetBuilderUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
 static int32_t GameManager_GetAirUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
+static bool GameManager_IsActivationAdmitted(UnitInfo* unit);
 static UnitInfo* GameManager_GetTransferPartner(UnitInfo* unit, UnitInfo* chosen_unit);
 static int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
 static bool GameManager_IsValidTransferTarget(UnitInfo* unit1, UnitInfo* unit2);
@@ -6058,7 +6059,7 @@ int32_t GameManager_GetAirUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t gr
 
     parent = unit1->GetParent();
 
-    if (parent != nullptr && GameManager_IsUnitNextToPosition(parent, grid_x, grid_y) &&
+    if (GameManager_IsActivationAdmitted(unit1) && GameManager_IsUnitNextToPosition(parent, grid_x, grid_y) &&
         Access_IsAccessible(unit1->GetUnitType(), GameManager_PlayerTeam, grid_x, grid_y,
                             AccessModifier_SameClassBlocks)) {
         if ((unit1->flags & MOBILE_AIR_UNIT) && parent->grid_x <= grid_x && (parent->grid_x) + 1 >= grid_x &&
@@ -6077,6 +6078,16 @@ int32_t GameManager_GetAirUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t gr
     }
 
     return result;
+}
+
+/* Whether the player can have the container of the stored unit activate it: the container takes the player's orders
+ * and the unit is ready to leave.
+ */
+bool GameManager_IsActivationAdmitted(UnitInfo* unit) {
+    const UnitInfo* const parent = unit->GetParent();
+
+    return parent && OrderGate_Admit(parent, ORDER_ISSUER_PLAYER, GameManager_PlayerTeam) &&
+           UnitsManager_IsReadyToLeave(unit);
 }
 
 /* Gives the unit that a transfer from the unit to the chosen unit goes to: the chosen unit, or for a mobile unit that
@@ -7047,15 +7058,17 @@ void GameManager_ProcessInput() {
                                         } break;
 
                                         case CURSOR_ACTIVATE: {
-                                            UnitInfo* parent = GameManager_SelectedUnit->GetParent();
+                                            if (GameManager_IsActivationAdmitted(&*GameManager_SelectedUnit)) {
+                                                UnitInfo* parent = GameManager_SelectedUnit->GetParent();
 
-                                            parent->move_to_grid_x = GameManager_MousePosition.x;
-                                            parent->move_to_grid_y = GameManager_MousePosition.y;
+                                                parent->move_to_grid_x = GameManager_MousePosition.x;
+                                                parent->move_to_grid_y = GameManager_MousePosition.y;
 
-                                            parent->SetParent(&*GameManager_SelectedUnit);
+                                                parent->SetParent(&*GameManager_SelectedUnit);
 
-                                            UnitsManager_SetNewOrder(parent, ORDER_ACTIVATE,
-                                                                     ORDER_STATE_EXECUTING_ORDER);
+                                                UnitsManager_SetNewOrder(parent, ORDER_ACTIVATE,
+                                                                         ORDER_STATE_EXECUTING_ORDER);
+                                            }
                                         } break;
 
                                         case CURSOR_MAP2: {

@@ -4055,7 +4055,13 @@ void UnitsManager_BuildNext(UnitInfo* unit) {
 }
 
 bool UnitsManager_IsAircraftReadyToLeave(const UnitInfo* unit) {
-    return (unit->flags & MOBILE_AIR_UNIT) && unit->speed > 0;
+    return (unit->flags & MOBILE_AIR_UNIT) && unit->speed > 0 && !unit->IsDisabled();
+}
+
+/* Whether a stored unit may leave its container now: an aircraft needs speed left and no disable.
+ */
+bool UnitsManager_IsReadyToLeave(const UnitInfo* unit) {
+    return !(unit->flags & MOBILE_AIR_UNIT) || UnitsManager_IsAircraftReadyToLeave(unit);
 }
 
 void UnitsManager_ActivateUnit(UnitInfo* unit) {
@@ -4107,7 +4113,7 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
 
             UnitsManager_UpdateMapHash(client.Get(), unit->move_to_grid_x, unit->move_to_grid_y);
 
-            client->SetOrder(ORDER_AWAIT);
+            client->SetOrder(client->IsDisabled() ? ORDER_DISABLE : ORDER_AWAIT);
             client->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
 
             client->SetSpriteFrameForTerrain(unit->move_to_grid_x, unit->move_to_grid_y);

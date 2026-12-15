@@ -57,6 +57,7 @@ static void RepairShopMenu_OnClick_DownArrow(ButtonID bid, intptr_t value);
 static void RepairShopMenu_OnClick_Help(ButtonID bid, intptr_t value);
 
 static void RepairShopMenu_ProcessOrders(UnitInfo* unit, uint8_t order, bool process_tick);
+static bool RepairShopMenu_IsShopUsable(const UnitInfo* shop);
 
 class RepairShopMenu;
 
@@ -599,7 +600,8 @@ void RepairShopMenu::Run() {
 
         GameManager_ProcessState(false);
 
-        if (GameManager_RequestMenuExit || key == GNW_KB_KEY_ESCAPE || key == GNW_KB_KEY_KP_ENTER) {
+        if (GameManager_RequestMenuExit || !RepairShopMenu_IsShopUsable(&*repairshop) || key == GNW_KB_KEY_ESCAPE ||
+            key == GNW_KB_KEY_KP_ENTER) {
             RepairShopMenu_OnClick_Done(0, reinterpret_cast<intptr_t>(this));
         }
     }
@@ -655,9 +657,7 @@ bool RepairShopMenu::IsUpgradeViable(UnitInfo* target_unit) {
     return materials.raw >= target_unit->GetUpgradeCost();
 }
 
-bool RepairShopMenu::IsActivateViable(UnitInfo* target_unit) {
-    return (!(target_unit->flags & MOBILE_AIR_UNIT) || target_unit->speed > 0);
-}
+bool RepairShopMenu::IsActivateViable(UnitInfo* target_unit) { return UnitsManager_IsReadyToLeave(target_unit); }
 
 void RepairShopMenu::Activate(UnitInfo* target_unit) {
     Deinit();
@@ -740,7 +740,7 @@ void RepairShopSlot_OnClick_Activate(ButtonID bid, intptr_t value) {
 
     slot = reinterpret_cast<RepairShopSlot*>(value);
 
-    if (slot->client != nullptr) {
+    if (slot->client != nullptr && slot->menu->IsActivateViable(&*slot->client)) {
         slot->menu->Activate(&*slot->client);
     }
 }
@@ -809,13 +809,15 @@ void RepairShopMenu_OnClick_ActivateAll(ButtonID bid, intptr_t value) {
     }
 
     for (auto it = shop->units.Begin(), it_end = shop->units.End(); it != it_end; ++it) {
-        units.PushBack(*it);
+        if (shop->IsActivateViable(it->Get())) {
+            units.PushBack(*it);
+        }
     }
 
     shop->Deinit();
 
-    for (int32_t i = 0; i < 8 && units.GetCount() > 0; i += 2) {
-        for (int32_t j = 0; j < limit && units.GetCount() > 0; ++j) {
+    for (int32_t i = 0; i < 8 && units.GetCount() > 0 && RepairShopMenu_IsShopUsable(&*unit); i += 2) {
+        for (int32_t j = 0; j < limit && units.GetCount() > 0 && RepairShopMenu_IsShopUsable(&*unit); ++j) {
             point += DIRECTION_OFFSETS[i];
 
             if (Access_IsInsideBounds(&bounds, &point)) {
@@ -968,6 +970,12 @@ void RepairShopMenu_OnClick_Help(ButtonID bid, intptr_t value) {
             HelpMenu_Menu("TRANSFER_SETUP", WINDOW_MAIN_WINDOW);
         } break;
     }
+}
+
+/* Whether the shop still serves the player, which it does not once it is disabled or changes teams.
+ */
+bool RepairShopMenu_IsShopUsable(const UnitInfo* shop) {
+    return !shop->IsDisabled() && shop->team == GameManager_PlayerTeam;
 }
 
 void RepairShopMenu_ProcessOrders(UnitInfo* unit, uint8_t order, bool process_tick) {
