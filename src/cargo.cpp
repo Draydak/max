@@ -88,11 +88,14 @@ int32_t Cargo_GetMiningFactor(const uint16_t team) {
 }
 
 Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
-    uint8_t orders;
+    return Cargo_GetNetProductionByOrder(unit, current_order ? unit->GetOrder() : unit->GetProductionOrder());
+}
+
+/* The net production of the unit as it would be under the order.
+ */
+Cargo Cargo_GetNetProductionByOrder(UnitInfo* const unit, const UnitOrderType order) {
     int32_t difficulty_factor;
     Cargo cargo;
-
-    orders = current_order ? unit->GetOrder() : unit->GetProductionOrder();
 
     switch (unit->GetUnitType()) {
         case SHIPYARD:
@@ -100,7 +103,7 @@ Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
         case LANDPLT:
         case TRAINHAL:
         case AIRPLT: {
-            if (orders == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_UNIT_READY) {
+            if (order == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_UNIT_READY) {
                 Cargo_ApplyUnitConsumption(unit->GetUnitType(), unit->GetMaxAllowedBuildRate(), cargo);
             }
         } break;
@@ -111,14 +114,14 @@ Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
         case HABITAT:
         case RESEARCH:
         case GREENHSE: {
-            if (orders == ORDER_POWER_ON) {
+            if (order == ORDER_POWER_ON) {
                 Cargo_ApplyUnitConsumption(unit->GetUnitType(), 1, cargo);
             }
 
         } break;
 
         case MININGST: {
-            if (orders == ORDER_POWER_ON || orders == ORDER_NEW_ALLOCATE) {
+            if (order == ORDER_POWER_ON || order == ORDER_NEW_ALLOCATE) {
                 difficulty_factor = Cargo_GetMiningFactor(unit->team);
 
                 cargo.gold += (unit->gold_mining * difficulty_factor) / 4;

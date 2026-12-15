@@ -789,8 +789,7 @@ void UnitsManager_PerformAction(UnitInfo* unit) {
 
         order = unit->GetOrder();
 
-        unit->SetOrder(unit->GetPriorOrder());
-        unit->SetOrderState(unit->GetPriorOrderState());
+        unit->DropOrder();
 
         if (order == ORDER_MOVE_TO_ATTACK) {
             UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_ATTACK, ORDER_STATE_INIT);
@@ -1641,8 +1640,7 @@ void UnitsManager_StartBuild(UnitInfo* unit) {
         unit->move_to_grid_y = unit->grid_y;
     }
 
-    unit->SetOrder(unit->GetPriorOrder());
-    unit->SetOrderState(unit->GetPriorOrderState());
+    unit->DropOrder();
 
     unit->BuildOrder();
 
@@ -2092,8 +2090,7 @@ void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, cons
 
         if (order == ORDER_EXPLODE || unit->GetOrder() != ORDER_FIRE) {
             if (unit->GetOrder() != ORDER_NEW_ALLOCATE) {
-                unit->SetPriorOrder(unit->GetOrder());
-                unit->SetPriorOrderState(unit->GetOrderState());
+                unit->PushOrder();
             }
 
             unit->SetOrder(order);
@@ -3638,8 +3635,7 @@ void UnitsManager_ProcessEconomyOrders(uint16_t team) {
 void UnitsManager_ActivateEngineer(UnitInfo* unit) {
     Access_DestroyUtilities(unit->grid_x, unit->grid_y, false, false, false, false);
 
-    unit->SetPriorOrder(ORDER_AWAIT);
-    unit->SetPriorOrderState(ORDER_STATE_EXECUTING_ORDER);
+    unit->SetOrderBeneath(ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
     unit->SetOrder(ORDER_MOVE);
     unit->SetOrderState(ORDER_STATE_INIT);
     unit->GetParent()->SetParent(unit);

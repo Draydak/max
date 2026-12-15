@@ -407,8 +407,7 @@ void Remote_OrderProcessor1_Read(UnitInfo* unit, NetPacket& packet) {
 
     unit->SetOrder(order);
     unit->SetOrderState(order_state);
-    unit->SetPriorOrder(prior_order);
-    unit->SetPriorOrderState(prior_order_state);
+    unit->SetOrderBeneath(prior_order, prior_order_state);
 }
 
 void Remote_OrderProcessor2_Write(UnitInfo* unit, NetPacket& packet) {

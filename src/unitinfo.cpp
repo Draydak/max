@@ -3016,8 +3016,7 @@ void UnitInfo::UpdateProduction() {
                 SmartPointer<UnitInfo> unit_copy = MakeCopy();
 
                 if (orders == ORDER_IDLE) {
-                    prior_orders = ORDER_AWAIT;
-                    prior_state = ORDER_STATE_EXECUTING_ORDER;
+                    SetOrderBeneath(ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
 
                 } else {
                     RestoreOrders();
@@ -3025,8 +3024,7 @@ void UnitInfo::UpdateProduction() {
                     // a hit during the disable left DISABLE as the order to go back to, which RestoreOrders() keeps
                     // for the power switched building types
                     if (orders == ORDER_DISABLE) {
-                        prior_orders = ORDER_POWER_OFF;
-                        prior_state = ORDER_STATE_EXECUTING_ORDER;
+                        SetOrderBeneath(ORDER_POWER_OFF, ORDER_STATE_EXECUTING_ORDER);
 
                         RestoreOrders();
                     }
@@ -3835,6 +3833,29 @@ void UnitInfo::RestoreOrders() {
     state = prior_state;
 
     ORDER_LOG_WRITE(this);
+}
+
+/* Keeps the order as the one to go back to, under a new order.
+ */
+void UnitInfo::PushOrder() noexcept {
+    prior_orders = orders;
+    prior_state = state;
+}
+
+/* Ends the order and goes back to the order beneath as it is.
+ */
+void UnitInfo::DropOrder() noexcept {
+    orders = prior_orders;
+    state = prior_state;
+
+    ORDER_LOG_WRITE(this);
+}
+
+/* Sets the order to go back to.
+ */
+void UnitInfo::SetOrderBeneath(const UnitOrderType order, const UnitOrderStateType order_state) noexcept {
+    prior_orders = order;
+    prior_state = order_state;
 }
 
 void UnitInfo::AddDelayedTask(Task* task) { delayed_tasks.PushBack(*task); }
@@ -5009,14 +5030,6 @@ UnitOrderType UnitInfo::SetOrder(const UnitOrderType order) noexcept {
 
 [[nodiscard]] UnitOrderType UnitInfo::GetPriorOrder() const noexcept { return prior_orders; }
 
-UnitOrderType UnitInfo::SetPriorOrder(const UnitOrderType order) noexcept {
-    auto previous_order{this->prior_orders};
-
-    this->prior_orders = order;
-
-    return previous_order;
-}
-
 UnitOrderStateType UnitInfo::GetOrderState() const noexcept { return state; }
 
 UnitOrderStateType UnitInfo::SetOrderState(const UnitOrderStateType order_state) noexcept {
@@ -5030,14 +5043,6 @@ UnitOrderStateType UnitInfo::SetOrderState(const UnitOrderStateType order_state)
 }
 
 UnitOrderStateType UnitInfo::GetPriorOrderState() const noexcept { return prior_state; }
-
-UnitOrderStateType UnitInfo::SetPriorOrderState(const UnitOrderStateType order_state) noexcept {
-    auto previous_order_state{this->prior_state};
-
-    this->prior_state = order_state;
-
-    return previous_order_state;
-}
 
 void UnitInfo::CheckIfDestroyed() {
     if (hits == 0) {

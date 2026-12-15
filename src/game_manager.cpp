@@ -3629,8 +3629,7 @@ void GameManager_SelectBuildSite(UnitInfo* unit) {
         GameManager_TempTape = nullptr;
 
         unit->GetBuildList().Clear();
-        unit->SetOrder(unit->GetPriorOrder());
-        unit->SetOrderState(unit->GetPriorOrderState());
+        unit->DropOrder();
 
     } else {
         unit->move_to_grid_x = unit->grid_x;
@@ -4276,8 +4275,7 @@ void GameManager_SetUnitOrder(const UnitOrderType order, const UnitOrderStateTyp
     unit->move_to_grid_y = grid_y;
 
     if (unit->HasMoveOrder()) {
-        unit->SetOrder(unit->GetPriorOrder());
-        unit->SetOrderState(unit->GetPriorOrderState());
+        unit->DropOrder();
     }
 
     if (order == ORDER_MOVE_TO_UNIT) {
@@ -7600,18 +7598,7 @@ void GameManager_DrawInfoDisplayType2(UnitInfo* unit) {
                     power_need -= cargo.power;
                 }
 
-                const bool upgrade_all =
-                    (*it).GetOrder() == ORDER_UPGRADE && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER;
-
-                if (upgrade_all) {
-                    (*it).SetPriorOrder((*it).SetOrder((*it).GetPriorOrder()));
-                }
-
-                cargo = Cargo_GetNetProduction(it->Get());
-
-                if (upgrade_all) {
-                    (*it).SetPriorOrder((*it).SetOrder((*it).GetPriorOrder()));
-                }
+                cargo = Cargo_GetNetProductionByOrder(it->Get(), (*it).GetDisplayedProductionOrder());
 
                 if (cargo.power >= 0) {
                     current_power_need += cargo.power;
@@ -7672,18 +7659,7 @@ void GameManager_DrawInfoDisplayType1(UnitInfo* unit) {
                     life_need -= cargo.life;
                 }
 
-                const bool upgrade_all =
-                    (*it).GetOrder() == ORDER_UPGRADE && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER;
-
-                if (upgrade_all) {
-                    (*it).SetPriorOrder((*it).SetOrder((*it).GetPriorOrder()));
-                }
-
-                cargo = Cargo_GetNetProduction(it->Get());
-
-                if (upgrade_all) {
-                    (*it).SetPriorOrder((*it).SetOrder((*it).GetPriorOrder()));
-                }
+                cargo = Cargo_GetNetProductionByOrder(it->Get(), (*it).GetDisplayedProductionOrder());
 
                 if (cargo.life >= 0) {
                     current_life_need += cargo.life;

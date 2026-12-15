@@ -203,14 +203,6 @@ public:
     [[nodiscard]] UnitOrderType GetPriorOrder() const noexcept;
 
     /**
-     * Set prior order of unit. The current order is not changed.
-     *
-     * \param order one of the UnitOrderType enum values.
-     * \returns the previous value of the prior unit order.
-     */
-    UnitOrderType SetPriorOrder(UnitOrderType order) noexcept;
-
-    /**
      * Get the current order state of unit.
      *
      * \returns one of the UnitOrderStateType enum values.
@@ -231,14 +223,6 @@ public:
      * \returns one of the UnitOrderStateType enum values.
      */
     [[nodiscard]] UnitOrderStateType GetPriorOrderState() const noexcept;
-
-    /**
-     * Set prior order state of unit. The current order state is not changed.
-     *
-     * \param order_state one of the UnitOrderStateType enum values.
-     * \returns the previous value of the prior unit order state.
-     */
-    UnitOrderStateType SetPriorOrderState(UnitOrderStateType order_state) noexcept;
 
     static FileObject* Allocate() noexcept;
     uint32_t GetTypeIndex() const;
@@ -318,6 +302,11 @@ public:
         return state == ORDER_STATE_INIT ? prior_orders : orders;
     }
 
+    // the production order as the info display shows it, an upgrade of all units of a type by the order beneath
+    [[nodiscard]] UnitOrderType GetDisplayedProductionOrder() const noexcept {
+        return (orders == ORDER_UPGRADE && state == ORDER_STATE_EXECUTING_ORDER) ? prior_orders : GetProductionOrder();
+    }
+
     // switched on from a rest switched off, and the switch has not started
     [[nodiscard]] bool IsPowerOnPending() const noexcept {
         return orders == ORDER_POWER_ON && state == ORDER_STATE_INIT && prior_orders == ORDER_POWER_OFF &&
@@ -374,6 +363,9 @@ public:
     void StopMove();
     void BlockedOnPathRequest(bool mode = true, bool skip_notification = false);
     void RestoreOrders();
+    void PushOrder() noexcept;
+    void DropOrder() noexcept;
+    void SetOrderBeneath(UnitOrderType order, UnitOrderStateType order_state) noexcept;
     void FollowUnit();
     void InitStealthStatus();
     void Draw(uint16_t team);
