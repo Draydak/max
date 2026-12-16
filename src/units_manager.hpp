@@ -103,7 +103,9 @@ ResourceID UnitsManager_GetMineLayerType(ResourceID mine_type);
 
 void UnitsManager_UpdateConnectors(UnitInfo* unit);
 void UnitsManager_RecountBuiltStatistics();
+bool UnitsManager_IsLiving(const UnitInfo* unit);
 void UnitsManager_LetGo(UnitInfo* unit);
+void UnitsManager_LandMissile(UnitInfo* missile);
 void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty = false);
 SmartPointer<UnitInfo> UnitsManager_DeployUnit(ResourceID unit_type, uint16_t team, Complex* complex, int32_t grid_x,
                                                int32_t grid_y, uint8_t unit_angle, bool is_existing_unit = false,

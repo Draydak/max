@@ -2228,6 +2228,12 @@ bool Access_IsValidAttackTarget(UnitInfo* attacker, UnitInfo* target) {
 }
 
 UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y, bool mode) {
+    return Access_GetAttackTarget(unit, unit->team, grid_x, grid_y, mode);
+}
+
+/* The enemy of the team on the cell that the unit's shot hits.
+ */
+UnitInfo* Access_GetAttackTarget(UnitInfo* unit, uint16_t team, int32_t grid_x, int32_t grid_y, bool mode) {
     UnitInfo* result{nullptr};
     bool normal_unit{false};
 
@@ -2237,7 +2243,7 @@ UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y,
         if (units) {
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-                if ((*it).team == unit->team) {
+                if ((*it).team == team) {
                     if (!((*it).flags & MISSILE_UNIT)) {
                         normal_unit = true;
                     }
@@ -2246,10 +2252,10 @@ UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y,
                            (*it).GetOrderState() != ORDER_STATE_DESTROY && (*it).GetOrder() != ORDER_IDLE &&
                            Access_IsValidAttackTarget(unit, it->Get(), Point(grid_x, grid_y))) {
                     if (mode) {
-                        (*it).SpotByTeam(unit->team);
+                        (*it).SpotByTeam(team);
                     }
 
-                    if ((*it).IsVisibleToTeam(unit->team)) {
+                    if ((*it).IsVisibleToTeam(team)) {
                         result = it->Get();
                         break;
                     }
@@ -2305,7 +2311,7 @@ void Access_TriggerEnemyMine(uint16_t team, int32_t grid_x, int32_t grid_y) {
     }
 }
 
-UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, int32_t grid_x, int32_t grid_y) {
+UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, uint16_t team, int32_t grid_x, int32_t grid_y) {
     UnitInfo* result;
 
     result = nullptr;
@@ -2316,7 +2322,7 @@ UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, int32_t grid_x, int32_t grid_y
         if (units) {
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-                if ((*it).team != unit->team && !(*it).IsVisibleToTeam(unit->team) && (*it).GetOrder() != ORDER_IDLE &&
+                if ((*it).team != team && !(*it).IsVisibleToTeam(team) && (*it).GetOrder() != ORDER_IDLE &&
                     Access_IsValidAttackTarget(unit, it->Get())) {
                     result = it->Get();
                     break;

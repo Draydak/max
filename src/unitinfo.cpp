@@ -1582,7 +1582,11 @@ void UnitInfo::RemoveDelayedTasks() {
     delayed_tasks.Clear();
 }
 
-void UnitInfo::AttackUnit(UnitInfo* enemy, int32_t attack_potential, int32_t direction) {
+/* The enemy's shot hits the unit for the enemy team. Only a credited enemy gains experience from the hit, and only a
+ * credited enemy counts as an unseen attacker for a computer team that did not see it.
+ */
+void UnitInfo::AttackUnit(UnitInfo* enemy, uint16_t enemy_team, bool is_enemy_credited, int32_t attack_potential,
+                          int32_t direction) {
     int32_t attack_damage = UnitsManager_GetAttackDamage(enemy, this, attack_potential);
 
     if (hits > 0) {
@@ -1592,7 +1596,7 @@ void UnitInfo::AttackUnit(UnitInfo* enemy, int32_t attack_potential, int32_t dir
 
         damaged_this_turn = true;
 
-        if (!enemy->IsVisibleToTeam(team)) {
+        if (is_enemy_credited && !enemy->IsVisibleToTeam(team)) {
             Ai_AttackerUnseen(enemy, this);
         }
 
@@ -1626,7 +1630,7 @@ void UnitInfo::AttackUnit(UnitInfo* enemy, int32_t attack_potential, int32_t dir
         }
 
         if (team == GameManager_PlayerTeam) {
-            if (enemy->team != team) {
+            if (enemy_team != team) {
                 GameManager_NotifyEvent(this, true);
             }
 
@@ -1651,7 +1655,7 @@ void UnitInfo::AttackUnit(UnitInfo* enemy, int32_t attack_potential, int32_t dir
 
         FollowUnit();
 
-        if (UnitsManager_TeamInfo[enemy->team].team_type != TEAM_TYPE_REMOTE &&
+        if (is_enemy_credited && UnitsManager_TeamInfo[enemy->team].team_type != TEAM_TYPE_REMOTE &&
             UnitsManager_TeamInfo[enemy->team].team_type != TEAM_TYPE_ELIMINATED) {
             enemy->GainExperience(
                 (GetBaseValues()->GetAttribute(ATTRIB_TURNS) * attack_damage * 5) /
@@ -1689,14 +1693,7 @@ bool UnitInfo::ExecuteMove() {
 
         } else {
             if (flags & MISSILE_UNIT) {
-                SmartPointer<UnitInfo> parent;
-
-                parent = GetParent();
-
-                UnitsManager_EndAttack(this);
-                parent->Attack(grid_x, grid_y);
-
-                UnitsManager_DestroyUnit(this);
+                UnitsManager_LandMissile(this);
 
                 result = false;
 
@@ -2743,22 +2740,26 @@ void UnitInfo::UpdateTurretAngle(int32_t turret_angle_, bool redraw) {
     }
 }
 
-void UnitInfo::Attack(int32_t grid_x, int32_t grid_y) {
-    SmartPointer<UnitInfo> target(Access_GetAttackTarget(this, grid_x, grid_y, true));
+/* The unit's shot hits the cell for the firing team: the unit's team when it fires, its missile's team when the missile
+ * lands. The unit gains from the hit only while it lives on that team.
+ */
+void UnitInfo::Attack(int32_t grid_x, int32_t grid_y, uint16_t firing_team) {
+    const bool is_credited = team == firing_team && UnitsManager_IsLiving(this);
+    SmartPointer<UnitInfo> target(Access_GetAttackTarget(this, firing_team, grid_x, grid_y, true));
     UnitInfo* enemy = nullptr;
 
     if (!target) {
-        target = Access_GetAttackTarget2(this, grid_x, grid_y);
+        target = Access_GetAttackTarget2(this, firing_team, grid_x, grid_y);
 
         if (target) {
-            target->SetVisibleToTeam(team, true);
+            target->SetVisibleToTeam(firing_team, true);
 
         } else {
-            enemy = Access_GetTeamUnit(grid_x, grid_y, team, SELECTABLE);
+            enemy = Access_GetTeamUnit(grid_x, grid_y, firing_team, SELECTABLE);
 
             if (!enemy && unit_type != ANTIAIR && unit_type != SP_FLAK && unit_type != FASTBOAT) {
                 SmartPointer<UnitInfo> explosion =
-                    UnitsManager_DeployUnit(HITEXPLD, team, nullptr, grid_x, grid_y, 0, true);
+                    UnitsManager_DeployUnit(HITEXPLD, firing_team, nullptr, grid_x, grid_y, 0, true);
 
                 if (Access_GetModifiedSurfaceType(grid_x, grid_y) == SURFACE_TYPE_LAND) {
                     ResourceManager_GetSoundManager().PlaySfx(&*explosion, Unit::SFX_TYPE_HIT);
@@ -2780,16 +2781,16 @@ void UnitInfo::Attack(int32_t grid_x, int32_t grid_y) {
     }
 
     if (GetBaseValues()->GetAttribute(ATTRIB_ATTACK_RADIUS)) {
-        AttackAreaTargets(grid_x, grid_y);
+        AttackAreaTargets(grid_x, grid_y, firing_team, is_credited);
 
     } else if (target) {
-        target->AttackUnit(this, 0, target_angle);
+        target->AttackUnit(this, firing_team, is_credited, 0, target_angle);
 
     } else if (enemy && Access_IsValidAttackTarget(this, enemy, Point(grid_x, grid_y))) {
-        enemy->AttackUnit(this, 0, target_angle);
+        enemy->AttackUnit(this, firing_team, is_credited, 0, target_angle);
     }
 
-    if (shots == 0) {
+    if (is_credited && shots == 0) {
         targeting_mode = 0;
     }
 }
@@ -4086,10 +4087,10 @@ std::vector<UnitInfo::AreaTarget> UnitInfo::GetAreaAttackTargets(int32_t grid_x,
     return targets;
 }
 
-void UnitInfo::AttackAreaTargets(int32_t grid_x, int32_t grid_y) {
+void UnitInfo::AttackAreaTargets(int32_t grid_x, int32_t grid_y, uint16_t firing_team, bool is_credited) {
     for (const auto& target : GetAreaAttackTargets(grid_x, grid_y)) {
         target.unit->AttackUnit(
-            this, target.distance,
+            this, firing_team, is_credited, target.distance,
             UnitsManager_GetTargetAngle(target.unit->grid_x - grid_x, target.unit->grid_y - grid_y));
     }
 }
@@ -4992,7 +4993,7 @@ void UnitInfo::ProgressFire() {
 
         if (!(flags & FIRES_MISSILES)) {
             UnitsManager_EndAttack(this);
-            Attack(fire_on_grid_x, fire_on_grid_y);
+            Attack(fire_on_grid_x, fire_on_grid_y, team);
 
             UnitsManager_AddToDelayedReactionList(this);
         }

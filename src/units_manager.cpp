@@ -1415,7 +1415,7 @@ bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t
 
 /* Whether the unit has hits and is not about to be destroyed.
  */
-static bool UnitsManager_IsLiving(const UnitInfo* unit) {
+bool UnitsManager_IsLiving(const UnitInfo* unit) {
     return unit->hits > 0 && unit->GetOrderState() != ORDER_STATE_DESTROY &&
            unit->GetOrderState() != ORDER_STATE_EXPLODE;
 }
@@ -2500,6 +2500,18 @@ void UnitsManager_LetGo(UnitInfo* unit) {
         UnitsManager_LetGoOfUnit(UnitsManager_StationaryUnits, unit);
         UnitsManager_LetGoOfUnit(UnitsManager_MobileAirUnits, unit);
     }
+}
+
+/* The missile lands, and its shot hits as fired: for the missile's team, with the values of the shooter that it keeps,
+ * also when the shooter died or changed sides during the flight.
+ */
+void UnitsManager_LandMissile(UnitInfo* missile) {
+    SmartPointer<UnitInfo> shooter(missile->GetParent());
+
+    UnitsManager_EndAttack(missile);
+    shooter->Attack(missile->grid_x, missile->grid_y, missile->team);
+
+    UnitsManager_DestroyUnit(missile);
 }
 
 void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
@@ -4087,12 +4099,12 @@ void UnitsManager_BuildClearing(UnitInfo* unit, bool mode) {
             Access_GetEnemyUnit(unit_team, unit_grid_x, unit_grid_y, (MOBILE_SEA_UNIT | MOBILE_LAND_UNIT)));
 
         if (!target_unit) {
-            target_unit = Access_GetAttackTarget2(unit, unit_grid_x, unit_grid_y);
+            target_unit = Access_GetAttackTarget2(unit, unit_team, unit_grid_x, unit_grid_y);
         }
 
         if (target_unit) {
             target_unit->SpotByTeam(unit_team);
-            target_unit->AttackUnit(unit, 0, (target_unit->angle + 4) % 7);
+            target_unit->AttackUnit(unit, unit_team, true, 0, (target_unit->angle + 4) % 7);
         }
 
         rubble_type = INVALID_ID;

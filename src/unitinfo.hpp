@@ -66,7 +66,7 @@ private:
     void AttachComplex(Complex* complex);
     void TestConnections();
     UnitInfo* GetFirstUntestedConnection();
-    void AttackAreaTargets(int32_t grid_x, int32_t grid_y);
+    void AttackAreaTargets(int32_t grid_x, int32_t grid_y, uint16_t firing_team, bool is_credited);
     void RadarPing();
     void UpgradeInt();
     static void CalcRomanDigit(char* text, const size_t size, int32_t value, const char* digit1, const char* digit2,
@@ -376,7 +376,8 @@ public:
     void AddToDrawList(uint32_t override_flags = 0);
     void SetPosition(int32_t grid_x, int32_t grid_y, bool skip_map_status_update);
     void RemoveDelayedTasks();
-    void AttackUnit(UnitInfo* enemy, int32_t attack_potential, int32_t direction);
+    void AttackUnit(UnitInfo* enemy, uint16_t enemy_team, bool is_enemy_credited, int32_t attack_potential,
+                    int32_t direction);
     bool ExecuteMove();
     void ClearBuildListAndPath();
     void Move();
@@ -388,7 +389,7 @@ public:
     void DetachComplex();
     void UpdateTurretAngle(int32_t turret_angle, bool redraw = false);
     std::vector<AreaTarget> GetAreaAttackTargets(int32_t grid_x, int32_t grid_y);
-    void Attack(int32_t grid_x, int32_t grid_y);
+    void Attack(int32_t grid_x, int32_t grid_y, uint16_t firing_team);
     SmartPointer<UnitInfo> MakeCopy();
     void MoveFinished(bool mode = true);
     void StopMove();
