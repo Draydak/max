@@ -2312,6 +2312,8 @@ void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
 
     unit->RemoveInTransitUnitFromMapHash();
 
+    Hash_MapHash.PurgeUnit(unit);
+
     unit->RefreshScreen();
 
     UnitsManager_RemoveUnitFromUnitLists(unit);

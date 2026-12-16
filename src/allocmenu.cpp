@@ -251,6 +251,12 @@ void CargoBarData::Draw() {
     uint8_t* image_data = &image->transparent_color;
 
     buf_to_buf(&image_data[image->width * (rect.uly - 70)], rect_width, rect_height, image->width, address, width);
+    {
+        Rect wr = {0, 0, 0, 0};
+        if (window->id > 0 && win_get_rect(window->id, &wr) == 0) {
+            Svga_RemoveTrueColorLayerInRect(window->id, wr.ulx + rect.ulx, wr.uly + rect.uly, rect_width, rect_height);
+        }
+    }
 
     if (cargo_3) {
         offset_y = (cargo_1 * rect_width) / cargo_3;

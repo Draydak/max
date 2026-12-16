@@ -489,6 +489,14 @@ void AbstractUpgradeMenu::DrawUnitStats(ResourceID unit_type) {
         uint8_t* buffer;
 
         gold_background->Write(&dialog_window);
+        {
+            Rect wr = {0, 0, 0, 0};
+            if (dialog_window.id > 0 && win_get_rect(dialog_window.id, &wr) == 0) {
+                Svga_RemoveTrueColorLayerInRect(dialog_window.id, wr.ulx + gold_background->GetULX(),
+                                                wr.uly + gold_background->GetULY() + 25, gold_background->GetWidth(),
+                                                gold_background->GetHeight() - 25);
+            }
+        }
 
         if (start_gold) {
             height = ((gold_background->GetHeight() - 25) * team_gold) / start_gold;

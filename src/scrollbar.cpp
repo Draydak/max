@@ -23,12 +23,15 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <new>
+#include <vector>
 
 #include "color.h"
 #include "custom_assets.hpp"
 #include "resource_manager.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 
 namespace {
 
@@ -79,6 +82,46 @@ void BlitBarRowWithAlpha(uint8_t* dst, const uint8_t* src_idx, int32_t count, in
     }
 }
 
+void RegisterGpuBarLayer(uint8_t* buffer, int32_t pitch, int32_t dst_w, int32_t dst_h, ResourceID id, int32_t src_x_px,
+                         int32_t src_y_px, int32_t sprite_w, int32_t sprite_h) {
+    if (dst_w <= 0 || dst_h <= 0 || sprite_w <= 0 || sprite_h <= 0) {
+        return;
+    }
+
+    SDL_Texture* gpu_tex = CustomAssets_GetTexture(id);
+    if (!gpu_tex) {
+        return;
+    }
+
+    int32_t win_id = 0;
+    int32_t sx = 0;
+    int32_t sy = 0;
+    if (!Svga_FindWindowAtBuffer(buffer, pitch, &win_id, &sx, &sy) || !Svga_IsZoomedWindow(win_id)) {
+        return;
+    }
+
+    float tex_w = 0.0f;
+    float tex_h = 0.0f;
+    SDL_GetTextureSize(gpu_tex, &tex_w, &tex_h);
+    if (tex_w <= 0.0f || tex_h <= 0.0f) {
+        return;
+    }
+
+    std::vector<uint8_t> bg_snapshot(static_cast<size_t>(dst_w) * static_cast<size_t>(dst_h));
+    for (int32_t row = 0; row < dst_h; ++row) {
+        std::memcpy(&bg_snapshot[static_cast<size_t>(row) * dst_w], &buffer[static_cast<size_t>(row) * pitch],
+                    static_cast<size_t>(dst_w));
+    }
+
+    const float src_x = (static_cast<float>(src_x_px) * tex_w) / static_cast<float>(sprite_w);
+    const float src_y = (static_cast<float>(src_y_px) * tex_h) / static_cast<float>(sprite_h);
+    const float src_w = (static_cast<float>(dst_w) * tex_w) / static_cast<float>(sprite_w);
+    const float src_h = (static_cast<float>(dst_h) * tex_h) / static_cast<float>(sprite_h);
+
+    Svga_SetTrueColorLayerRegion(win_id, gpu_tex, src_x, src_y, src_w, src_h, sx, sy, dst_w, dst_h,
+                                 bg_snapshot.data(), dst_w, dst_h);
+}
+
 }  // namespace
 
 EVENTS_REGISTER_EVENT(ScrollbarEvent);
@@ -92,6 +135,7 @@ void LoadHorizontalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t
     uint8_t* sprite_data = &sprite->transparent_color;
     uint8_t* data = &sprite_data[sprite->width - height];
     const uint8_t transparent_color = sprite->transparent_color;
+    uint8_t* const dst_origin = buffer;
 
     for (int32_t i = 0; i < capacity; ++i) {
         if (rgba) {
@@ -107,6 +151,11 @@ void LoadHorizontalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t
         buffer = &buffer[width];
         data = &data[sprite->width];
     }
+
+    if (rgba) {
+        RegisterGpuBarLayer(dst_origin, width, height, capacity, id, sprite->width - height, 0, sprite->width,
+                            sprite->height);
+    }
 }
 
 void LoadHorizontalTape(uint8_t* buffer, int32_t full2, int32_t length, int32_t width, ResourceID id) {
@@ -121,6 +170,7 @@ void LoadHorizontalTape(uint8_t* buffer, int32_t full2, int32_t length, int32_t 
                 BlitBarRowWithAlpha(&buffer[i * full2], &sprite_data[i * sprite->width], width, 0, i, sprite->width,
                                     sprite->height, rgba);
             }
+            RegisterGpuBarLayer(buffer, full2, width, length, id, 0, 0, sprite->width, sprite->height);
         } else {
             buf_to_buf(sprite_data, width, length, sprite->width, buffer, full2);
         }
@@ -136,6 +186,7 @@ void LoadVerticalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t h
         const uint8_t transparent_color = sprite->transparent_color;
 
         buffer = &buffer[(height - sprite->width) / 2];
+        uint8_t* const dst_origin = buffer;
 
         if (capacity > sprite->height) {
             capacity = sprite->height;
@@ -154,6 +205,10 @@ void LoadVerticalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t h
 
             buffer = &buffer[width];
             sprite_data = &sprite_data[sprite->width];
+        }
+
+        if (rgba) {
+            RegisterGpuBarLayer(dst_origin, width, sprite->width, capacity, id, 0, 0, sprite->width, sprite->height);
         }
     }
 }
@@ -266,6 +321,13 @@ void Scrollbar::RefreshScreen() {
     }
 
     xfer_slider->Write(&win);
+    {
+        Rect wr = {0, 0, 0, 0};
+        if (win.id > 0 && win_get_rect(win.id, &wr) == 0) {
+            Svga_RemoveTrueColorLayerInRect(win.id, wr.ulx + xfer_slider->GetULX(), wr.uly + xfer_slider->GetULY(),
+                                            xfer_slider->GetWidth(), xfer_slider->GetHeight());
+        }
+    }
 
     capacity = free_capacity - zero_offset;
 

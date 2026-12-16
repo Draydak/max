@@ -231,6 +231,52 @@ void MapHash::Remove(UnitInfo* unit) {
     }
 }
 
+void MapHash::PurgeUnit(UnitInfo* unit) {
+    SDL_assert(unit != nullptr);
+
+    for (int32_t index = 0; index < hash_size; ++index) {
+        for (auto object = entry[index].Begin(), object_end = entry[index].End(); object != object_end;) {
+            auto current = object;
+            ++object;
+
+            if ((*current).GetList().Remove(*unit)) {
+                SDL_Log("MapHash: purged stray unit 0x%X (type=%d) from (%u,%u), unit grid=(%d,%d)", unit->GetId(),
+                        unit->GetUnitType(), (*current).GetX(), (*current).GetY(), unit->grid_x, unit->grid_y);
+
+                if (!(*current).GetList().GetCount()) {
+                    entry[index].Remove(current);
+                }
+            }
+        }
+    }
+}
+
+void MapHash::PurgeDestroyedUnits() {
+    for (int32_t index = 0; index < hash_size; ++index) {
+        for (auto object = entry[index].Begin(), object_end = entry[index].End(); object != object_end;) {
+            auto current = object;
+            ++object;
+
+            SmartList<UnitInfo>& units = (*current).GetList();
+            for (auto unit_it = units.Begin(), unit_end = units.End(); unit_it != unit_end;) {
+                UnitInfo* unit = unit_it->Get();
+                ++unit_it;
+
+                if (unit->GetOrderState() == ORDER_STATE_DESTROY && unit->GetId() != UnitInfo::NO_ID &&
+                    Hash_UnitHash[unit->GetId()] == nullptr) {
+                    SDL_Log("MapHash: purged ghost unit 0x%X (type=%d) at (%u,%u), unit grid=(%d,%d)", unit->GetId(),
+                            unit->GetUnitType(), (*current).GetX(), (*current).GetY(), unit->grid_x, unit->grid_y);
+                    units.Remove(*unit);
+                }
+            }
+
+            if (!units.GetCount()) {
+                entry[index].Remove(current);
+            }
+        }
+    }
+}
+
 void MapHash::Clear() {
     for (int32_t index = 0; index < hash_size; ++index) {
         entry[index].Clear();
@@ -255,6 +301,8 @@ void MapHash::FileLoad(SmartFileReader& file) {
             entry[(object->GetY() ^ (object->GetX() << x_shift)) % hash_size].PushBack(*object);
         }
     }
+
+    PurgeDestroyedUnits();
 }
 
 void MapHash::FileSave(SmartFileWriter& file) {

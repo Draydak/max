@@ -43,6 +43,8 @@ public:
     void SetMapSize(const Point& map_size);
     void Add(UnitInfo* unit, bool mode = false);
     void Remove(UnitInfo* unit);
+    void PurgeUnit(UnitInfo* unit);
+    void PurgeDestroyedUnits();
     void Clear();
 
     void FileLoad(SmartFileReader& file);

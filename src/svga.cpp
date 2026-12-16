@@ -84,6 +84,8 @@ static SDL_PixelFormat Svga_DisplayPixelFormat;
 struct SvgaTrueColorLayer {
     int32_t win_id;
     SDL_Texture* texture;
+    bool has_src;
+    SDL_FRect src;
     int32_t dst_x;
     int32_t dst_y;
     int32_t dst_w;
@@ -1409,7 +1411,7 @@ void Svga_BackgroundProcess(void) {
                             dst.w *= scale_x;
                             dst.h *= scale_y;
                         }
-                        SDL_RenderTexture(sdlRenderer, layer.texture, nullptr, &dst);
+                        SDL_RenderTexture(sdlRenderer, layer.texture, layer.has_src ? &layer.src : nullptr, &dst);
                     }
                 }
             }
@@ -1564,7 +1566,8 @@ void Svga_BackgroundProcess(void) {
                                 static_cast<float>(layer.dst_w) * m_scale_x,
                                 static_cast<float>(layer.dst_h) * m_scale_y};
                             SDL_SetTextureColorMod(layer.texture, fade, fade, fade);
-                            SDL_RenderTexture(sdlRenderer, layer.texture, nullptr, &layer_dst);
+                            SDL_RenderTexture(sdlRenderer, layer.texture, layer.has_src ? &layer.src : nullptr,
+                                              &layer_dst);
                         }
                     }
                 }
@@ -1981,6 +1984,44 @@ void Svga_SetTrueColorLayer(int32_t win_id, SDL_Texture* texture, int32_t dst_x,
     SvgaTrueColorLayer layer;
     layer.win_id = win_id;
     layer.texture = texture;
+    layer.has_src = false;
+    layer.src = {0.0f, 0.0f, 0.0f, 0.0f};
+    layer.dst_x = dst_x;
+    layer.dst_y = dst_y;
+    layer.dst_w = dst_w;
+    layer.dst_h = dst_h;
+    layer.bg_w = bg_w;
+    layer.bg_h = bg_h;
+    layer.is_3slice = false;
+    layer.allow_fullscreen_widescreen = false;
+    layer.left_dst_w = 0;
+    layer.right_dst_w = 0;
+    layer.bg_indices.assign(bg_indices, bg_indices + static_cast<size_t>(bg_w) * static_cast<size_t>(bg_h));
+
+    SDL_SetTextureScaleMode(layer.texture, Svga_ScaleQualityToMode(Svga_ScaleQuality));
+    Svga_TrueColorLayers.push_back(std::move(layer));
+    Svga_RenderDirty = true;
+}
+
+void Svga_SetTrueColorLayerRegion(int32_t win_id, SDL_Texture* texture, float src_x, float src_y, float src_w,
+                                  float src_h, int32_t dst_x, int32_t dst_y, int32_t dst_w, int32_t dst_h,
+                                  const uint8_t* bg_indices, int32_t bg_w, int32_t bg_h) {
+    if (dst_w >= 600 && dst_h >= 440) {
+        Svga_RemoveTrueColorLayer(win_id);
+    } else {
+        Svga_RemoveTrueColorLayerInRect(win_id, dst_x, dst_y, dst_w, dst_h);
+    }
+
+    if (!texture || !bg_indices || dst_w <= 0 || dst_h <= 0 || bg_w <= 0 || bg_h <= 0 || src_w <= 0.0f ||
+        src_h <= 0.0f) {
+        return;
+    }
+
+    SvgaTrueColorLayer layer;
+    layer.win_id = win_id;
+    layer.texture = texture;
+    layer.has_src = true;
+    layer.src = {src_x, src_y, src_w, src_h};
     layer.dst_x = dst_x;
     layer.dst_y = dst_y;
     layer.dst_w = dst_w;
@@ -2010,6 +2051,8 @@ void Svga_SetTrueColorLayer3Slice(int32_t win_id, SDL_Texture* texture, int32_t 
     SvgaTrueColorLayer layer;
     layer.win_id = win_id;
     layer.texture = texture;
+    layer.has_src = false;
+    layer.src = {0.0f, 0.0f, 0.0f, 0.0f};
     layer.dst_x = 0;
     layer.dst_y = 0;
     layer.dst_w = dst_w;
@@ -2080,11 +2123,8 @@ void Svga_RemoveTrueColorLayerInRect(int32_t win_id, int32_t dst_x, int32_t dst_
                            if (l.win_id != win_id || l.is_3slice) {
                                return false;
                            }
-                           if (l.dst_w > dst_w && l.dst_h > dst_h) {
-                               return false;
-                           }
-                           return l.dst_x < x2 && (l.dst_x + l.dst_w) > dst_x && l.dst_y < y2 &&
-                                  (l.dst_y + l.dst_h) > dst_y;
+                           return l.dst_x >= dst_x && (l.dst_x + l.dst_w) <= x2 && l.dst_y >= dst_y &&
+                                  (l.dst_y + l.dst_h) <= y2;
                        }),
         Svga_TrueColorLayers.end());
     if (Svga_TrueColorLayers.size() != old_size) {

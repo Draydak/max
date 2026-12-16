@@ -128,25 +128,30 @@ void draw_menu_title(WindowInfo* window, const char* caption) {
 }
 
 void menu_draw_menu_portrait_frame(WindowInfo* window) {
-    auto draw_frame_half = [&](ResourceID id, int32_t base_x, int32_t base_y, int32_t overlay_id) {
+    auto draw_frame_half = [&](ResourceID id, int32_t base_x, int32_t base_y) {
         const int32_t ulx = WindowManager_ScaleUlx(window, base_x);
         const int32_t uly = WindowManager_ScaleUly(window, base_y);
         auto* img = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+        WindowManager_LoadSimpleImage(id, ulx, uly, false, window);
         SDL_Texture* tex = (img && Svga_HasTrueColorLayer(window->id)) ? CustomAssets_GetTexture(id) : nullptr;
         if (tex && img) {
             Rect win_rect = {0, 0, 0, 0};
             win_get_rect(window->id, &win_rect);
-            Svga_RestoreTrueColorBackground(window->id, win_rect.ulx + ulx, win_rect.uly + uly, img->width,
-                                            img->height, &window->buffer[ulx + uly * window->width], window->width);
-            Svga_SetButtonOverlay(overlay_id, window->id, tex, tex, win_rect.ulx + ulx, win_rect.uly + uly,
-                                  img->width, img->height, false);
-        } else {
-            WindowManager_LoadSimpleImage(id, ulx, uly, false, window);
+            Svga_ClearIconOverlaysInRect(window->id, static_cast<float>(win_rect.ulx + ulx),
+                                         static_cast<float>(win_rect.uly + uly), static_cast<float>(img->width),
+                                         static_cast<float>(img->height));
+            std::vector<uint8_t> bg_snapshot(static_cast<size_t>(img->width) * static_cast<size_t>(img->height));
+            for (int32_t row = 0; row < img->height; ++row) {
+                std::memcpy(&bg_snapshot[static_cast<size_t>(row) * static_cast<size_t>(img->width)],
+                            &window->buffer[ulx + (uly + row) * window->width], static_cast<size_t>(img->width));
+            }
+            Svga_SetTrueColorLayer(window->id, tex, win_rect.ulx + ulx, win_rect.uly + uly, img->width, img->height,
+                                   bg_snapshot.data(), img->width, img->height);
         }
     };
 
-    draw_frame_half(BGRSCRNL, 6, 173, -1001);
-    draw_frame_half(BGRSCRNR, 166, 173, -1002);
+    draw_frame_half(BGRSCRNL, 6, 173);
+    draw_frame_half(BGRSCRNR, 166, 173);
 }
 
 void menu_draw_menu_portrait(WindowInfo* window, ResourceID portrait, bool draw_to_screen) {

@@ -1116,6 +1116,14 @@ void RepairShopMenu::DrawCargoBar(bool draw_to_screen) {
     repairshop->GetComplex()->GetCargoInfo(materials, capacity);
 
     raw_material_bar->Write(&window);
+    {
+        Rect wr = {0, 0, 0, 0};
+        if (window.id > 0 && win_get_rect(window.id, &wr) == 0) {
+            Svga_RemoveTrueColorLayerInRect(window.id, wr.ulx + raw_material_bar->GetULX(),
+                                            wr.uly + raw_material_bar->GetULY(), raw_material_bar->GetWidth(),
+                                            raw_material_bar->GetHeight());
+        }
+    }
     raw_material_value_area->Write(&window);
 
     if (raw_material_in_complex) {

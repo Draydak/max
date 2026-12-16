@@ -69,6 +69,9 @@ SDL_ScaleMode Svga_GetTextureScaleMode(void);
 void Svga_SetScaleQuality(int32_t quality);
 void Svga_SetTrueColorLayer(int32_t win_id, SDL_Texture* texture, int32_t dst_x, int32_t dst_y, int32_t dst_w,
                             int32_t dst_h, const uint8_t* bg_indices, int32_t bg_w, int32_t bg_h);
+void Svga_SetTrueColorLayerRegion(int32_t win_id, SDL_Texture* texture, float src_x, float src_y, float src_w,
+                                  float src_h, int32_t dst_x, int32_t dst_y, int32_t dst_w, int32_t dst_h,
+                                  const uint8_t* bg_indices, int32_t bg_w, int32_t bg_h);
 void Svga_SetTrueColorLayer3Slice(int32_t win_id, SDL_Texture* texture, int32_t dst_w, int32_t dst_h,
                                   int32_t left_dst_w, int32_t right_dst_w, const uint8_t* bg_indices, int32_t bg_w,
                                   int32_t bg_h, const Rect* exclude_rects, int32_t exclude_count);
