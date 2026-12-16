@@ -4441,6 +4441,15 @@ void UnitsManager_StartClearing(UnitInfo* unit) {
     }
 }
 
+/* Brings a passenger that a lift shrank back to its size when the lift leaves it on the map.
+ */
+static void UnitsManager_RestorePassengerSize(UnitInfo* passenger) {
+    if (passenger->GetOrder() != ORDER_IDLE && passenger->GetOrder() != ORDER_AWAIT_SCALING) {
+        passenger->scaler_adjust = 0;
+        passenger->RefreshScreen();
+    }
+}
+
 void UnitsManager_ProgressLoading(UnitInfo* unit) {
     // a passenger engaged during the descent stays on the map, the transporter holds until it is free
     if (UnitsManager_IsEngaged(unit->GetParent())) {
@@ -4480,6 +4489,11 @@ void UnitsManager_ProgressLoading(UnitInfo* unit) {
             if (unit->storage == base_values->GetAttribute(ATTRIB_STORAGE)) {
                 unit->cursor = CURSOR_HIDDEN;
             }
+
+        } else {
+            UnitsManager_RestorePassengerSize(&*parent);
+
+            unit->SetParent(nullptr);
         }
 
         unit->moved = 0;

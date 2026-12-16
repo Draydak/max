@@ -5287,22 +5287,28 @@ void UnitInfo::ProcessLanding() {
 void UnitInfo::ProcessLoading() {
     if (Take()) {
         SmartPointer<UnitInfo> parent = GetParent();
-        const Unit& base_unit = ResourceManager_GetUnit(parent->GetUnitType());
 
         SetOrder(ORDER_AWAIT);
         SetOrderState(ORDER_STATE_EXECUTING_ORDER);
         SetParent(nullptr);
 
-        if (GetTask()) {
-            GetTask()->EventUnitLoaded(*this, *parent);
-        }
+        if (parent) {
+            const Unit& base_unit = ResourceManager_GetUnit(parent->GetUnitType());
 
-        if (GameManager_SelectedUnit == this) {
-            char message[400];
+            if (GetTask()) {
+                GetTask()->EventUnitLoaded(*this, *parent);
+            }
 
-            sprintf(message, _(c15c), base_unit.GetSingularName().data(), parent->unit_id);
+            if (GameManager_SelectedUnit == this) {
+                char message[400];
 
-            MessageManager_DrawMessage(message, MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+                sprintf(message, _(c15c), base_unit.GetSingularName().data(), parent->unit_id);
+
+                MessageManager_DrawMessage(message, MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+            }
+
+        } else {
+            ScheduleDelayedTasks(true);
         }
     }
 }
