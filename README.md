@@ -21,3 +21,46 @@ INTERPLAY PRODUCTIONS IS THE EXCLUSIVE LICENSEE AND DISTRIBUTOR.
 ### How to play M.A.X. Port
 
 Visit the [Installation Guideline](https://klei1984.github.io/max/install/) article found on the home page.
+
+---
+
+### HD Enhancements Fork (`hd-enhancements`)
+
+This fork builds directly on [klei1984/max](https://github.com/klei1984/max) with optional high-resolution true-color UI/artwork support and quality-of-life improvements while preserving the original game data requirements and gameplay rules:
+
+- **True-Color Custom Asset Pipeline:** Drop-in 32-bit RGBA PNG replacements for menus, portraits, unit/building icons, buttons, sliders, and widescreen sidebars (`SIDEBAR_L.png` / `SIDEBAR_R.png`), with automatic fallback to original 8-bit assets for any unreplaced files.
+- **GPU Palette Fragment Shader & Scaling:** Hardware-accelerated palette lookup (when supported by SDL GPU), smooth scaling quality options, 3-slice widescreen HUD framing, and full-res in-game sprites in build/factory lists.
+- **3x True-Color Minimaps & Optional Main-Map Fog Overlay:** Higher-detail WRL minimap rendering and a toggleable translucent fog-of-war overlay on the main map in settings.
+- **Bugfixes:** Automatic cleanup of orphaned/ghost `MapHash` unit entries on unit destruction and save load.
+
+### Installing & Using a Custom Artwork Theme
+
+1. **Install M.A.X. Port** with your original 1996 M.A.X. game files following the [Installation Guideline](https://klei1984.github.io/max/install/), then place the `max-port.exe` from this fork's Releases into your game directory.
+2. **Install a Theme Pack (optional):** If you downloaded a separate artwork theme `.zip` from Releases, extract it into a `custom` folder inside your game directory so the folder layout looks like:
+   ```text
+   <M.A.X. Game Folder>/
+   ├── max-port.exe
+   ├── MAX.RES
+   └── custom/
+       └── <theme_name>/
+           ├── ui_big/      # Full-screen backgrounds, portraits (P_*), endgame art, SIDEBAR_L.png / SIDEBAR_R.png
+           └── ui_simple/   # Icons, buttons, sliders, HUD panels, small UI elements
+   ```
+3. **Activate the Theme:** Launch the game, open **Setup / Options**, and switch the **UI Profile** from `original` to `<theme_name>` (or set `"ui_profile": "<theme_name>"` in `settings.json`).
+
+### Unpacking UI Assets & Creating Your Own Theme
+
+You can export the original game's UI artwork to PNGs directly from `max-port.exe` as a reference or starting template:
+
+1. Open a terminal in your M.A.X. game directory (where `MAX.RES` is located) and run:
+   ```powershell
+   .\max-port.exe --export-assets
+   ```
+   *(You can also pass a custom output folder: `.\max-port.exe --export-assets path\to\output`.)*
+2. This creates an `exported_assets/` folder containing:
+   - `ui_big/` — large screens, menu backgrounds, unit portraits, and endgame artwork
+   - `ui_simple/` — HUD icons, buttons, frames, sliders, and small UI graphics
+   - `palettes/` — reference palette swatches (`FRAMEPIC_palette.png`, `MAINPIC_palette.png`)
+3. Create your own theme folder at `custom/<your_theme>/ui_big/` and `custom/<your_theme>/ui_simple/`.
+4. Place only the PNGs you want to replace inside those folders using the **exact same filenames** (e.g. `MAINPIC.png`, `P_LGHTPL.png`, `I_CONSTR.png`). Partial themes work out of the box—anything you don't replace automatically falls back to the original game assets.
+5. Select `<your_theme>` in **Setup / Options** to test it in-game.
