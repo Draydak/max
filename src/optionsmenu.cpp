@@ -235,7 +235,7 @@ void OptionsMenu::InitCheckboxControl(int32_t id, int32_t ulx, int32_t uly) {
 
     if (strcmp(setting_key.c_str(), "disable_music") == 0 || strcmp(setting_key.c_str(), "disable_fx") == 0 ||
         strcmp(setting_key.c_str(), "disable_voice") == 0 || strcmp(setting_key.c_str(), "disable_movie") == 0 ||
-        strcmp(setting_key.c_str(), "enhanced_graphics") == 0) {
+        strcmp(setting_key.c_str(), "enhanced_graphics") == 0 || strcmp(setting_key.c_str(), "main_map_fog") == 0) {
         button->SetPValue(1002 + id);
         button->SetRValue(1002 + id);
 
@@ -595,8 +595,11 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
 
                     case OPTIONS_TYPE_CHECKBOX: {
                         if (options_menu_buttons[i].button) {
-                            ResourceManager_GetSettings()->SetNumericValue(
-                                setting_key, win_button_down(options_menu_buttons[i].button->GetId()));
+                            const int32_t value = win_button_down(options_menu_buttons[i].button->GetId());
+                            ResourceManager_GetSettings()->SetNumericValue(setting_key, value);
+                            if (setting_key == "main_map_fog") {
+                                Svga_SetMainMapFogEnabled(value != 0);
+                            }
                         }
 
                     } break;
@@ -652,6 +655,9 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
                         ResourceManager_GetSoundManager().HaltVoicePlayback(last_value);
                     } else if (strcmp(setting_key.c_str(), "disable_movie") == 0) {
                         ResourceManager_GetSettings()->SetNumericValue("disable_movie", last_value);
+                    } else if (strcmp(setting_key.c_str(), "main_map_fog") == 0) {
+                        ResourceManager_GetSettings()->SetNumericValue("main_map_fog", last_value);
+                        Svga_SetMainMapFogEnabled(last_value != 0);
                     }
                 }
             }
@@ -690,6 +696,8 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
                                 ResourceManager_GetSoundManager().HaltSfxPlayback(value);
                             } else if (strcmp(setting_key.c_str(), "disable_voice") == 0) {
                                 ResourceManager_GetSoundManager().HaltVoicePlayback(value);
+                            } else if (strcmp(setting_key.c_str(), "main_map_fog") == 0) {
+                                Svga_SetMainMapFogEnabled(value != 0);
                             }
 
                         } else if (options_menu_buttons[key].type == OPTIONS_TYPE_SLIDER) {

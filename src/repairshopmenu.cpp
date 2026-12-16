@@ -24,6 +24,7 @@
 #include "access.hpp"
 #include "cargo.hpp"
 #include "cursor.hpp"
+#include "custom_assets.hpp"
 #include "flicsmgr.hpp"
 #include "game_manager.hpp"
 #include "helpmenu.hpp"
@@ -33,6 +34,7 @@
 #include "reportstats.hpp"
 #include "scrollbar.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "text.hpp"
 #include "unit.hpp"
 #include "unitinfo.hpp"
@@ -90,6 +92,7 @@ public:
 class RepairShopMenu : public Window {
     SmartList<UnitInfo> units;
     SmartPointer<UnitInfo> repairshop;
+    ResourceID empty_slot_id;
 
     int64_t unit_slot_index;
     int64_t unit_slots_per_screen;
@@ -125,6 +128,7 @@ public:
     ~RepairShopMenu();
 
     void Run();
+    ResourceID GetEmptySlotResource() const { return empty_slot_id; }
     bool IsReloadViable(UnitInfo* target_unit);
     bool IsRepairViable(UnitInfo* target_unit);
     bool IsUpgradeViable(UnitInfo* target_unit);
@@ -246,6 +250,22 @@ void RepairShopSlot::Draw(UnitInfo* unit, bool draw_to_screen) {
 
         } else {
             bg_image_area->Write(&window);
+            Rect win_rect = {0, 0, 0, 0};
+            if (window.id > 0 && win_get_rect(window.id, &win_rect) == 0) {
+                const int32_t sx = win_rect.ulx + bg_image_area->GetULX();
+                const int32_t sy = win_rect.uly + bg_image_area->GetULY();
+                const int32_t sw = bg_image_area->GetWidth();
+                const int32_t sh = bg_image_area->GetHeight();
+                const ResourceID empty_id = menu->GetEmptySlotResource();
+                if (CustomAssets_HasBigImage(empty_id)) {
+                    SDL_Texture* gpu_tex = CustomAssets_GetTexture(empty_id);
+                    if (gpu_tex) {
+                        Svga_SetTrueColorLayer(window.id, gpu_tex, sx, sy, sw, sh, bg_image_area->GetData(), sw, sh);
+                    }
+                } else {
+                    Svga_RemoveTrueColorLayerInRect(window.id, sx, sy, sw, sh);
+                }
+            }
             flicsmgr_construct(base_unit.GetFlicsAnimation(), &window, local_window.width, bg_image_area->GetULX(),
                                bg_image_area->GetULY(), false, false);
         }
@@ -263,6 +283,22 @@ void RepairShopSlot::Draw(UnitInfo* unit, bool draw_to_screen) {
         Rect bounds;
 
         bg_image_area->Write(&window);
+        Rect win_rect = {0, 0, 0, 0};
+        if (window.id > 0 && win_get_rect(window.id, &win_rect) == 0) {
+            const int32_t sx = win_rect.ulx + bg_image_area->GetULX();
+            const int32_t sy = win_rect.uly + bg_image_area->GetULY();
+            const int32_t sw = bg_image_area->GetWidth();
+            const int32_t sh = bg_image_area->GetHeight();
+            const ResourceID empty_id = menu->GetEmptySlotResource();
+            if (CustomAssets_HasBigImage(empty_id)) {
+                SDL_Texture* gpu_tex = CustomAssets_GetTexture(empty_id);
+                if (gpu_tex) {
+                    Svga_SetTrueColorLayer(window.id, gpu_tex, sx, sy, sw, sh, bg_image_area->GetData(), sw, sh);
+                }
+            } else {
+                Svga_RemoveTrueColorLayerInRect(window.id, sx, sy, sw, sh);
+            }
+        }
         bg_stats_area->Write(&window);
 
         rect_init(&bounds, bg_stats_area->GetULX(), bg_stats_area->GetULY(),
@@ -362,7 +398,8 @@ void RepairShopSlot::UpdateButtons() {
 
 RepairShopMenu::RepairShopMenu(UnitInfo* unit)
     : Window(unit->GetUnitType() == HANGAR ? HANGRFRM : DEPOTFRM, GameManager_GetDialogWindowCenterMode()),
-      repairshop(unit) {
+      repairshop(unit),
+      empty_slot_id((unit->GetUnitType() == HANGAR) ? E_HANGAR : ((unit->GetUnitType() == DOCK) ? E_DOCK : E_DEPOT)) {
     WindowInfo window;
     int32_t slot_window_ulx;
     int32_t slot_window_uly;
@@ -384,6 +421,11 @@ RepairShopMenu::RepairShopMenu(UnitInfo* unit)
         for (index = 0; index < unit_slots_per_screen; ++index) {
             slot_window_ulx = (index & 1) * 226 + 18;
             slot_window_uly = (index / 2) * 235 + 9;
+
+            if (CustomAssets_HasBigImage(empty_slot_id)) {
+                WindowManager_LoadBigImage(empty_slot_id, &window, window.width, false, false, slot_window_ulx,
+                                           slot_window_uly);
+            }
 
             repair_slots[index] = new (std::nothrow)
                 RepairShopSlot(this,
@@ -409,8 +451,8 @@ RepairShopMenu::RepairShopMenu(UnitInfo* unit)
             slot_window_ulx = (index % 3) * 155 + 17;
             slot_window_uly = (index / 3) * 235 + 9;
 
-            if (unit->GetUnitType() == DOCK) {
-                WindowManager_LoadBigImage(E_DOCK, &window, window.width, false, false, slot_window_ulx,
+            if (unit->GetUnitType() == DOCK || CustomAssets_HasBigImage(empty_slot_id)) {
+                WindowManager_LoadBigImage(empty_slot_id, &window, window.width, false, false, slot_window_ulx,
                                            slot_window_uly);
             }
 

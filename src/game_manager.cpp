@@ -5203,6 +5203,7 @@ bool GameManager_ProcessTick(bool render_screen) {
     ResourceManager_GetPathsManager().PollResults();
 
     if (GameManager_IsTickDue()) {
+        const Uint64 t_tick0 = SDL_GetTicksNS();
         if (GameManager_IsCheater && GameManager_PlayMode != PLAY_MODE_UNKNOWN) {
             GameManager_PunishCheater();
         }
@@ -5214,13 +5215,16 @@ bool GameManager_ProcessTick(bool render_screen) {
         TickTimer_SetLastTimeStamp(time_stamp);
         TickTimer_RequestTimeLimitUpdate();
 
+        const Uint64 t_orders0 = SDL_GetTicksNS();
         if (GameManager_GameState != GAME_STATE_11_TURN_ACTIVE) {
             UnitsManager_ProcessOrders();
         }
+        const Uint64 t_orders1 = SDL_GetTicksNS();
 
         if (GameManager_IsTickRenderDue()) {
             GameManager_RenderMap();
         }
+        const Uint64 t_render1 = SDL_GetTicksNS();
 
         if (GameManager_GameState != GAME_STATE_11_TURN_ACTIVE && !UnitsManager_OrdersPending) {
             TickTimer_UpdateTimeLimit();
@@ -5235,12 +5239,25 @@ bool GameManager_ProcessTick(bool render_screen) {
             Ai_CheckReactions();
             Ai_CheckEndTurn();
         }
+        const Uint64 t_tick1 = SDL_GetTicksNS();
+        if (t_tick1 - t_tick0 >= 8000000ULL) {
+            SDL_Log("Perf: Tick %.2f ms (orders=%.2f ms, render_map=%.2f ms, ai_paths=%.2f ms)",
+                    static_cast<double>(t_tick1 - t_tick0) / 1000000.0,
+                    static_cast<double>(t_orders1 - t_orders0) / 1000000.0,
+                    static_cast<double>(t_render1 - t_orders1) / 1000000.0,
+                    static_cast<double>(t_tick1 - t_render1) / 1000000.0);
+        }
 
         result = true;
 
     } else {
         if (render_screen || GameManager_RenderEnable || GameManager_GridOffset.x || GameManager_GridOffset.y) {
+            const Uint64 t_rm0 = SDL_GetTicksNS();
             GameManager_RenderMap();
+            const Uint64 t_rm1 = SDL_GetTicksNS();
+            if (t_rm1 - t_rm0 >= 8000000ULL) {
+                SDL_Log("Perf: Idle RenderMap %.2f ms", static_cast<double>(t_rm1 - t_rm0) / 1000000.0);
+            }
         }
 
         if (Remote_IsNetworkGame) {

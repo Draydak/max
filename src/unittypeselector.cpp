@@ -26,6 +26,7 @@
 #include "game_manager.hpp"
 #include "reportstats.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "unit.hpp"
 #include "units_manager.hpp"
 
@@ -270,6 +271,14 @@ void UnitTypeSelector::Draw() {
     int32_t width;
 
     width = window_info.window.lrx - window_info.window.ulx;
+    int32_t sel_win_id = 0;
+    int32_t sel_sx = 0;
+    int32_t sel_sy = 0;
+    if (Svga_FindWindowAtBuffer(window_info.buffer, window_info.width, &sel_win_id, &sel_sx, &sel_sy)) {
+        Svga_ClearIconOverlaysInRect(sel_win_id, static_cast<float>(sel_sx), static_cast<float>(sel_sy),
+                                     static_cast<float>(width),
+                                     static_cast<float>(window_info.window.lry - window_info.window.uly + 1));
+    }
 
     buf_to_buf(&image->transparent_color, image->width, image->height, image->width, window_info.buffer,
                window_info.width);

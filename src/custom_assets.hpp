@@ -101,4 +101,9 @@ uint8_t* CustomAssets_LoadScaledSimpleImage(ResourceID id, int32_t target_w, int
  */
 bool CustomAssets_LoadBigImage(ResourceID id, const ImageBigHeader* original, std::vector<uint8_t>& out_pixels);
 
+/**
+ * \brief Check whether the active UI profile has a custom ui_big PNG override for id.
+ */
+bool CustomAssets_HasBigImage(ResourceID id);
+
 #endif /* CUSTOM_ASSETS_HPP */

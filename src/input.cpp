@@ -271,6 +271,12 @@ void GNW_process_message(void) {
                     }
                 }
             } break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                mouse_add_button_event(ev.button.button, true, ev.button.x, ev.button.y);
+            } break;
+            case SDL_EVENT_MOUSE_BUTTON_UP: {
+                mouse_add_button_event(ev.button.button, false, ev.button.x, ev.button.y);
+            } break;
             case SDL_EVENT_MOUSE_WHEEL: {
                 mouse_add_wheel_event(ev.wheel.x, ev.wheel.y);
             } break;

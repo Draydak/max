@@ -581,3 +581,23 @@ bool CustomAssets_LoadBigImage(ResourceID id, const ImageBigHeader* original, st
     g_big_quantized_cache[key] = out_pixels;
     return true;
 }
+
+bool CustomAssets_HasBigImage(ResourceID id) {
+    if (g_active_profile.empty() || g_active_profile == kOriginalProfile) {
+        return false;
+    }
+
+    const char* name = ResourceManager_GetResourceID(id);
+    if (!name) {
+        return false;
+    }
+
+    if (g_rgba_cache.find(static_cast<uint16_t>(id)) != g_rgba_cache.end()) {
+        return true;
+    }
+
+    const std::filesystem::path filepath =
+        ResourceManager_FilePathGameBase / "custom" / g_active_profile / "ui_big" / (std::string(name) + ".png");
+    std::error_code ec;
+    return std::filesystem::exists(filepath, ec) && !ec;
+}

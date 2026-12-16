@@ -68,6 +68,7 @@ void mouse_set_sensitivity(float new_sensitivity);
 float mouse_get_sensitivity(void);
 int32_t mouse_get_lock(void);
 void mouse_set_lock(int32_t state);
+void mouse_add_button_event(uint8_t sdl_button, bool is_down, float window_x, float window_y);
 void mouse_add_wheel_event(float delta_x, float delta_y);
 void mouse_reset_wheel_events(void);
 void mouse_get_wheel_delta(int32_t* delta_x, int32_t* delta_y);

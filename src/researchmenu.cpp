@@ -631,12 +631,17 @@ ResearchMenu::ResearchMenu(uint16_t team) : Window(RSRCHPIC, GameManager_GetDial
 }
 
 ResearchMenu::~ResearchMenu() {
+    const Uint64 t0 = SDL_GetTicksNS();
     delete button_cancel;
     delete button_help;
     delete button_done;
 
     GameManager_EnableMainMenu(&*GameManager_SelectedUnit);
     GameManager_ProcessTick(true);
+    const Uint64 dt = SDL_GetTicksNS() - t0;
+    if (dt >= 8000000ULL) {
+        SDL_Log("Perf: ~ResearchMenu %.2f ms", static_cast<double>(dt) / 1000000.0);
+    }
 }
 
 uint16_t ResearchMenu::GetFreeCapacity() const { return free_capacity; }

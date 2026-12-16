@@ -32,6 +32,7 @@
 #include "reportstats.hpp"
 #include "researchmenu.hpp"
 #include "scrollbar.hpp"
+#include "svga.h"
 #include "text.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -349,6 +350,16 @@ void AbstractUpgradeMenu::DrawUnitInfo(ResourceID unit_type) {
 
     if (unit_type == INVALID_ID) {
         buf_fill(unit_portrait_window.buffer, 300, 240, dialog_window.width, 0);
+        Rect win_rect = {0, 0, 0, 0};
+        if (dialog_window.id > 0 && win_get_rect(dialog_window.id, &win_rect) == 0) {
+            const uint8_t* win_buf = win_get_buf(dialog_window.id);
+            const int32_t win_w = win_width(dialog_window.id);
+            if (win_buf && win_w > 0 && unit_portrait_window.buffer >= win_buf) {
+                const ptrdiff_t diff = unit_portrait_window.buffer - win_buf;
+                Svga_RemoveTrueColorLayerInRect(dialog_window.id, win_rect.ulx + static_cast<int32_t>(diff % win_w),
+                                                win_rect.uly + static_cast<int32_t>(diff / win_w), 300, 240);
+            }
+        }
 
     } else {
         const Unit& base_unit = ResourceManager_GetUnit(unit_type);

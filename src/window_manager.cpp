@@ -741,6 +741,20 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
 
     Rect win_rect = {0, 0, 0, 0};
     const bool has_win_rect = (window->id > 0) && (win_get_rect(window->id, &win_rect) == 0);
+    int32_t buf_off_x = 0;
+    int32_t buf_off_y = 0;
+    if (has_win_rect) {
+        const uint8_t* win_buf = win_get_buf(window->id);
+        const int32_t win_w = win_width(window->id);
+        const int32_t win_h = win_height(window->id);
+        if (win_buf && win_w > 0 && win_h > 0 && window->buffer >= win_buf) {
+            const ptrdiff_t diff = window->buffer - win_buf;
+            if (diff < static_cast<ptrdiff_t>(win_w) * static_cast<ptrdiff_t>(win_h)) {
+                buf_off_x = static_cast<int32_t>(diff % win_w);
+                buf_off_y = static_cast<int32_t>(diff / win_w);
+            }
+        }
+    }
     bool used_custom_big = false;
     int32_t custom_dst_x = 0;
     int32_t custom_dst_y = 0;
@@ -787,8 +801,8 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
                    pitch);
 
             if (used_custom_big && width > 0 && height > 0) {
-                custom_dst_x = (has_win_rect ? win_rect.ulx : 0) + ulx;
-                custom_dst_y = (has_win_rect ? win_rect.uly : 0) + uly;
+                custom_dst_x = (has_win_rect ? win_rect.ulx : 0) + buf_off_x + ulx;
+                custom_dst_y = (has_win_rect ? win_rect.uly : 0) + buf_off_y + uly;
                 custom_dst_w = width;
                 custom_dst_h = height;
                 custom_bg_snapshot.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
@@ -819,23 +833,34 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
         used_custom_big =
             WindowManager_DecodeBigImageOrCustom(id, image, window->buffer, ulx, uly, pitch, &custom_bg_snapshot);
         if (used_custom_big) {
-            custom_dst_x = (has_win_rect ? win_rect.ulx : 0) + ulx;
-            custom_dst_y = (has_win_rect ? win_rect.uly : 0) + uly;
+            custom_dst_x = (has_win_rect ? win_rect.ulx : 0) + buf_off_x + ulx;
+            custom_dst_y = (has_win_rect ? win_rect.uly : 0) + buf_off_y + uly;
             custom_dst_w = image->width;
             custom_dst_h = image->height;
         }
     }
 
-    if (window->id > 0 && id != FRAMEPIC &&
-        ((image->width >= 600 && image->height >= 440) || Svga_HasModalOverlay(window->id))) {
+    if (window->id > 0 && id != FRAMEPIC) {
+        const bool is_endgame_bg = (id >= ENDGAME1 && id <= ENDGAM14);
+        if (is_endgame_bg) {
+            Svga_SetDialogZoomSidebarSuppressed(window->id, true);
+        }
+
         if (used_custom_big && !custom_bg_snapshot.empty()) {
             SDL_Texture* gpu_tex = CustomAssets_GetTexture(id);
             if (gpu_tex) {
                 Svga_SetTrueColorLayer(window->id, gpu_tex, custom_dst_x, custom_dst_y, custom_dst_w, custom_dst_h,
                                        custom_bg_snapshot.data(), custom_dst_w, custom_dst_h);
+                if (is_endgame_bg) {
+                    Svga_SetTrueColorLayerFullscreenWidescreen(window->id, true);
+                }
             }
-        } else {
+        } else if ((image->width >= 600 && image->height >= 440) || Svga_HasModalOverlay(window->id)) {
             Svga_RemoveTrueColorLayer(window->id);
+        } else {
+            const int32_t rm_x = (has_win_rect ? win_rect.ulx : 0) + buf_off_x + ulx;
+            const int32_t rm_y = (has_win_rect ? win_rect.uly : 0) + buf_off_y + uly;
+            Svga_RemoveTrueColorLayerInRect(window->id, rm_x, rm_y, image->width, image->height);
         }
     }
 

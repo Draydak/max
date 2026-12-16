@@ -40,7 +40,7 @@ enum OptionsType {
     OPTIONS_TYPE_CYCLE,
 };
 
-#define OPTIONS_BUTTON_COUNT 38
+#define OPTIONS_BUTTON_COUNT 39
 #define OPTIONS_PLAY_MODE_ITEM_COUNT 2
 #define OPTIONS_OPPONENT_ITEM_COUNT 6
 #define OPTIONS_VICTORY_TYPE_ITEM_COUNT 2
@@ -94,6 +94,7 @@ class OptionsMenu : public Window {
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, _(f99e), "enemy_halt", 25, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, _(c8b2), "auto_select", 210, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_SLIDER, _(24e6), "quick_scroll", 25, 4, 128),
+        OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, "Map Fog", "main_map_fog", 25, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_SECTION, nullptr, "options", 0, 0, 0),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_INT, _(86df), "timer", 25, 0, 32767),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_INT, _(de3f), "endturn", 210, 0, 32767),

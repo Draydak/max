@@ -52,6 +52,20 @@ static int32_t mouse_wheel_y;
 static float mouse_wheel_remainder_x;
 static float mouse_wheel_remainder_y;
 
+#define MOUSE_BUTTON_QUEUE_CAP 64
+
+typedef struct {
+    uint32_t button_mask;
+    bool is_down;
+    float window_x;
+    float window_y;
+} MouseButtonQueueEntry;
+
+static MouseButtonQueueEntry mouse_button_queue[MOUSE_BUTTON_QUEUE_CAP];
+static int32_t mouse_button_queue_head;
+static int32_t mouse_button_queue_tail;
+static int32_t mouse_button_queue_count;
+
 ScreenBlitFunc mouse_blit;
 
 int32_t GNW_mouse_init(void) {
@@ -70,6 +84,9 @@ int32_t GNW_mouse_init(void) {
         mouse_wheel_y = 0;
         mouse_wheel_remainder_x = 0.f;
         mouse_wheel_remainder_y = 0.f;
+        mouse_button_queue_head = 0;
+        mouse_button_queue_tail = 0;
+        mouse_button_queue_count = 0;
         mouse_width = 1;
         mouse_length = 1;
         mouse_hotx = 0;
@@ -99,6 +116,28 @@ void mouse_hide(void) {
     }
 }
 
+void mouse_add_button_event(uint8_t sdl_button, bool is_down, float window_x, float window_y) {
+    uint32_t button_mask = 0;
+    if (sdl_button == SDL_BUTTON_LEFT) {
+        button_mask = GNW_MOUSE_BUTTON_LEFT;
+    } else if (sdl_button == SDL_BUTTON_RIGHT) {
+        button_mask = GNW_MOUSE_BUTTON_RIGHT;
+    } else if (sdl_button == SDL_BUTTON_MIDDLE) {
+        button_mask = GNW_MOUSE_BUTTON_MIDDLE;
+    }
+    if (!button_mask || mouse_button_queue_count >= MOUSE_BUTTON_QUEUE_CAP) {
+        return;
+    }
+
+    MouseButtonQueueEntry* entry = &mouse_button_queue[mouse_button_queue_tail];
+    entry->button_mask = button_mask;
+    entry->is_down = is_down;
+    entry->window_x = window_x;
+    entry->window_y = window_y;
+    mouse_button_queue_tail = (mouse_button_queue_tail + 1) % MOUSE_BUTTON_QUEUE_CAP;
+    ++mouse_button_queue_count;
+}
+
 void mouse_info(void) {
     if (have_mouse && !mouse_disabled) {
         uint32_t buttons = 0;
@@ -108,10 +147,37 @@ void mouse_info(void) {
         float logical_x;
         float logical_y;
 
-        SDL_PumpEvents();
+        if (mouse_button_queue_count > 0) {
+            const MouseButtonQueueEntry entry = mouse_button_queue[mouse_button_queue_head];
+            mouse_button_queue_head = (mouse_button_queue_head + 1) % MOUSE_BUTTON_QUEUE_CAP;
+            --mouse_button_queue_count;
 
-        // Get mouse position in window coordinates
-        button_bitmask = SDL_GetMouseState(&window_x, &window_y);
+            buttons = last_buttons;
+            if (entry.is_down) {
+                buttons |= entry.button_mask;
+            } else {
+                buttons &= ~entry.button_mask;
+            }
+            window_x = entry.window_x;
+            window_y = entry.window_y;
+        } else {
+            SDL_PumpEvents();
+
+            // Get mouse position in window coordinates
+            button_bitmask = SDL_GetMouseState(&window_x, &window_y);
+
+            if (SDL_BUTTON_MASK(SDL_BUTTON_LEFT) & button_bitmask) {
+                buttons |= GNW_MOUSE_BUTTON_LEFT;
+            }
+
+            if (SDL_BUTTON_MASK(SDL_BUTTON_RIGHT) & button_bitmask) {
+                buttons |= GNW_MOUSE_BUTTON_RIGHT;
+            }
+
+            if (SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE) & button_bitmask) {
+                buttons |= GNW_MOUSE_BUTTON_MIDDLE;
+            }
+        }
 
         // Convert window coordinates to logical coordinates (handles fullscreen scaling)
         Svga_WindowToLogicalCoordinates(window_x, window_y, &logical_x, &logical_y);
@@ -119,18 +185,6 @@ void mouse_info(void) {
         // Calculate delta from current mouse position
         float delta_x = logical_x - (mouse_hotx + mouse_x);
         float delta_y = logical_y - (mouse_hoty + mouse_y);
-
-        if (SDL_BUTTON_MASK(SDL_BUTTON_LEFT) & button_bitmask) {
-            buttons |= GNW_MOUSE_BUTTON_LEFT;
-        }
-
-        if (SDL_BUTTON_MASK(SDL_BUTTON_RIGHT) & button_bitmask) {
-            buttons |= GNW_MOUSE_BUTTON_RIGHT;
-        }
-
-        if (SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE) & button_bitmask) {
-            buttons |= GNW_MOUSE_BUTTON_MIDDLE;
-        }
 
         if (mouse_lock == MOUSE_LOCK_FOCUSED && buttons) {
             mouse_lock = MOUSE_LOCK_LOCKED;

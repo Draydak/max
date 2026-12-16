@@ -48,7 +48,8 @@
 			"fast_movement": 1,
 			"follow_unit": 0,
 			"auto_select": 0,
-			"enemy_halt": 1
+			"enemy_halt": 1,
+			"main_map_fog": 1
 		},
 		"TEAMS": {
 			"red_team_name": "Player 1",

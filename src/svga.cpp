@@ -22,15 +22,22 @@
 #include "svga.h"
 
 #include <algorithm>
+#include <cstring>
 #include <vector>
 
 #include "color.h"
 #include "cursor.hpp"
 #include "custom_assets.hpp"
+#include "game_manager.hpp"
+#include "gfx.hpp"
 #include "gnw.h"
+#include "heatmap.hpp"
 #include "input.h"
+#include "palette_lookup_dxil.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
+#include "units_manager.hpp"
+#include "window_manager.hpp"
 
 #define SVGA_DEFAULT_WIDTH (640)
 #define SVGA_DEFAULT_HEIGHT (480)
@@ -44,9 +51,21 @@ static const bool SVGA_NO_TEXTURE_UPDATE = true;
 
 static SDL_Window* sdlWindow;
 static SDL_Renderer* sdlRenderer;
+static SDL_GPUDevice* sdlGpuDevice;
+static SDL_GPUShader* sdlPaletteShader;
+static SDL_GPUSampler* sdlAlphaSampler;
+static SDL_GPURenderState* sdlGpuPaletteState;
 static SDL_Surface* sdlWindowSurface;
 static SDL_Surface* sdlPaletteSurface;
 static SDL_Texture* sdlTexture;
+static SDL_Texture* sdlAlphaMaskTexture;
+static SDL_Texture* sdlRgbaTexture;
+static std::vector<uint8_t> sdlAlphaMaskBuffer;
+static bool Svga_GpuPaletteEnabled;
+static bool Svga_GpuPaletteActive;
+static bool Svga_GpuPaletteUniformDirty;
+static bool Svga_AlphaMaskNeedsFullUpload;
+static float Svga_GpuPaletteUniform[PALETTE_SIZE][4];
 static uint64_t Svga_RenderTimer;
 static uint64_t Svga_BackgroundTimer;
 static int32_t sdl_win_init_flag;
@@ -72,6 +91,7 @@ struct SvgaTrueColorLayer {
     int32_t bg_w;
     int32_t bg_h;
     bool is_3slice;
+    bool allow_fullscreen_widescreen;
     int32_t left_dst_w;
     int32_t right_dst_w;
     std::vector<Rect> exclude_rects;
@@ -84,6 +104,7 @@ struct SvgaDialogZoom {
     int32_t uly;
     int32_t width;
     int32_t height;
+    bool suppress_sidebars;
 };
 
 struct SvgaModalOverlay {
@@ -203,6 +224,10 @@ static std::vector<SvgaPanelOverlay> Svga_PanelOverlays;
 static std::vector<SvgaIconOverlay> Svga_IconOverlays;
 static std::vector<SvgaButtonOverlay> Svga_ButtonOverlays;
 static bool Svga_MenuZoom = false;
+static bool Svga_MainMapFogEnabled = true;
+static int32_t Svga_PresentedMapUlx = 0;
+static int32_t Svga_PresentedMapUly = 0;
+static int32_t Svga_PresentedMapScale = 0;
 
 static bool Svga_GetMenuZoomRects(SDL_FRect* out_src, SDL_FRect* out_dst) {
     if (Svga_ScreenWidth <= SVGA_DEFAULT_WIDTH || Svga_ScreenHeight <= SVGA_DEFAULT_HEIGHT) {
@@ -406,8 +431,19 @@ int32_t Svga_Init(void) {
         SDL_Log("SDL_CreateWindow failed: %s.", SDL_GetError());
     }
 
-    if ((sdlRenderer = SDL_CreateRenderer(sdlWindow, nullptr)) == nullptr) {
-        SDL_Log("SDL_CreateRenderer failed: %s.", SDL_GetError());
+    sdlGpuDevice = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXIL, false, nullptr);
+    if (sdlGpuDevice) {
+        sdlRenderer = SDL_CreateGPURenderer(sdlGpuDevice, sdlWindow);
+        if (!sdlRenderer) {
+            SDL_DestroyGPUDevice(sdlGpuDevice);
+            sdlGpuDevice = nullptr;
+        }
+    }
+
+    if (!sdlRenderer) {
+        if ((sdlRenderer = SDL_CreateRenderer(sdlWindow, nullptr)) == nullptr) {
+            SDL_Log("SDL_CreateRenderer failed: %s.", SDL_GetError());
+        }
     }
 
     // Disable VSync to prevent blocking the game loop.
@@ -432,11 +468,103 @@ int32_t Svga_Init(void) {
         SDL_DestroyPalette(palette);
     }
 
-    sdlTexture = SDL_CreateTexture(sdlRenderer, Svga_DisplayPixelFormat, SDL_TEXTUREACCESS_STREAMING, Svga_ScreenWidth,
-                                   Svga_ScreenHeight);
-    if (sdlTexture) {
-        SDL_SetTextureBlendMode(sdlTexture, SDL_BLENDMODE_BLEND);
-        SDL_SetTextureScaleMode(sdlTexture, Svga_ScaleQualityToMode(Svga_ScaleQuality));
+    Svga_GpuPaletteEnabled = false;
+    Svga_GpuPaletteActive = false;
+    Svga_GpuPaletteUniformDirty = false;
+    Svga_AlphaMaskNeedsFullUpload = false;
+
+    if (sdlGpuDevice && sdlRenderer) {
+        sdlTexture = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_INDEX8, SDL_TEXTUREACCESS_STREAMING,
+                                       Svga_ScreenWidth, Svga_ScreenHeight);
+        sdlAlphaMaskTexture = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_INDEX8, SDL_TEXTUREACCESS_STREAMING,
+                                                Svga_ScreenWidth, Svga_ScreenHeight);
+
+        SDL_GPUShaderCreateInfo shader_info;
+        SDL_zero(shader_info);
+        shader_info.code = kPaletteLookupDxil;
+        shader_info.code_size = kPaletteLookupDxilSize;
+        shader_info.entrypoint = "main";
+        shader_info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        shader_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        shader_info.num_samplers = 2;
+        shader_info.num_uniform_buffers = 1;
+        sdlPaletteShader = SDL_CreateGPUShader(sdlGpuDevice, &shader_info);
+
+        SDL_GPUSamplerCreateInfo sampler_info;
+        SDL_zero(sampler_info);
+        sampler_info.min_filter = SDL_GPU_FILTER_NEAREST;
+        sampler_info.mag_filter = SDL_GPU_FILTER_NEAREST;
+        sampler_info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        sampler_info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sampler_info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        sdlAlphaSampler = SDL_CreateGPUSampler(sdlGpuDevice, &sampler_info);
+
+        SDL_GPUTexture* alpha_gpu_tex = nullptr;
+        if (sdlAlphaMaskTexture) {
+            alpha_gpu_tex = static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(
+                SDL_GetTextureProperties(sdlAlphaMaskTexture), SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER, nullptr));
+        }
+
+        if (sdlTexture && sdlAlphaMaskTexture && alpha_gpu_tex && sdlPaletteShader && sdlAlphaSampler) {
+            sdlAlphaMaskBuffer.assign(static_cast<size_t>(Svga_ScreenWidth) * static_cast<size_t>(Svga_ScreenHeight),
+                                      255u);
+            SDL_UpdateTexture(sdlAlphaMaskTexture, nullptr, sdlAlphaMaskBuffer.data(), Svga_ScreenWidth);
+            SDL_SetTextureBlendMode(sdlTexture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_NEAREST);
+            SDL_SetTextureScaleMode(sdlAlphaMaskTexture, SDL_SCALEMODE_NEAREST);
+            if (auto pal = SDL_GetSurfacePalette(sdlPaletteSurface)) {
+                SDL_SetTexturePalette(sdlTexture, pal);
+            }
+
+            SDL_GPUTextureSamplerBinding alpha_binding;
+            SDL_zero(alpha_binding);
+            alpha_binding.texture = alpha_gpu_tex;
+            alpha_binding.sampler = sdlAlphaSampler;
+
+            SDL_GPURenderStateCreateInfo rs_info;
+            SDL_zero(rs_info);
+            rs_info.fragment_shader = sdlPaletteShader;
+            rs_info.num_sampler_bindings = 1;
+            rs_info.sampler_bindings = &alpha_binding;
+            sdlGpuPaletteState = SDL_CreateGPURenderState(sdlRenderer, &rs_info);
+        }
+
+        if (sdlGpuPaletteState) {
+            Svga_GpuPaletteEnabled = true;
+            Svga_GpuPaletteActive = true;
+            Svga_GpuPaletteUniformDirty = true;
+            std::memset(Svga_GpuPaletteUniform, 0, sizeof(Svga_GpuPaletteUniform));
+            SDL_Log("Svga: GPU palette fragment shader enabled (%s).", SDL_GetGPUDeviceDriver(sdlGpuDevice));
+        } else {
+            SDL_Log("Svga: GPU palette shader init failed (%s), falling back to CPU conversion.", SDL_GetError());
+            if (sdlAlphaSampler) {
+                SDL_ReleaseGPUSampler(sdlGpuDevice, sdlAlphaSampler);
+                sdlAlphaSampler = nullptr;
+            }
+            if (sdlPaletteShader) {
+                SDL_ReleaseGPUShader(sdlGpuDevice, sdlPaletteShader);
+                sdlPaletteShader = nullptr;
+            }
+            if (sdlAlphaMaskTexture) {
+                SDL_DestroyTexture(sdlAlphaMaskTexture);
+                sdlAlphaMaskTexture = nullptr;
+            }
+            if (sdlTexture) {
+                SDL_DestroyTexture(sdlTexture);
+                sdlTexture = nullptr;
+            }
+            sdlAlphaMaskBuffer.clear();
+        }
+    }
+
+    if (!Svga_GpuPaletteEnabled) {
+        sdlTexture = SDL_CreateTexture(sdlRenderer, Svga_DisplayPixelFormat, SDL_TEXTUREACCESS_STREAMING,
+                                       Svga_ScreenWidth, Svga_ScreenHeight);
+        if (sdlTexture) {
+            SDL_SetTextureBlendMode(sdlTexture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(sdlTexture, Svga_ScaleQualityToMode(Svga_ScaleQuality));
+        }
     }
 
     scr_blit = &Svga_Blit;
@@ -457,6 +585,10 @@ int32_t Svga_Init(void) {
     if (sdlWindowSurface && sdlTexture && sdlPaletteSurface) {
         sdl_win_init_flag = 1;
         Svga_BackgroundTimer = timer_get();
+        Svga_MainMapFogEnabled = (ResourceManager_GetSettings()->GetNumericValue("main_map_fog") != 0);
+        Svga_PresentedMapUlx = Gfx_MapWindowUlx;
+        Svga_PresentedMapUly = Gfx_MapWindowUly;
+        Svga_PresentedMapScale = Gfx_MapScalingFactor;
 
         return 0;
 
@@ -485,10 +617,39 @@ void Svga_Deinit(void) {
         Svga_ModalOverlays.clear();
         remove_bk_process(Svga_BackgroundProcess);
 
+        if (sdlGpuPaletteState) {
+            SDL_DestroyGPURenderState(sdlGpuPaletteState);
+            sdlGpuPaletteState = nullptr;
+        }
+
+        if (sdlRgbaTexture) {
+            SDL_DestroyTexture(sdlRgbaTexture);
+            sdlRgbaTexture = nullptr;
+        }
+
+        if (sdlAlphaMaskTexture) {
+            SDL_DestroyTexture(sdlAlphaMaskTexture);
+            sdlAlphaMaskTexture = nullptr;
+        }
+        sdlAlphaMaskBuffer.clear();
+
         if (sdlTexture) {
             SDL_DestroyTexture(sdlTexture);
             sdlTexture = nullptr;
         }
+
+        if (sdlAlphaSampler && sdlGpuDevice) {
+            SDL_ReleaseGPUSampler(sdlGpuDevice, sdlAlphaSampler);
+            sdlAlphaSampler = nullptr;
+        }
+
+        if (sdlPaletteShader && sdlGpuDevice) {
+            SDL_ReleaseGPUShader(sdlGpuDevice, sdlPaletteShader);
+            sdlPaletteShader = nullptr;
+        }
+
+        Svga_GpuPaletteEnabled = false;
+        Svga_GpuPaletteActive = false;
 
         if (sdlPaletteSurface) {
             SDL_DestroySurface(sdlPaletteSurface);
@@ -503,6 +664,11 @@ void Svga_Deinit(void) {
         if (sdlRenderer) {
             SDL_DestroyRenderer(sdlRenderer);
             sdlRenderer = nullptr;
+        }
+
+        if (sdlGpuDevice) {
+            SDL_DestroyGPUDevice(sdlGpuDevice);
+            sdlGpuDevice = nullptr;
         }
 
         if (sdlWindow) {
@@ -523,8 +689,152 @@ static inline void svga_stage_index8_to_palette(uint8_t* srcBuf, uint32_t srcW, 
                sdlPaletteSurface->pitch);
 }
 
+static inline void svga_update_alpha_mask_for_rect(const SDL_Rect* bounds) {
+    const int32_t bx0 = std::max(0, bounds->x);
+    const int32_t by0 = std::max(0, bounds->y);
+    const int32_t bx1 = std::min(Svga_ScreenWidth, bounds->x + bounds->w);
+    const int32_t by1 = std::min(Svga_ScreenHeight, bounds->y + bounds->h);
+    if (bx0 >= bx1 || by0 >= by1) {
+        return;
+    }
+
+    for (int32_t y = by0; y < by1; ++y) {
+        std::memset(&sdlAlphaMaskBuffer[static_cast<size_t>(y) * Svga_ScreenWidth + bx0], 255u,
+                    static_cast<size_t>(bx1 - bx0));
+    }
+
+    if (Svga_TrueColorLayers.empty()) {
+        return;
+    }
+
+    for (size_t layer_idx = 0; layer_idx < Svga_TrueColorLayers.size(); ++layer_idx) {
+        const auto& layer = Svga_TrueColorLayers[layer_idx];
+        const int32_t x0 = std::max(bx0, layer.dst_x);
+        const int32_t y0 = std::max(by0, layer.dst_y);
+        const int32_t x1 = std::min(bx1, layer.dst_x + std::min(layer.dst_w, layer.bg_w));
+        const int32_t y1 = std::min(by1, layer.dst_y + std::min(layer.dst_h, layer.bg_h));
+        if (x0 >= x1 || y0 >= y1) {
+            continue;
+        }
+
+        bool fully_excluded = false;
+        bool any_exclude_overlap = false;
+        for (const auto& ex : layer.exclude_rects) {
+            if (x0 >= ex.ulx && (x1 - 1) <= ex.lrx && y0 >= ex.uly && (y1 - 1) <= ex.lry) {
+                fully_excluded = true;
+                break;
+            }
+            if (x0 <= ex.lrx && (x1 - 1) >= ex.ulx && y0 <= ex.lry && (y1 - 1) >= ex.uly) {
+                any_exclude_overlap = true;
+            }
+        }
+        if (fully_excluded) {
+            continue;
+        }
+
+        bool any_later_overlap = false;
+        for (size_t later_idx = layer_idx + 1; later_idx < Svga_TrueColorLayers.size(); ++later_idx) {
+            const auto& later = Svga_TrueColorLayers[later_idx];
+            const int32_t lx1 = later.dst_x + std::min(later.dst_w, later.bg_w);
+            const int32_t ly1 = later.dst_y + std::min(later.dst_h, later.bg_h);
+            if (x0 < lx1 && x1 > later.dst_x && y0 < ly1 && y1 > later.dst_y) {
+                any_later_overlap = true;
+                break;
+            }
+        }
+
+        const uint8_t* const bg_data = layer.bg_indices.data();
+        const int32_t bg_w = layer.bg_w;
+        const int32_t dst_x = layer.dst_x;
+        const int32_t dst_y = layer.dst_y;
+
+        for (int32_t y = y0; y < y1; ++y) {
+            const uint8_t* idx_row =
+                static_cast<const uint8_t*>(sdlPaletteSurface->pixels) + y * sdlPaletteSurface->pitch + x0;
+            const uint8_t* bg_row = bg_data + static_cast<size_t>(y - dst_y) * bg_w + (x0 - dst_x);
+            uint8_t* alpha_row = &sdlAlphaMaskBuffer[static_cast<size_t>(y) * Svga_ScreenWidth + x0];
+            const int32_t count = x1 - x0;
+
+            if (!any_exclude_overlap && !any_later_overlap) {
+                for (int32_t i = 0; i < count; ++i) {
+                    if (idx_row[i] == bg_row[i]) {
+                        alpha_row[i] = 0u;
+                    }
+                }
+            } else {
+                for (int32_t i = 0; i < count; ++i) {
+                    const int32_t px = x0 + i;
+                    bool excluded = false;
+                    for (const auto& ex : layer.exclude_rects) {
+                        if (px >= ex.ulx && px <= ex.lrx && y >= ex.uly && y <= ex.lry) {
+                            excluded = true;
+                            break;
+                        }
+                    }
+                    if (!excluded && any_later_overlap) {
+                        for (size_t later_idx = layer_idx + 1; later_idx < Svga_TrueColorLayers.size(); ++later_idx) {
+                            const auto& later = Svga_TrueColorLayers[later_idx];
+                            const int32_t lx1 = later.dst_x + std::min(later.dst_w, later.bg_w);
+                            const int32_t ly1 = later.dst_y + std::min(later.dst_h, later.bg_h);
+                            if (px >= later.dst_x && px < lx1 && y >= later.dst_y && y < ly1) {
+                                excluded = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!excluded && idx_row[i] == bg_row[i]) {
+                        alpha_row[i] = 0u;
+                    }
+                }
+            }
+        }
+    }
+}
+
 // Stage 2: Convert palette surface to RGB surface. Bounds may be extended if palette changed.
 static inline void svga_stage_palette_to_rgb(SDL_Rect* bounds) {
+    if (Svga_GpuPaletteEnabled) {
+        const bool pal_changed = Svga_PaletteChanged;
+        Svga_PaletteChanged = false;
+
+        svga_update_alpha_mask_for_rect(bounds);
+
+        if (!Svga_ModalOverlays.empty()) {
+            for (const auto& ov : Svga_ModalOverlays) {
+                SDL_Rect mbounds;
+                if (pal_changed) {
+                    mbounds = {ov.src_x, ov.src_y, ov.src_w, ov.src_h};
+                } else {
+                    const int32_t x0 = std::max(bounds->x, ov.src_x);
+                    const int32_t y0 = std::max(bounds->y, ov.src_y);
+                    const int32_t x1 = std::min(bounds->x + bounds->w, ov.src_x + ov.src_w);
+                    const int32_t y1 = std::min(bounds->y + bounds->h, ov.src_y + ov.src_h);
+                    if (x0 >= x1 || y0 >= y1) {
+                        continue;
+                    }
+                    mbounds = {x0, y0, x1 - x0, y1 - y0};
+                }
+
+                if (!SDL_BlitSurfaceUnchecked(sdlPaletteSurface, &mbounds, sdlWindowSurface, &mbounds)) {
+                    SDL_Log("SDL_BlitSurface failed: %s.", SDL_GetError());
+                }
+
+                for (int32_t y = mbounds.y; y < mbounds.y + mbounds.h; ++y) {
+                    const uint8_t* alpha_row =
+                        &sdlAlphaMaskBuffer[static_cast<size_t>(y) * Svga_ScreenWidth + mbounds.x];
+                    uint32_t* rgb_row =
+                        &static_cast<uint32_t*>(sdlWindowSurface->pixels)[y * sdlWindowSurface->w + mbounds.x];
+                    for (int32_t i = 0; i < mbounds.w; ++i) {
+                        if (alpha_row[i] == 0u) {
+                            rgb_row[i] &= 0x00FFFFFFu;
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
+
     if (Svga_PaletteChanged) {
         Svga_PaletteChanged = false;
 
@@ -544,7 +854,8 @@ static inline void svga_stage_palette_to_rgb(SDL_Rect* bounds) {
         const int32_t bx1 = std::min(sdlWindowSurface->w, bounds->x + bounds->w);
         const int32_t by1 = std::min(sdlWindowSurface->h, bounds->y + bounds->h);
 
-        for (const auto& layer : Svga_TrueColorLayers) {
+        for (size_t layer_idx = 0; layer_idx < Svga_TrueColorLayers.size(); ++layer_idx) {
+            const auto& layer = Svga_TrueColorLayers[layer_idx];
             const int32_t x0 = std::max(bx0, layer.dst_x);
             const int32_t y0 = std::max(by0, layer.dst_y);
             const int32_t x1 = std::min(bx1, layer.dst_x + std::min(layer.dst_w, layer.bg_w));
@@ -568,6 +879,19 @@ static inline void svga_stage_palette_to_rgb(SDL_Rect* bounds) {
                 continue;
             }
 
+            bool any_later_overlap = false;
+            for (size_t later_idx = layer_idx + 1; later_idx < Svga_TrueColorLayers.size(); ++later_idx) {
+                const auto& later = Svga_TrueColorLayers[later_idx];
+                const int32_t lx0 = later.dst_x;
+                const int32_t ly0 = later.dst_y;
+                const int32_t lx1 = later.dst_x + std::min(later.dst_w, later.bg_w);
+                const int32_t ly1 = later.dst_y + std::min(later.dst_h, later.bg_h);
+                if (x0 < lx1 && x1 > lx0 && y0 < ly1 && y1 > ly0) {
+                    any_later_overlap = true;
+                    break;
+                }
+            }
+
             const uint8_t* const bg_data = layer.bg_indices.data();
             const int32_t bg_w = layer.bg_w;
             const int32_t dst_x = layer.dst_x;
@@ -580,7 +904,7 @@ static inline void svga_stage_palette_to_rgb(SDL_Rect* bounds) {
                 uint32_t* rgb_row = &static_cast<uint32_t*>(sdlWindowSurface->pixels)[y * sdlWindowSurface->w + x0];
                 const int32_t count = x1 - x0;
 
-                if (!any_exclude_overlap) {
+                if (!any_exclude_overlap && !any_later_overlap) {
                     for (int32_t i = 0; i < count; ++i) {
                         if (idx_row[i] == bg_row[i]) {
                             rgb_row[i] &= 0x00FFFFFFu;
@@ -596,6 +920,17 @@ static inline void svga_stage_palette_to_rgb(SDL_Rect* bounds) {
                                 break;
                             }
                         }
+                        if (!excluded && any_later_overlap) {
+                            for (size_t later_idx = layer_idx + 1; later_idx < Svga_TrueColorLayers.size(); ++later_idx) {
+                                const auto& later = Svga_TrueColorLayers[later_idx];
+                                const int32_t lx1 = later.dst_x + std::min(later.dst_w, later.bg_w);
+                                const int32_t ly1 = later.dst_y + std::min(later.dst_h, later.bg_h);
+                                if (px >= later.dst_x && px < lx1 && y >= later.dst_y && y < ly1) {
+                                    excluded = true;
+                                    break;
+                                }
+                            }
+                        }
                         if (!excluded && idx_row[i] == bg_row[i]) {
                             rgb_row[i] &= 0x00FFFFFFu;
                         }
@@ -608,6 +943,33 @@ static inline void svga_stage_palette_to_rgb(SDL_Rect* bounds) {
 
 // Stage 3: Copy RGB surface region to texture.
 static inline void svga_stage_rgb_to_texture(const SDL_Rect* bounds) {
+    if (Svga_GpuPaletteEnabled) {
+        if (bounds->w > 0 && bounds->h > 0) {
+            if (!SDL_UpdateTexture(sdlTexture, bounds,
+                                   &static_cast<const uint8_t*>(
+                                       sdlPaletteSurface->pixels)[bounds->x + sdlPaletteSurface->pitch * bounds->y],
+                                   sdlPaletteSurface->pitch)) {
+                SDL_Log("SDL_UpdateTexture(INDEX8) failed: %s.", SDL_GetError());
+            }
+
+            if (Svga_AlphaMaskNeedsFullUpload) {
+                Svga_AlphaMaskNeedsFullUpload = false;
+                if (!SDL_UpdateTexture(sdlAlphaMaskTexture, nullptr, sdlAlphaMaskBuffer.data(), Svga_ScreenWidth)) {
+                    SDL_Log("SDL_UpdateTexture(AlphaMask full) failed: %s.", SDL_GetError());
+                }
+            } else if (!Svga_TrueColorLayers.empty()) {
+                if (!SDL_UpdateTexture(
+                        sdlAlphaMaskTexture, bounds,
+                        &sdlAlphaMaskBuffer[static_cast<size_t>(bounds->y) * Svga_ScreenWidth + bounds->x],
+                        Svga_ScreenWidth)) {
+                    SDL_Log("SDL_UpdateTexture(AlphaMask) failed: %s.", SDL_GetError());
+                }
+            }
+        }
+        Svga_GpuPaletteActive = true;
+        return;
+    }
+
     if (SVGA_NO_TEXTURE_UPDATE) {
         Uint32* source_pixels = &((Uint32*)sdlWindowSurface->pixels)[bounds->x + sdlWindowSurface->w * bounds->y];
         void* target_pixels = nullptr;
@@ -638,30 +1000,68 @@ static inline void svga_stage_rgb_to_texture(const SDL_Rect* bounds) {
 // Stage 4: Mark render as dirty (actual rendering happens in BackgroundProcess).
 static inline void svga_stage_render(void) { Svga_RenderDirty = true; }
 
+static inline void svga_snapshot_map_scroll_if_overlaps(const SDL_Rect* bounds) {
+    if (!bounds || GameManager_GameState < GAME_STATE_8_IN_GAME || Gfx_MapScalingFactor <= 0) {
+        return;
+    }
+    WindowInfo* map_win = WindowManager_GetWindow(WINDOW_MAIN_MAP);
+    if (!map_win) {
+        return;
+    }
+    const int32_t bx2 = bounds->x + bounds->w;
+    const int32_t by2 = bounds->y + bounds->h;
+    if (bounds->x <= map_win->window.lrx && bx2 > map_win->window.ulx && bounds->y <= map_win->window.lry &&
+        by2 > map_win->window.uly) {
+        Svga_PresentedMapUlx = Gfx_MapWindowUlx;
+        Svga_PresentedMapUly = Gfx_MapWindowUly;
+        Svga_PresentedMapScale = Gfx_MapScalingFactor;
+    }
+}
+
 void Svga_Blit(uint8_t* srcBuf, uint32_t srcW, uint32_t srcH, uint32_t subX, uint32_t subY, uint32_t subW,
                uint32_t subH, uint32_t dstX, uint32_t dstY) {
     SDL_assert(sdlPaletteSurface && SDL_BYTESPERPIXEL(sdlPaletteSurface->format) == sizeof(uint8_t));
+
+    const Uint64 t0 = SDL_GetTicksNS();
+    const bool pal_changed = Svga_PaletteChanged;
 
     svga_stage_index8_to_palette(srcBuf, srcW, srcH, subX, subY, subW, subH, dstX, dstY);
 
     SDL_Rect bounds = {static_cast<int32_t>(dstX), static_cast<int32_t>(dstY), static_cast<int32_t>(subW),
                        static_cast<int32_t>(subH)};
 
+    svga_snapshot_map_scroll_if_overlaps(&bounds);
     svga_stage_palette_to_rgb(&bounds);
     svga_stage_rgb_to_texture(&bounds);
     svga_stage_render();
+
+    const Uint64 dt_ns = SDL_GetTicksNS() - t0;
+    if (dt_ns >= 8000000ULL) {
+        SDL_Log("Perf: Svga_Blit %.2f ms (bounds=%dx%d, pal_changed=%d)",
+                static_cast<double>(dt_ns) / 1000000.0, bounds.w, bounds.h, pal_changed ? 1 : 0);
+    }
 }
 
 void Svga_BlitIndex8ToRGB(uint8_t* srcBuf, uint32_t srcW, uint32_t srcH, uint32_t subX, uint32_t subY, uint32_t subW,
                           uint32_t subH, uint32_t dstX, uint32_t dstY) {
     SDL_assert(sdlPaletteSurface && SDL_BYTESPERPIXEL(sdlPaletteSurface->format) == sizeof(uint8_t));
 
+    const Uint64 t0 = SDL_GetTicksNS();
+    const bool pal_changed = Svga_PaletteChanged;
+
     svga_stage_index8_to_palette(srcBuf, srcW, srcH, subX, subY, subW, subH, dstX, dstY);
 
     SDL_Rect bounds = {static_cast<int32_t>(dstX), static_cast<int32_t>(dstY), static_cast<int32_t>(subW),
                        static_cast<int32_t>(subH)};
 
+    svga_snapshot_map_scroll_if_overlaps(&bounds);
     svga_stage_palette_to_rgb(&bounds);
+
+    const Uint64 dt_ns = SDL_GetTicksNS() - t0;
+    if (dt_ns >= 8000000ULL) {
+        SDL_Log("Perf: Svga_BlitIndex8ToRGB %.2f ms (bounds=%dx%d, pal_changed=%d)",
+                static_cast<double>(dt_ns) / 1000000.0, bounds.w, bounds.h, pal_changed ? 1 : 0);
+    }
 }
 
 void Svga_BlitRGBA(uint32_t* srcBuf, uint32_t srcW, uint32_t srcH, uint32_t subX, uint32_t subY, uint32_t subW,
@@ -690,6 +1090,46 @@ void Svga_BlitRGBA(uint32_t* srcBuf, uint32_t srcW, uint32_t srcH, uint32_t subX
     // Finalize the full frame region (not just the overlay region)
     SDL_Rect bounds = {static_cast<int32_t>(finalizeX), static_cast<int32_t>(finalizeY),
                        static_cast<int32_t>(finalizeW), static_cast<int32_t>(finalizeH)};
+
+    if (Svga_GpuPaletteEnabled) {
+        if (!sdlRgbaTexture) {
+            sdlRgbaTexture = SDL_CreateTexture(sdlRenderer, Svga_DisplayPixelFormat, SDL_TEXTUREACCESS_STREAMING,
+                                               Svga_ScreenWidth, Svga_ScreenHeight);
+            if (sdlRgbaTexture) {
+                SDL_SetTextureBlendMode(sdlRgbaTexture, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(sdlRgbaTexture, Svga_ScaleQualityToMode(Svga_ScaleQuality));
+            }
+        }
+        if (sdlRgbaTexture && bounds.w > 0 && bounds.h > 0) {
+            if (!SDL_BlitSurfaceUnchecked(sdlPaletteSurface, &bounds, sdlWindowSurface, &bounds)) {
+                SDL_Log("SDL_BlitSurface(Movie) failed: %s.", SDL_GetError());
+            }
+
+            uint32_t* msrc = &srcBuf[subX + srcW * subY];
+            uint32_t* mdst = &((uint32_t*)sdlWindowSurface->pixels)[dstX + sdlWindowSurface->w * dstY];
+            const uint32_t mdst_pitch = sdlWindowSurface->w;
+            for (uint32_t y = 0; y < subH; ++y) {
+                for (uint32_t x = 0; x < subW; ++x) {
+                    const uint32_t pixel = msrc[x];
+                    if (((pixel >> 24) & 0xFF) != 0) {
+                        mdst[x] = pixel;
+                    }
+                }
+                msrc += srcW;
+                mdst += mdst_pitch;
+            }
+
+            if (!SDL_UpdateTexture(
+                    sdlRgbaTexture, &bounds,
+                    &static_cast<const uint32_t*>(sdlWindowSurface->pixels)[bounds.x + sdlWindowSurface->w * bounds.y],
+                    sdlWindowSurface->pitch)) {
+                SDL_Log("SDL_UpdateTexture(RGBA) failed: %s.", SDL_GetError());
+            }
+        }
+        Svga_GpuPaletteActive = false;
+        svga_stage_render();
+        return;
+    }
 
     svga_stage_rgb_to_texture(&bounds);
     svga_stage_render();
@@ -742,11 +1182,106 @@ static void svga_render_button_overlay(const SvgaButtonOverlay& ov, float origin
     }
 }
 
+static void svga_render_main_map_fog(uint8_t fade) {
+    const int32_t map_scale = (Svga_PresentedMapScale > 0) ? Svga_PresentedMapScale : Gfx_MapScalingFactor;
+    const int32_t map_ulx = (Svga_PresentedMapScale > 0) ? Svga_PresentedMapUlx : Gfx_MapWindowUlx;
+    const int32_t map_uly = (Svga_PresentedMapScale > 0) ? Svga_PresentedMapUly : Gfx_MapWindowUly;
+
+    if (!Svga_MainMapFogEnabled || GameManager_AllVisible || GameManager_GameState < GAME_STATE_8_IN_GAME ||
+        GameManager_PlayerTeam >= PLAYER_TEAM_MAX || map_scale <= 0) {
+        return;
+    }
+
+    const auto& heat_map = UnitsManager_TeamInfo[GameManager_PlayerTeam].heat_map;
+    if (!heat_map) {
+        return;
+    }
+
+    const int32_t map_w = ResourceManager_MapSize.x;
+    const int32_t map_h = ResourceManager_MapSize.y;
+    if (map_w <= 0 || map_h <= 0) {
+        return;
+    }
+
+    WindowInfo* map_win = WindowManager_GetWindow(WINDOW_MAIN_MAP);
+    if (!map_win) {
+        return;
+    }
+
+    const int32_t win_w = map_win->window.lrx - map_win->window.ulx + 1;
+    const int32_t win_h = map_win->window.lry - map_win->window.uly + 1;
+    if (win_w <= 0 || win_h <= 0) {
+        return;
+    }
+
+    const int64_t tile_denom = static_cast<int64_t>(GFX_MAP_TILE_SIZE) * static_cast<int64_t>(GFX_SCALE_DENOMINATOR);
+    const int32_t tx_min = std::clamp<int32_t>(
+        static_cast<int32_t>((static_cast<int64_t>(map_ulx) * map_scale) / tile_denom), 0, map_w - 1);
+    const int32_t tx_max = std::clamp<int32_t>(
+        static_cast<int32_t>((static_cast<int64_t>(map_ulx + win_w) * map_scale) / tile_denom), 0, map_w - 1);
+    const int32_t ty_min = std::clamp<int32_t>(
+        static_cast<int32_t>((static_cast<int64_t>(map_uly) * map_scale) / tile_denom), 0, map_h - 1);
+    const int32_t ty_max = std::clamp<int32_t>(
+        static_cast<int32_t>((static_cast<int64_t>(map_uly + win_h) * map_scale) / tile_denom), 0, map_h - 1);
+
+    const auto& cells = heat_map->GetCells();
+    if (cells.size() < static_cast<size_t>(map_w) * static_cast<size_t>(map_h)) {
+        return;
+    }
+
+    const SDL_Rect clip = {map_win->window.ulx, map_win->window.uly, win_w, win_h};
+    SDL_SetRenderClipRect(sdlRenderer, &clip);
+    SDL_SetRenderDrawBlendMode(sdlRenderer, SDL_BLENDMODE_BLEND);
+    const Uint8 alpha = static_cast<Uint8>((110u * static_cast<uint32_t>(fade)) / 255u);
+    SDL_SetRenderDrawColor(sdlRenderer, 0, 0, 0, alpha);
+
+    auto tile_to_x = [&](int32_t tx) -> float {
+        const int32_t px = static_cast<int32_t>((static_cast<int64_t>(tx) * tile_denom) / map_scale) - map_ulx;
+        return static_cast<float>(map_win->window.ulx + px);
+    };
+    auto tile_to_y = [&](int32_t ty) -> float {
+        const int32_t py = static_cast<int32_t>((static_cast<int64_t>(ty) * tile_denom) / map_scale) - map_uly;
+        return static_cast<float>(map_win->window.uly + py);
+    };
+
+    for (int32_t ty = ty_min; ty <= ty_max; ++ty) {
+        const float y0 = tile_to_y(ty);
+        const float y1 = tile_to_y(ty + 1);
+        const float h = y1 - y0;
+        if (h <= 0.0f) {
+            continue;
+        }
+
+        int32_t tx = tx_min;
+        while (tx <= tx_max) {
+            while (tx <= tx_max && cells[static_cast<size_t>(ty) * map_w + tx].complete != 0) {
+                ++tx;
+            }
+            if (tx > tx_max) {
+                break;
+            }
+            const int32_t run_start = tx;
+            while (tx <= tx_max && cells[static_cast<size_t>(ty) * map_w + tx].complete == 0) {
+                ++tx;
+            }
+            const float x0 = tile_to_x(run_start);
+            const float x1 = tile_to_x(tx);
+            if (x1 > x0) {
+                const SDL_FRect rect = {x0, y0, x1 - x0, h};
+                SDL_RenderFillRect(sdlRenderer, &rect);
+            }
+        }
+    }
+
+    SDL_SetRenderClipRect(sdlRenderer, nullptr);
+}
+
 void Svga_BackgroundProcess(void) {
     uint32_t elapsed = timer_elapsed_time(Svga_BackgroundTimer);
     bool should_present = Svga_RenderDirty || elapsed >= TIMER_FPS_TO_MS(Svga_DisplayRefreshRate);
 
     if (should_present) {
+        const Uint64 t_bg_start = SDL_GetTicksNS();
         Svga_BackgroundTimer = timer_get();
         Svga_RenderDirty = false;
 
@@ -759,7 +1294,8 @@ void Svga_BackgroundProcess(void) {
             SDL_RenderClear(sdlRenderer);
         }
 
-        if (use_zoom && zoom_dst.x > 0.0f) {
+        const bool suppress_sidebars = !Svga_DialogZoomStack.empty() && Svga_DialogZoomStack.back().suppress_sidebars;
+        if (use_zoom && zoom_dst.x > 0.0f && !suppress_sidebars) {
             const uint8_t fade = Svga_ComputeFadeBrightness();
             const float win_h = static_cast<float>(Svga_ScreenHeight);
             const SDL_FRect left_bar = {0.0f, 0.0f, zoom_dst.x, win_h};
@@ -843,7 +1379,31 @@ void Svga_BackgroundProcess(void) {
                     } else {
                         SDL_FRect dst = {static_cast<float>(layer.dst_x), static_cast<float>(layer.dst_y),
                                          static_cast<float>(layer.dst_w), static_cast<float>(layer.dst_h)};
-                        if (use_zoom) {
+                        bool rendered_widescreen = false;
+                        if (layer.allow_fullscreen_widescreen) {
+                            float tex_w = 0.0f;
+                            float tex_h = 0.0f;
+                            SDL_GetTextureSize(layer.texture, &tex_w, &tex_h);
+                            if (tex_h > 0.0f && (tex_w / tex_h) > 1.4f) {
+                                const float screen_w = static_cast<float>(Svga_ScreenWidth);
+                                const float screen_h = static_cast<float>(Svga_ScreenHeight);
+                                const float tex_aspect = tex_w / tex_h;
+                                const float screen_aspect = screen_w / screen_h;
+                                if (tex_aspect > screen_aspect) {
+                                    dst.w = screen_w;
+                                    dst.h = screen_w / tex_aspect;
+                                    dst.x = 0.0f;
+                                    dst.y = (screen_h - dst.h) * 0.5f;
+                                } else {
+                                    dst.h = screen_h;
+                                    dst.w = screen_h * tex_aspect;
+                                    dst.x = (screen_w - dst.w) * 0.5f;
+                                    dst.y = 0.0f;
+                                }
+                                rendered_widescreen = true;
+                            }
+                        }
+                        if (!rendered_widescreen && use_zoom) {
                             dst.x = zoom_dst.x + (dst.x - zoom_src.x) * scale_x;
                             dst.y = zoom_dst.y + (dst.y - zoom_src.y) * scale_y;
                             dst.w *= scale_x;
@@ -917,9 +1477,32 @@ void Svga_BackgroundProcess(void) {
         render_panel_overlays(false);
 
         // Ensure the current texture state is rendered before presenting
-        if (!SDL_RenderTexture(sdlRenderer, sdlTexture, use_zoom ? &zoom_src : nullptr,
-                               use_zoom ? &zoom_dst : nullptr)) {
-            SDL_Log("SDL_RenderTexture failed: %s.", SDL_GetError());
+        if (Svga_GpuPaletteEnabled && Svga_GpuPaletteActive && sdlGpuPaletteState) {
+            if (Svga_GpuPaletteUniformDirty) {
+                SDL_SetGPURenderStateFragmentUniforms(sdlGpuPaletteState, 0, Svga_GpuPaletteUniform,
+                                                      sizeof(Svga_GpuPaletteUniform));
+                Svga_GpuPaletteUniformDirty = false;
+            }
+            SDL_SetGPURenderState(sdlRenderer, sdlGpuPaletteState);
+            if (!SDL_RenderTexture(sdlRenderer, sdlTexture, use_zoom ? &zoom_src : nullptr,
+                                   use_zoom ? &zoom_dst : nullptr)) {
+                SDL_Log("SDL_RenderTexture failed: %s.", SDL_GetError());
+            }
+            SDL_SetGPURenderState(sdlRenderer, nullptr);
+        } else if (Svga_GpuPaletteEnabled && !Svga_GpuPaletteActive && sdlRgbaTexture) {
+            if (!SDL_RenderTexture(sdlRenderer, sdlRgbaTexture, use_zoom ? &zoom_src : nullptr,
+                                   use_zoom ? &zoom_dst : nullptr)) {
+                SDL_Log("SDL_RenderTexture(RGBA) failed: %s.", SDL_GetError());
+            }
+        } else {
+            if (!SDL_RenderTexture(sdlRenderer, sdlTexture, use_zoom ? &zoom_src : nullptr,
+                                   use_zoom ? &zoom_dst : nullptr)) {
+                SDL_Log("SDL_RenderTexture failed: %s.", SDL_GetError());
+            }
+        }
+
+        if (!use_zoom) {
+            svga_render_main_map_fog(Svga_ComputeFadeBrightness());
         }
 
         render_panel_overlays(true);
@@ -970,11 +1553,19 @@ void Svga_BackgroundProcess(void) {
 
                 const SDL_FRect dst = {ov.dst_x, ov.dst_y, ov.dst_w, ov.dst_h};
 
-                for (const auto& layer : Svga_TrueColorLayers) {
-                    if (layer.win_id == ov.win_id && layer.texture) {
-                        SDL_SetTextureColorMod(layer.texture, fade, fade, fade);
-                        SDL_RenderTexture(sdlRenderer, layer.texture, nullptr, &dst);
-                        break;
+                if (ov.src_w > 0 && ov.src_h > 0) {
+                    const float m_scale_x = ov.dst_w / static_cast<float>(ov.src_w);
+                    const float m_scale_y = ov.dst_h / static_cast<float>(ov.src_h);
+                    for (const auto& layer : Svga_TrueColorLayers) {
+                        if (layer.win_id == ov.win_id && layer.texture) {
+                            const SDL_FRect layer_dst = {
+                                ov.dst_x + static_cast<float>(layer.dst_x - ov.src_x) * m_scale_x,
+                                ov.dst_y + static_cast<float>(layer.dst_y - ov.src_y) * m_scale_y,
+                                static_cast<float>(layer.dst_w) * m_scale_x,
+                                static_cast<float>(layer.dst_h) * m_scale_y};
+                            SDL_SetTextureColorMod(layer.texture, fade, fade, fade);
+                            SDL_RenderTexture(sdlRenderer, layer.texture, nullptr, &layer_dst);
+                        }
                     }
                 }
 
@@ -1026,8 +1617,18 @@ void Svga_BackgroundProcess(void) {
             }
         }
 
+        const Uint64 t_before_present = SDL_GetTicksNS();
         if (!SDL_RenderPresent(sdlRenderer)) {
             SDL_Log("SDL_RenderPresent failed: %s.", SDL_GetError());
+        }
+        const Uint64 t_bg_end = SDL_GetTicksNS();
+        const Uint64 total_ns = t_bg_end - t_bg_start;
+        if (total_ns >= 8000000ULL) {
+            SDL_Log("Perf: Svga_BackgroundProcess %.2f ms (draw=%.2f ms, present=%.2f ms, modal=%u)",
+                    static_cast<double>(total_ns) / 1000000.0,
+                    static_cast<double>(t_before_present - t_bg_start) / 1000000.0,
+                    static_cast<double>(t_bg_end - t_before_present) / 1000000.0,
+                    static_cast<unsigned>(Svga_ModalOverlays.size()));
         }
     }
 }
@@ -1054,6 +1655,28 @@ int32_t Svga_WarpMouse(int32_t logical_x, int32_t logical_y) {
 void Svga_RefreshSystemPalette(bool force) {
     if (force || (timer_elapsed_time(Svga_RenderTimer) >= TIMER_FPS_TO_MS(Svga_DisplayRefreshRate))) {
         Svga_RenderTimer = timer_get();
+
+        if (Svga_GpuPaletteEnabled) {
+            if (auto palette = SDL_GetSurfacePalette(sdlPaletteSurface); palette && palette->colors) {
+                const int32_t ncolors = std::min(palette->ncolors, PALETTE_SIZE);
+                for (int32_t i = 0; i < ncolors; ++i) {
+                    Svga_GpuPaletteUniform[i][0] = static_cast<float>(palette->colors[i].r) / 255.0f;
+                    Svga_GpuPaletteUniform[i][1] = static_cast<float>(palette->colors[i].g) / 255.0f;
+                    Svga_GpuPaletteUniform[i][2] = static_cast<float>(palette->colors[i].b) / 255.0f;
+                    Svga_GpuPaletteUniform[i][3] = 1.0f;
+                }
+                Svga_GpuPaletteUniformDirty = true;
+                Svga_RenderDirty = true;
+            }
+
+            if (!Svga_ModalOverlays.empty()) {
+                Svga_PaletteChanged = true;
+                uint8_t srcBuf;
+                Svga_Blit(&srcBuf, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            return;
+        }
+
         Svga_PaletteChanged = true;
 
         uint8_t srcBuf;
@@ -1071,6 +1694,20 @@ void Svga_SetPaletteColor(int32_t index, SDL_Color* color) {
         SDL_Log("SDL_SetPaletteColors failed: %s.", SDL_GetError());
     }
 
+    if (Svga_GpuPaletteEnabled && index >= 0 && index < PALETTE_SIZE) {
+        Svga_GpuPaletteUniform[index][0] = static_cast<float>(opaque_color.r) / 255.0f;
+        Svga_GpuPaletteUniform[index][1] = static_cast<float>(opaque_color.g) / 255.0f;
+        Svga_GpuPaletteUniform[index][2] = static_cast<float>(opaque_color.b) / 255.0f;
+        Svga_GpuPaletteUniform[index][3] = 1.0f;
+        Svga_GpuPaletteUniformDirty = true;
+        Svga_RenderDirty = true;
+
+        if (!Svga_ModalOverlays.empty()) {
+            Svga_RefreshSystemPalette(index == PALETTE_SIZE - 1);
+        }
+        return;
+    }
+
     Svga_RefreshSystemPalette(index == PALETTE_SIZE - 1);
 }
 
@@ -1083,6 +1720,10 @@ void Svga_SetPalette(SDL_Palette* palette) {
 
     if (!SDL_SetSurfacePalette(sdlPaletteSurface, palette)) {
         SDL_Log("SDL_SetSurfacePalette failed: %s.", SDL_GetError());
+    }
+
+    if (Svga_GpuPaletteEnabled && sdlTexture) {
+        SDL_SetTexturePalette(sdlTexture, palette);
     }
 
     Svga_RefreshSystemPalette(true);
@@ -1302,8 +1943,12 @@ void Svga_SetScaleQuality(int32_t quality) {
     Svga_ScaleQuality = quality;
     const SDL_ScaleMode mode = Svga_ScaleQualityToMode(Svga_ScaleQuality);
 
-    if (sdlTexture) {
+    if (sdlTexture && !Svga_GpuPaletteEnabled) {
         SDL_SetTextureScaleMode(sdlTexture, mode);
+    }
+
+    if (sdlRgbaTexture) {
+        SDL_SetTextureScaleMode(sdlRgbaTexture, mode);
     }
 
     for (auto& layer : Svga_TrueColorLayers) {
@@ -1323,7 +1968,11 @@ void Svga_SetScaleQuality(int32_t quality) {
 
 void Svga_SetTrueColorLayer(int32_t win_id, SDL_Texture* texture, int32_t dst_x, int32_t dst_y, int32_t dst_w,
                             int32_t dst_h, const uint8_t* bg_indices, int32_t bg_w, int32_t bg_h) {
-    Svga_RemoveTrueColorLayer(win_id);
+    if (dst_w >= 600 && dst_h >= 440) {
+        Svga_RemoveTrueColorLayer(win_id);
+    } else {
+        Svga_RemoveTrueColorLayerInRect(win_id, dst_x, dst_y, dst_w, dst_h);
+    }
 
     if (!texture || !bg_indices || dst_w <= 0 || dst_h <= 0 || bg_w <= 0 || bg_h <= 0) {
         return;
@@ -1339,6 +1988,7 @@ void Svga_SetTrueColorLayer(int32_t win_id, SDL_Texture* texture, int32_t dst_x,
     layer.bg_w = bg_w;
     layer.bg_h = bg_h;
     layer.is_3slice = false;
+    layer.allow_fullscreen_widescreen = false;
     layer.left_dst_w = 0;
     layer.right_dst_w = 0;
     layer.bg_indices.assign(bg_indices, bg_indices + static_cast<size_t>(bg_w) * static_cast<size_t>(bg_h));
@@ -1367,6 +2017,7 @@ void Svga_SetTrueColorLayer3Slice(int32_t win_id, SDL_Texture* texture, int32_t 
     layer.bg_w = bg_w;
     layer.bg_h = bg_h;
     layer.is_3slice = true;
+    layer.allow_fullscreen_widescreen = false;
     layer.left_dst_w = left_dst_w;
     layer.right_dst_w = right_dst_w;
     if (exclude_rects && exclude_count > 0) {
@@ -1408,7 +2059,47 @@ void Svga_RemoveTrueColorLayer(int32_t win_id) {
         Svga_IconOverlays.erase(std::remove_if(Svga_IconOverlays.begin(), Svga_IconOverlays.end(),
                                                [win_id](const SvgaIconOverlay& ov) { return ov.win_id == win_id; }),
                                 Svga_IconOverlays.end());
+        if (Svga_GpuPaletteEnabled && Svga_TrueColorLayers.empty() && !sdlAlphaMaskBuffer.empty()) {
+            std::fill(sdlAlphaMaskBuffer.begin(), sdlAlphaMaskBuffer.end(), 255u);
+            Svga_AlphaMaskNeedsFullUpload = true;
+        }
         Svga_RenderDirty = true;
+    }
+}
+
+void Svga_RemoveTrueColorLayerInRect(int32_t win_id, int32_t dst_x, int32_t dst_y, int32_t dst_w, int32_t dst_h) {
+    if (dst_w <= 0 || dst_h <= 0) {
+        return;
+    }
+    const int32_t x2 = dst_x + dst_w;
+    const int32_t y2 = dst_y + dst_h;
+    const auto old_size = Svga_TrueColorLayers.size();
+    Svga_TrueColorLayers.erase(
+        std::remove_if(Svga_TrueColorLayers.begin(), Svga_TrueColorLayers.end(),
+                       [win_id, dst_x, dst_y, dst_w, dst_h, x2, y2](const SvgaTrueColorLayer& l) {
+                           if (l.win_id != win_id || l.is_3slice) {
+                               return false;
+                           }
+                           if (l.dst_w > dst_w && l.dst_h > dst_h) {
+                               return false;
+                           }
+                           return l.dst_x < x2 && (l.dst_x + l.dst_w) > dst_x && l.dst_y < y2 &&
+                                  (l.dst_y + l.dst_h) > dst_y;
+                       }),
+        Svga_TrueColorLayers.end());
+    if (Svga_TrueColorLayers.size() != old_size) {
+        Svga_RenderDirty = true;
+    }
+}
+
+void Svga_SetTrueColorLayerFullscreenWidescreen(int32_t win_id, bool enabled) {
+    for (auto& l : Svga_TrueColorLayers) {
+        if (l.win_id == win_id && !l.is_3slice && l.dst_w >= 600 && l.dst_h >= 440) {
+            if (l.allow_fullscreen_widescreen != enabled) {
+                l.allow_fullscreen_widescreen = enabled;
+                Svga_RenderDirty = true;
+            }
+        }
     }
 }
 
@@ -1422,6 +2113,10 @@ void Svga_ClearTrueColorLayers(void) {
             svga_destroy_button_overlay_captions(ov);
         }
         Svga_ButtonOverlays.clear();
+        if (Svga_GpuPaletteEnabled && !sdlAlphaMaskBuffer.empty()) {
+            std::fill(sdlAlphaMaskBuffer.begin(), sdlAlphaMaskBuffer.end(), 255u);
+            Svga_AlphaMaskNeedsFullUpload = true;
+        }
         Svga_RenderDirty = true;
     }
 }
@@ -1474,14 +2169,15 @@ bool Svga_RestoreTrueColorBackground(int32_t win_id, int32_t dst_x, int32_t dst_
         return false;
     }
 
-    for (const auto& l : Svga_TrueColorLayers) {
+    for (auto it = Svga_TrueColorLayers.rbegin(); it != Svga_TrueColorLayers.rend(); ++it) {
+        const auto& l = *it;
         if (l.win_id == win_id && !l.bg_indices.empty()) {
             const int32_t x0 = std::max(dst_x, l.dst_x);
             const int32_t y0 = std::max(dst_y, l.dst_y);
             const int32_t x1 = std::min(dst_x + width, l.dst_x + std::min(l.dst_w, l.bg_w));
             const int32_t y1 = std::min(dst_y + height, l.dst_y + std::min(l.dst_h, l.bg_h));
             if (x0 >= x1 || y0 >= y1) {
-                return false;
+                continue;
             }
             const int32_t copy_w = x1 - x0;
             for (int32_t y = y0; y < y1; ++y) {
@@ -1506,8 +2202,20 @@ bool Svga_IsMenuZoom(void) { return Svga_MenuZoom; }
 
 void Svga_PushDialogZoom(int32_t win_id, int32_t ulx, int32_t uly, int32_t width, int32_t height) {
     Svga_PopDialogZoom(win_id);
-    Svga_DialogZoomStack.push_back({win_id, ulx, uly, width, height});
+    Svga_DialogZoomStack.push_back({win_id, ulx, uly, width, height, false});
     Svga_RenderDirty = true;
+}
+
+void Svga_SetDialogZoomSidebarSuppressed(int32_t win_id, bool suppressed) {
+    for (auto& z : Svga_DialogZoomStack) {
+        if (z.win_id == win_id) {
+            if (z.suppress_sidebars != suppressed) {
+                z.suppress_sidebars = suppressed;
+                Svga_RenderDirty = true;
+            }
+            return;
+        }
+    }
 }
 
 void Svga_PopDialogZoom(int32_t win_id) {
@@ -1578,6 +2286,10 @@ void Svga_ClearModalOverlay(int32_t win_id) {
         Svga_IconOverlays.erase(std::remove_if(Svga_IconOverlays.begin(), Svga_IconOverlays.end(),
                                                [win_id](const SvgaIconOverlay& ov) { return ov.win_id == win_id; }),
                                 Svga_IconOverlays.end());
+        if (Svga_GpuPaletteEnabled && Svga_TrueColorLayers.empty() && !sdlAlphaMaskBuffer.empty()) {
+            std::fill(sdlAlphaMaskBuffer.begin(), sdlAlphaMaskBuffer.end(), 255u);
+            Svga_AlphaMaskNeedsFullUpload = true;
+        }
         Svga_RenderDirty = true;
     }
 }
@@ -1675,6 +2387,13 @@ bool Svga_FindWindowAtBuffer(const uint8_t* ptr, int32_t pitch, int32_t* out_win
         }
     }
     return false;
+}
+
+void Svga_SetMainMapFogEnabled(bool enabled) {
+    if (Svga_MainMapFogEnabled != enabled) {
+        Svga_MainMapFogEnabled = enabled;
+        Svga_RenderDirty = true;
+    }
 }
 
 void Svga_SetPanelOverlay(int32_t slot, SDL_Texture* texture, float src_x, float src_y, float src_w, float src_h,

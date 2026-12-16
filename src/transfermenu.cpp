@@ -269,6 +269,7 @@ TransferMenu::TransferMenu(UnitInfo* unit) : Window(XFERPIC, GameManager_GetDial
 }
 
 TransferMenu::~TransferMenu() {
+    const Uint64 t0 = SDL_GetTicksNS();
     delete xfer_amount;
     delete source_cargo;
     delete target_cargo;
@@ -284,6 +285,10 @@ TransferMenu::~TransferMenu() {
 
     GameManager_EnableMainMenu(&*GameManager_SelectedUnit);
     GameManager_ProcessTick(true);
+    const Uint64 dt = SDL_GetTicksNS() - t0;
+    if (dt >= 8000000ULL) {
+        SDL_Log("Perf: ~TransferMenu %.2f ms", static_cast<double>(dt) / 1000000.0);
+    }
 }
 
 void TransferMenu::Run() {
@@ -296,6 +301,10 @@ void TransferMenu::Run() {
             target_unit->GetOrder() == ORDER_DISABLE || source_unit->team != GameManager_PlayerTeam ||
             target_unit->team != GameManager_PlayerTeam) {
             key = GNW_KB_KEY_ESCAPE;
+        }
+
+        if (key == -1) {
+            SDL_Delay(1);
         }
 
         ProcessKey(key);
