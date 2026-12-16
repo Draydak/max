@@ -420,6 +420,11 @@ UnitInfo::UnitInfo(const UnitInfo& other)
       emergency_stop_queued(false) {
     memcpy(visible_to_team, other.visible_to_team, sizeof(visible_to_team));
     memcpy(spotted_by_team, other.spotted_by_team, sizeof(spotted_by_team));
+
+#if !defined(NDEBUG)
+    order_stack = other.order_stack;
+    is_stack_top_in_slot = other.is_stack_top_in_slot;
+#endif /* !defined(NDEBUG) */
 }
 
 UnitInfo::~UnitInfo() { delete[] name; }
@@ -2412,6 +2417,15 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
     file.Read(state);
     file.Read(prior_orders);
     file.Read(prior_state);
+
+#if !defined(NDEBUG)
+    is_stack_top_in_slot = prior_orders != orders;
+
+    if (is_stack_top_in_slot) {
+        order_stack.push_back({prior_orders, prior_state});
+    }
+#endif /* !defined(NDEBUG) */
+
     file.Read(laying_state);
 
     if (file.GetFormat() == SmartFileFormat::V70) {
@@ -3832,12 +3846,26 @@ void UnitInfo::RestoreOrders() {
     orders = prior_orders;
     state = prior_state;
 
+#if !defined(NDEBUG)
+    PopOrderStack(__builtin_return_address(0));
+#endif /* !defined(NDEBUG) */
+
     ORDER_LOG_WRITE(this);
 }
 
 /* Keeps the order as the one to go back to, under a new order.
  */
 void UnitInfo::PushOrder() noexcept {
+#if !defined(NDEBUG)
+    if (is_stack_top_in_slot) {
+        OrderLog_NoteLostOrder(this, orders, state, prior_orders, prior_state,
+                               static_cast<uint32_t>(order_stack.size() + 1), __builtin_return_address(0));
+    }
+
+    order_stack.push_back({orders, state});
+    is_stack_top_in_slot = true;
+#endif /* !defined(NDEBUG) */
+
     prior_orders = orders;
     prior_state = state;
 }
@@ -3848,15 +3876,48 @@ void UnitInfo::DropOrder() noexcept {
     orders = prior_orders;
     state = prior_state;
 
+#if !defined(NDEBUG)
+    PopOrderStack(__builtin_return_address(0));
+#endif /* !defined(NDEBUG) */
+
     ORDER_LOG_WRITE(this);
 }
 
 /* Sets the order to go back to.
  */
 void UnitInfo::SetOrderBeneath(const UnitOrderType order, const UnitOrderStateType order_state) noexcept {
+#if !defined(NDEBUG)
+    if (order_stack.empty()) {
+        order_stack.push_back({order, order_state});
+
+    } else {
+        order_stack.back() = {order, order_state};
+    }
+
+    is_stack_top_in_slot = true;
+#endif /* !defined(NDEBUG) */
+
     prior_orders = order;
     prior_state = order_state;
 }
+
+#if !defined(NDEBUG)
+/* Takes the order to go back to off the stack beside the slot and reports a stack that goes back to another order.
+ */
+void UnitInfo::PopOrderStack(const void* writer) noexcept {
+    if (!order_stack.empty()) {
+        const OrderStackEntry entry{order_stack.back()};
+
+        order_stack.pop_back();
+
+        if (entry.order != orders || entry.state != state) {
+            OrderLog_NoteRestore(this, entry.order, entry.state, static_cast<uint32_t>(order_stack.size()), writer);
+        }
+    }
+
+    is_stack_top_in_slot = false;
+}
+#endif /* !defined(NDEBUG) */
 
 void UnitInfo::AddDelayedTask(Task* task) { delayed_tasks.PushBack(*task); }
 
@@ -5045,6 +5106,10 @@ UnitOrderStateType UnitInfo::SetOrderState(const UnitOrderStateType order_state)
 }
 
 UnitOrderStateType UnitInfo::GetPriorOrderState() const noexcept { return prior_state; }
+
+#if !defined(NDEBUG)
+uint32_t UnitInfo::GetOrderStackDepth() const noexcept { return static_cast<uint32_t>(order_stack.size()); }
+#endif /* !defined(NDEBUG) */
 
 void UnitInfo::CheckIfDestroyed() {
     if (hits == 0) {

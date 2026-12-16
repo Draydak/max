@@ -54,7 +54,7 @@
  * S tick turn play_mode team_type...  a game started or was loaded, followed by its baseline anomalies
  * E tick turn                          the game ended or a loaded save replaced it
  * T tick turn active_team units        the turn or the active team changed
- * X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer
+ * X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth
  *                                      order or order state changed between two ticks, movement steps excluded,
  *                                      at most 64 per unit and turn
  * H turn order0 state0 order1 state1 writer count
@@ -62,10 +62,18 @@
  * C tick id type team0 team1           the unit changed teams between two ticks, a steal or a capture
  * A tick kind baseline id a b          an anomaly, reported once per kind and unit, followed by U and R records
  * U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins in_transit flags x y
- *   angle moved last_target_x last_target_y
+ *   angle moved last_target_x last_target_y depth
  *                                      x y is the pixel position, last_target the target cell of the last step
  * R id tick order0 state0 order1 state1 writer
  *                                      the last transitions of a unit, oldest first
+ * L tick id type team order state lost_order lost_state depth writer
+ *                                      a push of order beneath a new order took lost_order out of the slot, the
+ *                                      order stack keeps both
+ * B tick id type team order state stack_order stack_state depth writer
+ *                                      the unit went back to order while the order stack went back to stack_order
+ *
+ * The order stack holds the orders to go back to beside the slot of prior_order and prior_state, depth is its
+ * number of entries. L and B records stop after 16 per unit and turn.
  *
  * A tick ends when the outermost UnitsManager_ProcessOrders() call returns. writer is the hexadecimal return
  * address of the outermost order API call or order setter that wrote the unit last in the tick, 0 when the write
@@ -78,6 +86,7 @@
 
 static constexpr uint32_t ORDER_LOG_HISTORY_DEPTH = 16;
 static constexpr uint32_t ORDER_LOG_UNIT_TURN_LINES = 64;
+static constexpr uint32_t ORDER_LOG_UNIT_TURN_LEVELS = 16;
 static constexpr uint32_t ORDER_LOG_STALL_TICKS = 2400;
 static constexpr uint32_t ORDER_LOG_QUEUE_STALL_TICKS = 1200;
 static constexpr uint32_t ORDER_LOG_STALE_PIN_TICKS = 240;
@@ -258,6 +267,8 @@ struct OrderLogShadow {
     uint32_t quiet_pinned_ticks;
     uint32_t turn_serial;
     uint32_t turn_lines;
+    uint32_t level_serial;
+    uint32_t level_lines;
     uintptr_t writer;
     uint32_t step_count;
     int16_t grid_x;
@@ -347,7 +358,7 @@ static void OrderLog_Line(bool is_bulk, const char* format, ...) noexcept {
     if (!OrderLog_BulkStopped && OrderLog_Size >= ORDER_LOG_BULK_LIMIT) {
         OrderLog_BulkStopped = true;
 
-        OrderLog_Writer.Write("# size limit reached, X and H records stop\n");
+        OrderLog_Writer.Write("# size limit reached, X, H, L and B records stop\n");
     }
 
     if (OrderLog_Size >= ORDER_LOG_SIZE_LIMIT) {
@@ -372,17 +383,21 @@ static bool OrderLog_Open() noexcept {
     OrderLog_Line(false, "# W world map_width map_height\n");
     OrderLog_Line(false, "# E tick turn\n");
     OrderLog_Line(false, "# T tick turn active_team units\n");
-    OrderLog_Line(false,
-                  "# X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer\n");
+    OrderLog_Line(
+        false, "# X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth\n");
     OrderLog_Line(false, "# H turn order0 state0 order1 state1 writer count\n");
     OrderLog_Line(false, "# C tick id type team0 team1\n");
     OrderLog_Line(false, "# A tick kind baseline id a b\n");
     OrderLog_Line(false,
                   "# U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins "
-                  "in_transit flags x y angle moved last_target_x last_target_y\n");
+                  "in_transit flags x y angle moved last_target_x last_target_y depth\n");
     OrderLog_Line(false, "# R id tick order0 state0 order1 state1 writer\n");
+    OrderLog_Line(false, "# L tick id type team order state lost_order lost_state depth writer\n");
+    OrderLog_Line(false, "# B tick id type team order state stack_order stack_state depth writer\n");
     OrderLog_Line(false, "# X skips movement steps and stops after %u per unit and turn, H counts every transition\n",
                   ORDER_LOG_UNIT_TURN_LINES);
+    OrderLog_Line(false, "# L and B stop after %u per unit and turn, depth counts the order stack's entries\n",
+                  ORDER_LOG_UNIT_TURN_LEVELS);
     OrderLog_Line(false, "# anchor %" PRIxPTR "\n", reinterpret_cast<uintptr_t>(&OrderLog_GameStart));
 
     for (uint32_t i = 0; i < std::size(OrderLog_OrderNames); ++i) {
@@ -435,7 +450,7 @@ static void OrderLog_WriteUnit(const UnitInfo* unit) noexcept {
     const UnitInfo* parent = unit->GetParent();
 
     OrderLog_Line(
-        false, "U\t%u\t%u\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%u\t%d\t%d\t%u\t%" PRIx32 "\t%u\t%u\t%u\t%u\t%d\t%d\n",
+        false, "U\t%u\t%u\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%u\t%d\t%d\t%u\t%" PRIx32 "\t%u\t%u\t%u\t%u\t%d\t%d\t%u\n",
         static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
         static_cast<uint32_t>(unit->team), static_cast<int32_t>(unit->grid_x), static_cast<int32_t>(unit->grid_y),
         static_cast<uint32_t>(unit->GetOrder()), static_cast<uint32_t>(unit->GetOrderState()),
@@ -444,7 +459,8 @@ static void OrderLog_WriteUnit(const UnitInfo* unit) noexcept {
         static_cast<int32_t>(unit->storage), static_cast<int32_t>(unit->pin_count),
         static_cast<uint32_t>(unit->in_transit), static_cast<uint32_t>(unit->flags), static_cast<uint32_t>(unit->x),
         static_cast<uint32_t>(unit->y), static_cast<uint32_t>(unit->angle), static_cast<uint32_t>(unit->moved),
-        static_cast<int32_t>(unit->last_target.x), static_cast<int32_t>(unit->last_target.y));
+        static_cast<int32_t>(unit->last_target.x), static_cast<int32_t>(unit->last_target.y),
+        unit->GetOrderStackDepth());
 }
 
 static void OrderLog_WriteHistory(const UnitInfo* unit) noexcept {
@@ -628,13 +644,13 @@ static void OrderLog_RecordTransition(const UnitInfo* unit, OrderLogShadow& shad
 
         const UnitInfo* parent = unit->GetParent();
 
-        OrderLog_Line(true, "X\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%d\t%u\t%" PRIxPTR "\n", OrderLog_Tick,
+        OrderLog_Line(true, "X\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%d\t%u\t%" PRIxPTR "\t%u\n", OrderLog_Tick,
                       static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
                       static_cast<uint32_t>(unit->team), static_cast<uint32_t>(shadow.order),
                       static_cast<uint32_t>(shadow.state), static_cast<uint32_t>(order), static_cast<uint32_t>(state),
                       static_cast<uint32_t>(unit->GetPriorOrder()), static_cast<uint32_t>(unit->GetPriorOrderState()),
                       parent ? static_cast<int32_t>(parent->GetId()) : -1, static_cast<uint32_t>(unit->hits),
-                      shadow.writer);
+                      shadow.writer, unit->GetOrderStackDepth());
     }
 
     shadow.order = order;
@@ -954,13 +970,64 @@ void OrderLog_Shutdown() noexcept {
     }
 }
 
+/* the outermost order API call under way is the writer in place of the caller of the hook
+ */
+static uintptr_t OrderLog_GetWriter(const void* writer) noexcept {
+    return reinterpret_cast<uintptr_t>(OrderLog_IssuerDepth > 0 ? OrderLog_Issuer : writer);
+}
+
 void OrderLog_NoteWrite(const UnitInfo* unit, const void* writer) noexcept {
     if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread) {
         const auto it = OrderLog_Shadows.find(unit);
 
         if (it != OrderLog_Shadows.end()) {
-            it->second.writer = reinterpret_cast<uintptr_t>(OrderLog_IssuerDepth > 0 ? OrderLog_Issuer : writer);
+            it->second.writer = OrderLog_GetWriter(writer);
         }
+    }
+}
+
+/* L and B records share a budget per unit and turn, a unit that no scan has seen yet is not counted
+ */
+static bool OrderLog_TakeLevelLine(const UnitInfo* unit) noexcept {
+    bool result{true};
+    const auto it = OrderLog_Shadows.find(unit);
+
+    if (it != OrderLog_Shadows.end()) {
+        OrderLogShadow& shadow = it->second;
+
+        if (shadow.level_serial != OrderLog_TurnSerial) {
+            shadow.level_serial = OrderLog_TurnSerial;
+            shadow.level_lines = 0;
+        }
+
+        result = shadow.level_lines < ORDER_LOG_UNIT_TURN_LEVELS;
+
+        if (result) {
+            ++shadow.level_lines;
+        }
+    }
+
+    return result;
+}
+
+void OrderLog_NoteLostOrder(const UnitInfo* unit, uint32_t order, uint32_t state, uint32_t lost_order,
+                            uint32_t lost_state, uint32_t depth, const void* writer) noexcept {
+    if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread && OrderLog_TakeLevelLine(unit)) {
+        OrderLog_Line(true, "L\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%" PRIxPTR "\n", OrderLog_GetTick(),
+                      static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
+                      static_cast<uint32_t>(unit->team), order, state, lost_order, lost_state, depth,
+                      OrderLog_GetWriter(writer));
+    }
+}
+
+void OrderLog_NoteRestore(const UnitInfo* unit, uint32_t stack_order, uint32_t stack_state, uint32_t depth,
+                          const void* writer) noexcept {
+    if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread && OrderLog_TakeLevelLine(unit)) {
+        OrderLog_Line(true, "B\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%" PRIxPTR "\n", OrderLog_GetTick(),
+                      static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
+                      static_cast<uint32_t>(unit->team), static_cast<uint32_t>(unit->GetOrder()),
+                      static_cast<uint32_t>(unit->GetOrderState()), stack_order, stack_state, depth,
+                      OrderLog_GetWriter(writer));
     }
 }
 

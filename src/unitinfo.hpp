@@ -80,6 +80,10 @@ private:
     void UpdateInfoDisplay();
     void ClearInTransitFlag();
 
+#if !defined(NDEBUG)
+    void PopOrderStack(const void* writer) noexcept;
+#endif /* !defined(NDEBUG) */
+
     static const uint8_t ExpResearchTopics[];
 
     SmartPointer<UnitInfo> parent_unit;
@@ -90,6 +94,17 @@ private:
     UnitOrderType prior_orders;
     UnitOrderStateType state;
     UnitOrderStateType prior_state;
+
+#if !defined(NDEBUG)
+    struct OrderStackEntry {
+        UnitOrderType order;
+        UnitOrderStateType state;
+    };
+
+    // debug builds keep the orders to go back to in a stack beside the slot, the order log compares the two
+    std::vector<OrderStackEntry> order_stack;
+    bool is_stack_top_in_slot{false};
+#endif /* !defined(NDEBUG) */
 
 public:
     static constexpr uint32_t AI_STATE_NO_RETREAT = 0x00000001;
@@ -223,6 +238,12 @@ public:
      * \returns one of the UnitOrderStateType enum values.
      */
     [[nodiscard]] UnitOrderStateType GetPriorOrderState() const noexcept;
+
+#if !defined(NDEBUG)
+    /* The number of orders to go back to in the stack that debug builds keep beside the slot.
+     */
+    [[nodiscard]] uint32_t GetOrderStackDepth() const noexcept;
+#endif /* !defined(NDEBUG) */
 
     static FileObject* Allocate() noexcept;
     uint32_t GetTypeIndex() const;

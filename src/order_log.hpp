@@ -38,6 +38,14 @@ void OrderLog_Shutdown() noexcept;
 void OrderLog_NoteWrite(const UnitInfo* unit, const void* writer) noexcept;
 void OrderLog_NoteBuildOrder(const UnitInfo* unit) noexcept;
 
+/* a push of order took lost_order out of the slot, the order stack beside it keeps both */
+void OrderLog_NoteLostOrder(const UnitInfo* unit, uint32_t order, uint32_t state, uint32_t lost_order,
+                            uint32_t lost_state, uint32_t depth, const void* writer) noexcept;
+
+/* the unit went back to its order while the order stack beside the slot went back to stack_order */
+void OrderLog_NoteRestore(const UnitInfo* unit, uint32_t stack_order, uint32_t stack_state, uint32_t depth,
+                          const void* writer) noexcept;
+
 /* the tick in progress, its records in order_log.txt carry the same number, safe on any thread */
 uint32_t OrderLog_GetTick() noexcept;
 
