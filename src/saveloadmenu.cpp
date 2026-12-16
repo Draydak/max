@@ -30,6 +30,7 @@
 #include "access.hpp"
 #include "ai.hpp"
 #include "button.hpp"
+#include "custom_assets.hpp"
 #include "flicsmgr.hpp"
 #include "game_manager.hpp"
 #include "hash.hpp"
@@ -42,6 +43,7 @@
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "teamunits.hpp"
 #include "text.hpp"
 #include "textedit.hpp"
@@ -130,8 +132,10 @@ void SaveLoadMenu_DrawSaveSlotResource(uint8_t* image, int32_t width, ResourceID
 
     buffer_position = image_header->uly * width + image_header->ulx;
 
-    buf_to_buf(&image_header->transparent_color, image_header->width, image_header->height, image_header->width,
-               &image[buffer_position], width);
+    if (!CustomAssets_GetRgbaSurface(LOADPIC)) {
+        buf_to_buf(&image_header->transparent_color, image_header->width, image_header->height, image_header->width,
+                   &image[buffer_position], width);
+    }
 
     buffer_position += ((image_header->height - Text_GetHeight()) / 2) * width;
 
@@ -165,8 +169,8 @@ void SaveLoadMenu_Init(const MissionCategory mission_category, SaveSlot* slots, 
 
     mouse_hide();
 
-    if (mode) {
-        WindowManager_LoadBigImage(LOADPIC, window, window->width, true, false, -1, -1, true);
+    if (mode || CustomAssets_GetRgbaSurface(LOADPIC)) {
+        WindowManager_LoadBigImage(LOADPIC, window, window->width, mode, false, -1, -1, true);
     }
 
     Text_SetFont(GNW_TEXT_FONT_5);
@@ -208,8 +212,19 @@ void SaveLoadMenu_Init(const MissionCategory mission_category, SaveSlot* slots, 
         slots[i].image_up = new (std::nothrow) uint8_t[image_up_size];
         slots[i].image_down = new (std::nothrow) uint8_t[image_down_size];
 
-        memcpy(slots[i].image_up, &image_up->transparent_color, image_up_size);
-        memcpy(slots[i].image_down, &image_down->transparent_color, image_down_size);
+        slots[i].ulx = WindowManager_ScaleUlx(window, 402 * (i / 5) + 16);
+        slots[i].uly = WindowManager_ScaleUly(window, 76 * (i % 5) + 44);
+        slots[i].width = image_up->width;
+        slots[i].height = image_up->height;
+
+        if (CustomAssets_GetRgbaSurface(LOADPIC)) {
+            buf_to_buf(&window->buffer[slots[i].ulx + slots[i].uly * window->width], slots[i].width, slots[i].height,
+                       window->width, slots[i].image_up, slots[i].width);
+            memcpy(slots[i].image_down, slots[i].image_up, image_down_size);
+        } else {
+            memcpy(slots[i].image_up, &image_up->transparent_color, image_up_size);
+            memcpy(slots[i].image_down, &image_down->transparent_color, image_down_size);
+        }
 
         Text_SetFont(GNW_TEXT_FONT_1);
 
@@ -224,11 +239,6 @@ void SaveLoadMenu_Init(const MissionCategory mission_category, SaveSlot* slots, 
         Text_TextBox(&slot_window, text_slot_index, 0, 0, 40, 70, true, true, FontColor(5, 58, 199));
 
         Text_SetFont(GNW_TEXT_FONT_5);
-
-        slots[i].ulx = WindowManager_ScaleUlx(window, 402 * (i / 5) + 16);
-        slots[i].uly = WindowManager_ScaleUly(window, 76 * (i % 5) + 44);
-        slots[i].width = image_up->width;
-        slots[i].height = image_up->height;
 
         slots[i].DrawSaveSlot(slots[i].save_file_type);
 
@@ -324,6 +334,9 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
     save_slot_index = -1;
 
     SaveLoadMenu_SaveSlotTextEditBuffer[0] = '\0';
+
+    const bool prev_menu_zoom = Svga_IsMenuZoom();
+    Svga_SetMenuZoom(true);
 
     SaveLoadMenu_Init(mission_category, slots, slot_count, buttons, &flc, is_saving_allowed,
                       SaveLoadMenu_FirstSaveSlotOnPage, true);
@@ -582,6 +595,7 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
     }
 
     MouseEvent::Clear();
+    Svga_SetMenuZoom(prev_menu_zoom);
 
     if (!Remote_IsNetworkGame) {
         Remote_PauseTimeStamp = timer_get();

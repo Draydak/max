@@ -21,11 +21,54 @@
 
 #include "menulandingsequence.hpp"
 
+#include <algorithm>
+
+#include "custom_assets.hpp"
 #include "game_manager.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "window_manager.hpp"
 
 #define PANEL_STEP_COUNT 12
+#define PANEL_SLIDE_DURATION_MS 500.0f
+
+namespace {
+
+void UpdateTrueColorPanelOverlays(SDL_Texture* tex_top, WindowInfo* panel_top, SDL_Texture* tex_btm,
+                                  WindowInfo* panel_bottom, float visible_fraction, bool above_sdl_texture) {
+    const float frac = std::clamp(visible_fraction, 0.0f, 1.0f);
+    const float hidden = 1.0f - frac;
+
+    if (tex_top && panel_top) {
+        float tex_w = 0.0f;
+        float tex_h = 0.0f;
+        SDL_GetTextureSize(tex_top, &tex_w, &tex_h);
+
+        const float dst_x = static_cast<float>(panel_top->window.ulx);
+        const float dst_y = static_cast<float>(panel_top->window.uly);
+        const float dst_w = static_cast<float>(panel_top->window.lrx - panel_top->window.ulx + 1);
+        const float dst_h = static_cast<float>(panel_top->window.lry - panel_top->window.uly + 1);
+
+        Svga_SetPanelOverlay(0, tex_top, 0.0f, tex_h * hidden, tex_w, tex_h * frac, dst_x, dst_y, dst_w, dst_h * frac,
+                             above_sdl_texture);
+    }
+
+    if (tex_btm && panel_bottom) {
+        float tex_w = 0.0f;
+        float tex_h = 0.0f;
+        SDL_GetTextureSize(tex_btm, &tex_w, &tex_h);
+
+        const float dst_x = static_cast<float>(panel_bottom->window.ulx);
+        const float dst_y = static_cast<float>(panel_bottom->window.uly);
+        const float dst_w = static_cast<float>(panel_bottom->window.lrx - panel_bottom->window.ulx + 1);
+        const float dst_h = static_cast<float>(panel_bottom->window.lry - panel_bottom->window.uly + 1);
+
+        Svga_SetPanelOverlay(1, tex_btm, 0.0f, 0.0f, tex_w, tex_h * frac, dst_x, dst_y + dst_h * hidden, dst_w,
+                             dst_h * frac, above_sdl_texture);
+    }
+}
+
+}  // namespace
 
 MenuLandingSequence::MenuLandingSequence()
     : panel_top(WindowManager_GetWindow(WINDOW_INTERFACE_PANEL_TOP)),
@@ -71,8 +114,18 @@ void MenuLandingSequence::Init(bool enable_controls) {
 
     step_size = image_1->GetHeight() / PANEL_STEP_COUNT;
 
-    WindowManager_LoadSimpleImage(PANELTOP, panel_top->window.ulx, panel_top->window.uly, true);
-    WindowManager_LoadSimpleImage(PANELBTM, panel_bottom->window.ulx, panel_bottom->window.uly, true);
+    SDL_Texture* const tex_top = CustomAssets_GetTexture(PANELTOP);
+    SDL_Texture* const tex_btm = CustomAssets_GetTexture(PANELBTM);
+
+    if (tex_top || tex_btm) {
+        UpdateTrueColorPanelOverlays(tex_top, panel_top, tex_btm, panel_bottom, 1.0f, false);
+    }
+    if (!tex_top) {
+        WindowManager_LoadSimpleImage(PANELTOP, panel_top->window.ulx, panel_top->window.uly, true);
+    }
+    if (!tex_btm) {
+        WindowManager_LoadSimpleImage(PANELBTM, panel_bottom->window.ulx, panel_bottom->window.uly, true);
+    }
 
     if (enable_controls) {
         double scale = WindowManager_GetScale();
@@ -113,12 +166,55 @@ void MenuLandingSequence::OpenPanel() {
     DeleteButtons();
     ResourceManager_GetSoundManager().PlaySfx(IOPEN0);
 
-    for (int32_t i = 0; i < PANEL_STEP_COUNT; ++i) {
-        time_stamp = timer_get();
-        image_1->Write(panel_top);
-        image_2->Write(panel_bottom);
+    SDL_Texture* const tex_top = CustomAssets_GetTexture(PANELTOP);
+    SDL_Texture* const tex_btm = CustomAssets_GetTexture(PANELBTM);
 
-        AnimateStep(i * step_size);
+    if (tex_top || tex_btm) {
+        if (image_1) {
+            image_1->Write(panel_top);
+            win_draw_rect(panel_top->id, &panel_top->window);
+        }
+        if (image_2) {
+            image_2->Write(panel_bottom);
+            win_draw_rect(panel_bottom->id, &panel_bottom->window);
+        }
+
+        const uint64_t start_time = timer_get();
+        for (;;) {
+            const float t = std::min(1.0f, static_cast<float>(timer_elapsed_time(start_time)) / PANEL_SLIDE_DURATION_MS);
+            UpdateTrueColorPanelOverlays(tex_top, panel_top, tex_btm, panel_bottom, 1.0f - t, true);
+            process_bk();
+            if (t >= 1.0f) {
+                break;
+            }
+            SDL_Delay(16);
+        }
+
+        Svga_ClearPanelOverlays();
+    } else {
+        const int32_t max_offset = image_1 ? image_1->GetHeight() : (step_size * PANEL_STEP_COUNT);
+        const uint64_t start_time = timer_get();
+        for (;;) {
+            const float t = std::min(1.0f, static_cast<float>(timer_elapsed_time(start_time)) / PANEL_SLIDE_DURATION_MS);
+            time_stamp = timer_get();
+            if (image_1) {
+                image_1->Write(panel_top);
+            }
+            if (image_2) {
+                image_2->Write(panel_bottom);
+            }
+
+            const int32_t offset = static_cast<int32_t>(t * static_cast<float>(max_offset));
+            WindowManager_LoadSimpleImage(PANELTOP, panel_top->window.ulx, panel_top->window.uly - offset, true);
+            WindowManager_LoadSimpleImage(PANELBTM, panel_bottom->window.ulx, panel_bottom->window.uly + offset, true);
+            win_draw_rect(panel_top->id, &panel_top->window);
+            win_draw_rect(panel_bottom->id, &panel_bottom->window);
+            process_bk();
+            if (t >= 1.0f) {
+                break;
+            }
+            SDL_Delay(16);
+        }
     }
 
     if (image_1) {
@@ -147,9 +243,39 @@ void MenuLandingSequence::ClosePanel() {
 
         ResourceManager_GetSoundManager().PlaySfx(ICLOS0);
 
-        for (int32_t i = 0; i < PANEL_STEP_COUNT; ++i) {
-            time_stamp = timer_get();
-            AnimateStep((PANEL_STEP_COUNT - 1 - i) * step_size);
+        SDL_Texture* const tex_top = CustomAssets_GetTexture(PANELTOP);
+        SDL_Texture* const tex_btm = CustomAssets_GetTexture(PANELBTM);
+
+        if (tex_top || tex_btm) {
+            const uint64_t start_time = timer_get();
+            for (;;) {
+                const float t =
+                    std::min(1.0f, static_cast<float>(timer_elapsed_time(start_time)) / PANEL_SLIDE_DURATION_MS);
+                UpdateTrueColorPanelOverlays(tex_top, panel_top, tex_btm, panel_bottom, t, true);
+                process_bk();
+                if (t >= 1.0f) {
+                    break;
+                }
+                SDL_Delay(16);
+            }
+        } else {
+            const int32_t max_offset = (panel_top->window.lry - panel_top->window.uly + 1);
+            const uint64_t start_time = timer_get();
+            for (;;) {
+                const float t =
+                    std::min(1.0f, static_cast<float>(timer_elapsed_time(start_time)) / PANEL_SLIDE_DURATION_MS);
+                const int32_t offset = static_cast<int32_t>((1.0f - t) * static_cast<float>(max_offset));
+                WindowManager_LoadSimpleImage(PANELTOP, panel_top->window.ulx, panel_top->window.uly - offset, true);
+                WindowManager_LoadSimpleImage(PANELBTM, panel_bottom->window.ulx, panel_bottom->window.uly + offset,
+                                              true);
+                win_draw_rect(panel_top->id, &panel_top->window);
+                win_draw_rect(panel_bottom->id, &panel_bottom->window);
+                process_bk();
+                if (t >= 1.0f) {
+                    break;
+                }
+                SDL_Delay(16);
+            }
         }
     }
 

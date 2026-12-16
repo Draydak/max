@@ -21,11 +21,16 @@
 
 #include "window_manager.hpp"
 
+#include <cstring>
+#include <vector>
+
+#include "custom_assets.hpp"
 #include "game_manager.hpp"
 #include "gfx.hpp"
 #include "helpmenu.hpp"
 #include "input.h"
 #include "resource_manager.hpp"
+#include "svga.h"
 
 #define WINDOW_RECT(ulx, uly, lrx, lry) {ulx, uly, lrx, lry}
 
@@ -38,6 +43,9 @@ static bool WindowManager_CustomSpriteScaler(ResourceID id, ImageBigHeader* imag
 static void WindowManager_ResizeSimpleImage(ResourceID id, double scale);
 static void WindowManager_ScaleWindow(int32_t wid, double scale);
 static void WindowManager_ScaleButtonResource(ResourceID id, double scale);
+static bool WindowManager_DecodeBigImageOrCustom(ResourceID id, struct ImageBigHeader* image, uint8_t* buffer,
+                                                 int32_t ulx, int32_t uly, int32_t pitch,
+                                                 std::vector<uint8_t>* out_custom_pixels = nullptr);
 
 Color* WindowManager_SystemPalette;
 Color* WindowManager_ColorPalette;
@@ -112,9 +120,21 @@ void WindowManager_ResizeSimpleImage(ResourceID id, double scale) {
     uint8_t* resource = ResourceManager_LoadResource(id);
     ImageSimpleHeader* image = reinterpret_cast<ImageSimpleHeader*>(resource);
     int32_t data_size;
-    Rect map_frame;
+    const int32_t scaling_factor = GFX_SCALE_DENOMINATOR / scale;
+    const int32_t scaled_width = (image->width * GFX_SCALE_DENOMINATOR) / scaling_factor;
+    const int32_t scaled_height = (image->height * GFX_SCALE_DENOMINATOR) / scaling_factor;
+    const int16_t scaled_ulx = static_cast<int16_t>((image->ulx * GFX_SCALE_DENOMINATOR) / scaling_factor);
+    const int16_t scaled_uly = static_cast<int16_t>((image->uly * GFX_SCALE_DENOMINATOR) / scaling_factor);
 
-    image = WindowManager_RescaleSimpleImage(image, GFX_SCALE_DENOMINATOR / scale);
+    uint8_t* custom_scaled = CustomAssets_LoadScaledSimpleImage(id, scaled_width, scaled_height, scaled_ulx, scaled_uly,
+                                                                image->transparent_color);
+    if (custom_scaled) {
+        data_size = scaled_width * scaled_height + sizeof(image->width) * 4;
+        ResourceManager_Realloc(id, custom_scaled, data_size);
+        return;
+    }
+
+    image = WindowManager_RescaleSimpleImage(image, scaling_factor);
     data_size = image->width * image->height + sizeof(image->width) * 4;
     ResourceManager_Realloc(id, reinterpret_cast<uint8_t*>(image), data_size);
 }
@@ -186,6 +206,7 @@ void WindowManager_ScaleResources() {
     WindowManager_ScaleButtonResource(MINFL_OF, scale);
     WindowManager_ScaleButtonResource(PNLHLP_U, scale);
     WindowManager_ScaleButtonResource(PNLCAN_U, scale);
+    WindowManager_ScaleButtonResource(UNTBTN_U, scale);
 
     WindowManager_ResizeSimpleImage(ZOOMPNL1, scale);
     WindowManager_ResizeSimpleImage(ZOOMPNL2, scale);
@@ -478,7 +499,7 @@ bool WindowManager_CustomSpriteScaler(ResourceID id, ImageBigHeader* image, Wind
 
             uint8_t* buffer = new (std::nothrow) uint8_t[image->width * image->height];
 
-            WindowManager_DecodeBigImage(image, buffer, 0, 0, image->width);
+            const bool is_custom = WindowManager_DecodeBigImageOrCustom(id, image, buffer, 0, 0, image->width);
 
             cscale(&buffer[image->width * old_l.uly + old_l.ulx], old_l.lrx + 1 - old_l.ulx, old_l.lry - old_l.uly + 1,
                    image->width, &window->buffer[window->width * new_l.uly + new_l.ulx], new_l.lrx + 2 - new_l.ulx,
@@ -493,6 +514,20 @@ bool WindowManager_CustomSpriteScaler(ResourceID id, ImageBigHeader* image, Wind
                    new_r.lry - new_r.uly + 1, window->width);
 
             delete[] buffer;
+
+            if (is_custom && window->id > 0) {
+                SDL_Texture* gpu_tex = CustomAssets_GetTexture(id);
+                if (gpu_tex) {
+                    const Rect excludes[3] = {
+                        windows[WINDOW_MAIN_MAP].window,
+                        windows[WINDOW_MINIMAP].window,
+                        windows[WINDOW_CORNER_FLIC].window,
+                    };
+                    Svga_SetTrueColorLayer3Slice(window->id, gpu_tex, WindowManager_WindowWidth,
+                                                 WindowManager_WindowHeight, scaled_left, scaled_right + 1,
+                                                 window->buffer, window->width, WindowManager_WindowHeight, excludes, 3);
+                }
+            }
 
             result = true;
         } break;
@@ -567,6 +602,7 @@ void WindowManager_ClearWindow() {
     WindowInfo* window;
 
     WindowManager_FadeOut(150);
+    Svga_ClearTrueColorLayers();
     window = WindowManager_GetWindow(WINDOW_MAIN_WINDOW);
     Color_SetSystemPalette(WindowManager_SystemPalette);
     memset(window->buffer, 0, (window->window.lry + 1) * (window->window.lrx + 1));
@@ -656,6 +692,25 @@ void WindowManager_DecodeBigImage(struct ImageBigHeader* image, uint8_t* buffer,
     }
 }
 
+static bool WindowManager_DecodeBigImageOrCustom(ResourceID id, struct ImageBigHeader* image, uint8_t* buffer,
+                                                 int32_t ulx, int32_t uly, int32_t pitch,
+                                                 std::vector<uint8_t>* out_custom_pixels) {
+    std::vector<uint8_t> custom_pixels;
+    if (CustomAssets_LoadBigImage(id, image, custom_pixels)) {
+        for (int32_t row = 0; row < image->height; ++row) {
+            std::memcpy(&buffer[ulx + pitch * (uly + row)], &custom_pixels[static_cast<size_t>(row) * image->width],
+                        image->width);
+        }
+        if (out_custom_pixels) {
+            *out_custom_pixels = std::move(custom_pixels);
+        }
+        return true;
+    }
+
+    WindowManager_DecodeBigImage(image, buffer, ulx, uly, pitch);
+    return false;
+}
+
 int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pitch, bool palette_from_image,
                                    bool draw_to_screen, int32_t ulx, int32_t uly, bool center_align, bool rescale) {
     uint8_t* resource;
@@ -684,6 +739,15 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
         uly = image->uly;
     }
 
+    Rect win_rect = {0, 0, 0, 0};
+    const bool has_win_rect = (window->id > 0) && (win_get_rect(window->id, &win_rect) == 0);
+    bool used_custom_big = false;
+    int32_t custom_dst_x = 0;
+    int32_t custom_dst_y = 0;
+    int32_t custom_dst_w = 0;
+    int32_t custom_dst_h = 0;
+    std::vector<uint8_t> custom_bg_snapshot;
+
     if (rescale && (width != image->width || height != image->height)) {
         if (!WindowManager_CustomSpriteScaler(id, image, window, ulx, uly)) {
             WindowInfo w = *window;
@@ -692,7 +756,7 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
             w.buffer = new (std::nothrow) uint8_t[image->width * image->height];
             w.width = image->width;
 
-            WindowManager_DecodeBigImage(image, w.buffer, 0, 0, w.width);
+            used_custom_big = WindowManager_DecodeBigImageOrCustom(id, image, w.buffer, 0, 0, w.width);
 
             if (width >= height) {
                 if (image->width + ulx >= image->height + uly) {
@@ -722,6 +786,18 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
             cscale(w.buffer, image->width, image->height, w.width, &window->buffer[pitch * uly + ulx], width, height,
                    pitch);
 
+            if (used_custom_big && width > 0 && height > 0) {
+                custom_dst_x = (has_win_rect ? win_rect.ulx : 0) + ulx;
+                custom_dst_y = (has_win_rect ? win_rect.uly : 0) + uly;
+                custom_dst_w = width;
+                custom_dst_h = height;
+                custom_bg_snapshot.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+                for (int32_t row = 0; row < height; ++row) {
+                    std::memcpy(&custom_bg_snapshot[static_cast<size_t>(row) * width],
+                                &window->buffer[pitch * (uly + row) + ulx], width);
+                }
+            }
+
             delete[] w.buffer;
         }
 
@@ -740,7 +816,26 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
             }
         }
 
-        WindowManager_DecodeBigImage(image, window->buffer, ulx, uly, pitch);
+        used_custom_big =
+            WindowManager_DecodeBigImageOrCustom(id, image, window->buffer, ulx, uly, pitch, &custom_bg_snapshot);
+        if (used_custom_big) {
+            custom_dst_x = (has_win_rect ? win_rect.ulx : 0) + ulx;
+            custom_dst_y = (has_win_rect ? win_rect.uly : 0) + uly;
+            custom_dst_w = image->width;
+            custom_dst_h = image->height;
+        }
+    }
+
+    if (window->id > 0 && id != FRAMEPIC && image->width >= 600 && image->height >= 440) {
+        if (used_custom_big && !custom_bg_snapshot.empty()) {
+            SDL_Texture* gpu_tex = CustomAssets_GetTexture(id);
+            if (gpu_tex) {
+                Svga_SetTrueColorLayer(window->id, gpu_tex, custom_dst_x, custom_dst_y, custom_dst_w, custom_dst_h,
+                                       custom_bg_snapshot.data(), custom_dst_w, custom_dst_h);
+            }
+        } else {
+            Svga_RemoveTrueColorLayer(window->id);
+        }
     }
 
     if (draw_to_screen) {

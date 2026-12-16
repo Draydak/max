@@ -127,6 +127,7 @@ void ResourceManager_InitInGameAssets(int32_t world);
 std::string ResourceManager_StringToUpperCase(const std::string& string);
 std::string ResourceManager_StringToLowerCase(const std::string& string);
 void ResourceManager_FreeResources();
+void ResourceManager_FlushSimpleResources();
 void ResourceManager_InitClanUnitValues(uint16_t team);
 void ResourceManager_InitHeatMaps(uint16_t team);
 void ResourceManager_InitTeamInfo();

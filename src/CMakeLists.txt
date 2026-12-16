@@ -13,6 +13,8 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/crc16.c
     ${CMAKE_CURRENT_SOURCE_DIR}/svga.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/screendump.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/asset_exporter.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/custom_assets.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/flicsmgr.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/movie.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/moviesubtitle.cpp

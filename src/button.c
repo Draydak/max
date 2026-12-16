@@ -24,6 +24,7 @@
 #include <SDL3/SDL.h>
 
 #include "gnw.h"
+#include "svga.h"
 
 static GNW_ButtonPtr button_create(WinID id, int32_t ulx, int32_t uly, int32_t width, int32_t length, intptr_t on_value,
                                    intptr_t off_value, intptr_t p_value, intptr_t r_value, uint32_t flags, uint8_t* up,
@@ -886,6 +887,7 @@ int32_t win_delete_button(ButtonID bid) {
             }
 
             GNW_delete_button(b);
+            Svga_RemoveButtonOverlay(bid);
 
             result = 0;
         } else {
@@ -1257,6 +1259,7 @@ void button_draw(GNW_ButtonPtr b, GNW_Window* w, uint8_t* image, int32_t draw, R
             }
 
             b->last_image = image;
+            Svga_SetButtonOverlayDown(b->id, (image == b->down || image == b->dis_down));
 
             if (draw) {
                 image = NULL;

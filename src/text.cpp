@@ -24,11 +24,15 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 
 #include "point.hpp"
 #include "resource_manager.hpp"
+#include "settings.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 
 #define TEXT_FONT_MANAGER_COUNT 10
 #define TEXT_FONT_META(id, height) {(id), (height)}
@@ -105,7 +109,8 @@ struct TextCache {
 const struct FontMeta Text_FontMetas[] = {
     TEXT_FONT_META(GNW_TEXT_FONT_0, 10), TEXT_FONT_META(GNW_TEXT_FONT_1, 16), TEXT_FONT_META(GNW_TEXT_FONT_2, 9),
     TEXT_FONT_META(GNW_TEXT_FONT_3, 9),  TEXT_FONT_META(GNW_TEXT_FONT_4, 11), TEXT_FONT_META(GNW_TEXT_FONT_5, 10),
-    TEXT_FONT_META(GNW_TEXT_FONT_6, 16),
+    TEXT_FONT_META(GNW_TEXT_FONT_6, 16), TEXT_FONT_META(GNW_TEXT_FONT_7, 9),  TEXT_FONT_META(GNW_TEXT_FONT_8, 10),
+    TEXT_FONT_META(GNW_TEXT_FONT_9, 16),
 };
 
 static struct TextCache Text_StringCache;
@@ -193,6 +198,17 @@ void Text_Exit(void) {
 
 void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
     ResourceID id;
+    int32_t pixel_height = Text_FontMetas[n].height;
+    int32_t screen_height = Svga_GetScreenHeight();
+    if (screen_height <= 0) {
+        if (auto settings = ResourceManager_GetSettings()) {
+            screen_height = settings->GetNumericValue("window_height");
+        }
+    }
+    if (screen_height < 480) {
+        screen_height = 480;
+    }
+    const double hud_scale = static_cast<double>(screen_height) / 480.0;
 
     switch (n) {
         case GNW_TEXT_FONT_1: {
@@ -205,6 +221,21 @@ void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
 
         case GNW_TEXT_FONT_5: {
             id = FONT_5;
+        } break;
+
+        case GNW_TEXT_FONT_7: {
+            id = FONT_2;
+            pixel_height = static_cast<int32_t>(std::lround(static_cast<double>(Text_FontMetas[n].height) * hud_scale));
+        } break;
+
+        case GNW_TEXT_FONT_8: {
+            id = FONT_5;
+            pixel_height = static_cast<int32_t>(std::lround(static_cast<double>(Text_FontMetas[n].height) * hud_scale));
+        } break;
+
+        case GNW_TEXT_FONT_9: {
+            id = FONT_1;
+            pixel_height = static_cast<int32_t>(std::lround(static_cast<double>(Text_FontMetas[n].height) * hud_scale));
         } break;
 
         default: {
@@ -229,7 +260,7 @@ void Text_LoadFontTTF(int32_t n, FT_Library library, struct Font& font) {
 
     if (file_base) {
         if (FT_New_Memory_Face(library, file_base, file_size, 0, &font_face) == FT_Err_Ok) {
-            if (FT_Set_Pixel_Sizes(font_face, Text_FontMetas[n].height, Text_FontMetas[n].height) == FT_Err_Ok) {
+            if (FT_Set_Pixel_Sizes(font_face, pixel_height, pixel_height) == FT_Err_Ok) {
                 FT_Select_Charmap(font_face, FT_ENCODING_UNICODE);
 
                 FT_ULong char_code;

@@ -34,6 +34,7 @@
 #include "cargomenu.hpp"
 #include "chatmenu.hpp"
 #include "cursor.hpp"
+#include "custom_assets.hpp"
 #include "drawmap.hpp"
 #include "flicsmgr.hpp"
 #include "gfx.hpp"
@@ -198,6 +199,11 @@ bool GameManager_SiteSelectReleaseEvent;
 bool GameManager_WrapUpGame;
 bool GameManager_IsTurnTimerActive;
 uint8_t GameManager_RenderState;
+static uint8_t GameManager_RightDragState;
+static Point GameManager_RightDragAnchor;
+static Point GameManager_RightDragLast;
+static float GameManager_RightDragAccumX;
+static float GameManager_RightDragAccumY;
 bool GameManager_RenderEnable;
 bool GameManager_PlayFlic;
 bool GameManager_Progress1;
@@ -644,6 +650,7 @@ void GameManager_GameLoop(int32_t game_state) {
 
     AILOG(log, "Main game loop start.");
 
+    Svga_SetMenuZoom(false);
     GameManager_GameSetup(game_state);
 
     turn_counter_session_start = GameManager_TurnCounter;
@@ -667,6 +674,7 @@ void GameManager_GameLoop(int32_t game_state) {
     AILOG_LOG(log, "Main game loop end.");
 
     GameManager_GameLoopCleanup();
+    Svga_SetMenuZoom(true);
 
     if (GameManager_GameState == GAME_STATE_15_FATAL_ERROR) {
         ResourceManager_ExitGame(EXIT_CODE_THANKS);
@@ -2247,10 +2255,12 @@ void GameManager_DrawDisplayPanel(int32_t control_id, const char* text, int32_t 
         buf_to_buf(&image->transparent_color, image->width, image->height, image->width, control->image->GetData(),
                    image->width);
 
-        Text_SetFont(GNW_TEXT_FONT_5);
+        const int32_t scaled_ulx = static_cast<int32_t>(ulx * WindowManager_GetScale());
 
-        Text_TextBox(control->image->GetData(), image->width, text, ulx, 0, image->width - ulx, image->height, color,
-                     true);
+        Text_SetFont(GNW_TEXT_FONT_8);
+
+        Text_TextBox(control->image->GetData(), image->width, text, scaled_ulx, 0, image->width - scaled_ulx,
+                     image->height, color, true);
 
         control->button->CopyUp(control->image->GetData());
 
@@ -2598,6 +2608,7 @@ void GameManager_ResetRenderState() {
     }
 
     GameManager_RenderState = 0;
+    GameManager_RightDragState = 0;
     GameManager_RenderEnable = false;
     GameManager_DeinitPopupButtons(false);
     GameManager_ManagePlayerAction();
@@ -3011,6 +3022,7 @@ void GameManager_InitUnitsAndGameState() {
     GameManager_WrapUpGame = false;
     GameManager_IsTurnTimerActive = true;
     GameManager_RenderState = 0;
+    GameManager_RightDragState = 0;
     GameManager_RenderEnable = false;
     MessageManager_MessageBox_IsActive = false;
     GameManager_PlayFlic = false;
@@ -3582,12 +3594,16 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
             struct ImageSimpleHeader* image;
             int32_t ulx;
             int32_t uly;
+            const double scale = WindowManager_GetScale();
+            const int32_t pad = std::max<int32_t>(1, static_cast<int32_t>(3.0 * scale + 0.5));
+            const int16_t caption_x = static_cast<int16_t>(-static_cast<int32_t>(scale + 0.5));
+            const int16_t caption_y = static_cast<int16_t>(2.0 * scale + 0.5);
 
             image = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(UNTBTN_U));
 
-            GameManager_PopupButtons.width = image->width + 6;
+            GameManager_PopupButtons.width = image->width + pad * 2;
             GameManager_PopupButtons.height =
-                image->height * GameManager_PopupButtons.popup_count + (GameManager_PopupButtons.popup_count + 1) * 3;
+                image->height * GameManager_PopupButtons.popup_count + (GameManager_PopupButtons.popup_count + 1) * pad;
 
             ulx = (((unit->x + 32) * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor) - Gfx_MapWindowUlx;
             uly = ((unit->y * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor) - Gfx_MapWindowUly -
@@ -3616,10 +3632,18 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
             GameManager_PopupButtons.ulx = ulx;
             GameManager_PopupButtons.uly = uly;
 
-            ulx += 3;
-            uly += 3;
+            ulx += pad;
+            uly += pad;
 
-            Text_SetFont(GNW_TEXT_FONT_2);
+            Text_SetFont(GNW_TEXT_FONT_7);
+
+            uint8_t* const sys_palette = Color_GetSystemPalette();
+            const FontColor color_btn_up(Color_MapColor(sys_palette, 0xCF >> 2, 0x83 >> 2, 0x6B >> 2, false),
+                                         Color_MapColor(sys_palette, 0xCF >> 3, 0x83 >> 3, 0x6B >> 3, false),
+                                         Fonts_GoldColor.shadow);
+            const FontColor color_btn_down(Color_MapColor(sys_palette, 0x74 >> 2, 0xE4 >> 2, 0x78 >> 2, false),
+                                           Color_MapColor(sys_palette, 0x74 >> 3, 0xE4 >> 3, 0x78 >> 3, false),
+                                           Fonts_GoldColor.shadow);
 
             for (int32_t i = 0; i < GameManager_PopupButtons.popup_count; ++i) {
                 Button* button;
@@ -3637,13 +3661,19 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
                 button = new (std::nothrow) Button(image_up, image_down, ulx, uly);
 
                 button->SetFlags(0x20);
-                button->SetCaption(GameManager_PopupButtons.caption[i], -1, 2);
+                if (GameManager_PopupButtons.state[i]) {
+                    button->SetCaption(GameManager_PopupButtons.caption[i], caption_x, caption_y, color_btn_down,
+                                       color_btn_up, Fonts_DarkGrayColor, Fonts_DarkGrayColor);
+                } else {
+                    button->SetCaption(GameManager_PopupButtons.caption[i], caption_x, caption_y, color_btn_up,
+                                       color_btn_down, Fonts_DarkGrayColor, Fonts_DarkGrayColor);
+                }
                 button->SetRFunc(GameManager_PopupButtons.r_func[i], reinterpret_cast<intptr_t>(unit));
                 button->RegisterButton(main_map_window->id);
                 button->Enable();
 
                 GameManager_PopupButtons.buttons[i] = button;
-                uly += image->height + 3;
+                uly += image->height + pad;
             }
 
             win_draw_rect(main_map_window->id, &popups_window->window);
@@ -4001,7 +4031,7 @@ void GameManager_FlicButtonRFunction(ButtonID bid, intptr_t value) {
         GameManager_SelectedUnit->GetName(GameManager_UnitName, sizeof(GameManager_UnitName));
         GameManager_SelectedUnit->GetDisplayName(text, sizeof(text));
 
-        Text_SetFont(GNW_TEXT_FONT_2);
+        Text_SetFont(GNW_TEXT_FONT_7);
 
         bounds.ulx = Text_GetWidth(text) - Text_GetWidth(GameManager_UnitName);
         bounds.uly = 0;
@@ -4011,7 +4041,7 @@ void GameManager_FlicButtonRFunction(ButtonID bid, intptr_t value) {
         GameManager_MenuDisplayControls[MENU_DISPLAY_CONTROL_CORNER_FLIC].image->Write(window, &bounds);
         GameManager_TextEditUnitName =
             new (std::nothrow) TextEdit(window, GameManager_UnitName, 30, bounds.ulx, 0, bounds.lrx - bounds.ulx,
-                                        Text_GetHeight(), 2, GNW_TEXT_FONT_2);
+                                        Text_GetHeight(), 2, GNW_TEXT_FONT_7);
 
         GameManager_TextEditUnitName->LoadBgImage();
 
@@ -4275,6 +4305,10 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
         }
 
         return result;
+    }
+
+    if (GameManager_RightDragState == 2) {
+        return CURSOR_HAND;
     }
 
     if (GameManager_RenderState != 0) {
@@ -6465,31 +6499,106 @@ void GameManager_ProcessInput() {
         window_cursor = GameManager_GetWindowCursor(grid_x, grid_y);
     }
 
+    if (GameManager_RightDragState == 2) {
+        window_cursor = CURSOR_HAND;
+    }
+
     Cursor_SetCursor(window_cursor);
 
     if (GameManager_MouseButtons & (MOUSE_PRESS_LEFT | MOUSE_PRESS_RIGHT)) {
         GameManager_ActiveWindow = window_index;
 
         if (window_index == WINDOW_MAIN_MAP) {
-            window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
+            if (GameManager_MouseButtons & MOUSE_PRESS_LEFT) {
+                window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
 
-            GameManager_MousePosition2.x = GameManager_MouseX;
-            GameManager_MousePosition2.y = GameManager_MouseY;
+                GameManager_MousePosition2.x = GameManager_MouseX;
+                GameManager_MousePosition2.y = GameManager_MouseY;
 
-            GameManager_ScaledMousePosition.x =
-                (((GameManager_MouseX - window->window.ulx) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
-                GameManager_MapWindowDrawBounds.ulx;
+                GameManager_ScaledMousePosition.x =
+                    (((GameManager_MouseX - window->window.ulx) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
+                    GameManager_MapWindowDrawBounds.ulx;
 
-            GameManager_ScaledMousePosition.y =
-                (((GameManager_MouseY - window->window.uly) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
-                GameManager_MapWindowDrawBounds.uly;
+                GameManager_ScaledMousePosition.y =
+                    (((GameManager_MouseY - window->window.uly) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
+                    GameManager_MapWindowDrawBounds.uly;
 
-            GameManager_MultiSelectBounds.ulx = GameManager_ScaledMousePosition.x;
-            GameManager_MultiSelectBounds.lrx = GameManager_ScaledMousePosition.x;
-            GameManager_MultiSelectBounds.uly = GameManager_ScaledMousePosition.y;
-            GameManager_MultiSelectBounds.lry = GameManager_ScaledMousePosition.y;
+                GameManager_MultiSelectBounds.ulx = GameManager_ScaledMousePosition.x;
+                GameManager_MultiSelectBounds.lrx = GameManager_ScaledMousePosition.x;
+                GameManager_MultiSelectBounds.uly = GameManager_ScaledMousePosition.y;
+                GameManager_MultiSelectBounds.lry = GameManager_ScaledMousePosition.y;
 
-            GameManager_RenderState = 1;
+                GameManager_RenderState = 1;
+            }
+
+            if (GameManager_MouseButtons & MOUSE_PRESS_RIGHT) {
+                GameManager_RightDragState = 1;
+                GameManager_RightDragAnchor = {GameManager_MouseX, GameManager_MouseY};
+                GameManager_RightDragLast = {GameManager_MouseX, GameManager_MouseY};
+                GameManager_RightDragAccumX = 0.0f;
+                GameManager_RightDragAccumY = 0.0f;
+            }
+        }
+    }
+
+    if (GameManager_RightDragState != 0) {
+        const bool right_held = (mouse_get_buttons() & MOUSE_LONG_PRESS_RIGHT) != 0;
+
+        if (GameManager_RightDragState == 1) {
+            if (!(GameManager_MouseButtons & (MOUSE_PRESS_RIGHT | MOUSE_RELEASE_RIGHT)) && !right_held) {
+                GameManager_RightDragState = 0;
+
+            } else if (std::abs(GameManager_MouseX - GameManager_RightDragAnchor.x) > 4 ||
+                       std::abs(GameManager_MouseY - GameManager_RightDragAnchor.y) > 4) {
+                GameManager_RightDragState = 2;
+                GameManager_RightDragLast = {GameManager_MouseX, GameManager_MouseY};
+            }
+        }
+
+        if (GameManager_RightDragState == 2) {
+            const float scale_to_map =
+                static_cast<float>(Gfx_MapScalingFactor) / static_cast<float>(GFX_SCALE_DENOMINATOR);
+
+            GameManager_RightDragAccumX +=
+                static_cast<float>(GameManager_RightDragLast.x - GameManager_MouseX) * scale_to_map;
+            GameManager_RightDragAccumY +=
+                static_cast<float>(GameManager_RightDragLast.y - GameManager_MouseY) * scale_to_map;
+
+            const int32_t step_x = static_cast<int32_t>(GameManager_RightDragAccumX);
+            const int32_t step_y = static_cast<int32_t>(GameManager_RightDragAccumY);
+
+            if (step_x != 0 || step_y != 0) {
+                GameManager_RightDragAccumX -= static_cast<float>(step_x);
+                GameManager_RightDragAccumY -= static_cast<float>(step_y);
+
+                const auto last_map_view_ulx = GameManager_MapView.ulx;
+                const auto last_map_view_uly = GameManager_MapView.uly;
+
+                if (GameManager_UpdateMapDrawBounds(GameManager_MapWindowDrawBounds.ulx + step_x,
+                                                    GameManager_MapWindowDrawBounds.uly + step_y)) {
+                    GameManager_MapViewCenter.x += GameManager_MapView.ulx - last_map_view_ulx;
+                    GameManager_MapViewCenter.y += GameManager_MapView.uly - last_map_view_uly;
+
+                    GameManager_UpdateGridCenterOffset(GameManager_DisplayButtonMinimap2x);
+                    GameManager_DeinitPopupButtons(false);
+                    GameManager_UpdateDrawBounds();
+                    ResourceManager_GetSoundManager().UpdateSfxPosition();
+                }
+            }
+
+            GameManager_RightDragLast = {GameManager_MouseX, GameManager_MouseY};
+
+            if (GameManager_MouseButtons & MOUSE_RELEASE_RIGHT) {
+                GameManager_RightDragState = 0;
+                GameManager_ActiveWindow = WINDOW_MAIN_WINDOW;
+                GameManager_MouseButtons &= ~MOUSE_RELEASE_RIGHT;
+
+            } else if (!right_held) {
+                GameManager_RightDragState = 0;
+                GameManager_ActiveWindow = WINDOW_MAIN_WINDOW;
+            }
+        } else if (GameManager_MouseButtons & MOUSE_RELEASE_RIGHT) {
+            GameManager_RightDragState = 0;
         }
     }
 
@@ -6524,42 +6633,44 @@ void GameManager_ProcessInput() {
         }
     }
 
-    switch (window_index) {
-        case WINDOW_SCROLL_UP_WINDOW: {
-            GameManager_SetGridOffset(0, -1);
-        } break;
+    if (GameManager_RightDragState != 2) {
+        switch (window_index) {
+            case WINDOW_SCROLL_UP_WINDOW: {
+                GameManager_SetGridOffset(0, -1);
+            } break;
 
-        case WINDOW_SCROLL_UP_RIGHT_WINDOW:
-        case WINDOW_SCROLL_RIGHT_UP_WINDOW: {
-            GameManager_SetGridOffset(1, -1);
-        } break;
+            case WINDOW_SCROLL_UP_RIGHT_WINDOW:
+            case WINDOW_SCROLL_RIGHT_UP_WINDOW: {
+                GameManager_SetGridOffset(1, -1);
+            } break;
 
-        case WINDOW_SCROLL_RIGHT_WINDOW: {
-            GameManager_SetGridOffset(1, 0);
-        } break;
+            case WINDOW_SCROLL_RIGHT_WINDOW: {
+                GameManager_SetGridOffset(1, 0);
+            } break;
 
-        case WINDOW_SCROLL_RIGHT_DOWN_WINDOW:
-        case WINDOW_SCROLL_DOWN_RIGHT_WINDOW: {
-            GameManager_SetGridOffset(1, 1);
-        } break;
+            case WINDOW_SCROLL_RIGHT_DOWN_WINDOW:
+            case WINDOW_SCROLL_DOWN_RIGHT_WINDOW: {
+                GameManager_SetGridOffset(1, 1);
+            } break;
 
-        case WINDOW_SCROLL_DOWN_WINDOW: {
-            GameManager_SetGridOffset(0, 1);
-        } break;
+            case WINDOW_SCROLL_DOWN_WINDOW: {
+                GameManager_SetGridOffset(0, 1);
+            } break;
 
-        case WINDOW_SCROLL_DOWN_LEFT_WINDOW:
-        case WINDOW_SCROLL_LEFT_DOWN_WINDOW: {
-            GameManager_SetGridOffset(-1, 1);
-        } break;
+            case WINDOW_SCROLL_DOWN_LEFT_WINDOW:
+            case WINDOW_SCROLL_LEFT_DOWN_WINDOW: {
+                GameManager_SetGridOffset(-1, 1);
+            } break;
 
-        case WINDOW_SCROLL_LEFT_WINDOW: {
-            GameManager_SetGridOffset(-1, 0);
-        } break;
+            case WINDOW_SCROLL_LEFT_WINDOW: {
+                GameManager_SetGridOffset(-1, 0);
+            } break;
 
-        case WINDOW_SCROLL_LEFT_UP_WINDOW:
-        case WINDOW_SCROLL_UP_LEFT_WINDOW: {
-            GameManager_SetGridOffset(-1, -1);
-        } break;
+            case WINDOW_SCROLL_LEFT_UP_WINDOW:
+            case WINDOW_SCROLL_UP_LEFT_WINDOW: {
+                GameManager_SetGridOffset(-1, -1);
+            } break;
+        }
     }
 
     if (window_index == WINDOW_MAIN_MAP) {
@@ -7406,7 +7517,12 @@ void GameManager_DrawInfoDisplayRow(const char* label, int32_t window_id, Resour
             color = COLOR_GREEN;
         }
 
-        Text_SetFont(GNW_TEXT_FONT_2);
+        const double scale = WindowManager_GetScale();
+        const int32_t value_width = static_cast<int32_t>(45 * scale);
+        const int32_t label_width = static_cast<int32_t>(30 * scale);
+        const int32_t icons_offset = value_width + label_width;
+
+        Text_SetFont(GNW_TEXT_FONT_7);
 
         if (icon == SI_FUEL || icon == SI_GOLD) {
             size = 20;
@@ -7420,17 +7536,17 @@ void GameManager_DrawInfoDisplayRow(const char* label, int32_t window_id, Resour
 
         sprintf(text, "%i/%i", current_value, base_value);
 
-        Text_TextBox(window->buffer, window->width, text, 0, 0, 45, height, color, true, true);
+        Text_TextBox(window->buffer, window->width, text, 0, 0, value_width, height, color, true, true);
 
         current_value = (factor + current_value - 1) / factor;
         base_value = (factor + base_value - 1) / factor;
 
-        Text_TextBox(window->buffer, window->width, label, 45, 0, 30, height, 0xA2, false, true);
+        Text_TextBox(window->buffer, window->width, label, value_width, 0, label_width, height, 0xA2, false, true);
 
-        width -= 75;
+        width -= icons_offset;
 
-        GameManager_DrawInfoDisplayRowIcons(&window->buffer[75], window->width, width, height, icon, current_value,
-                                            base_value);
+        GameManager_DrawInfoDisplayRowIcons(&window->buffer[icons_offset], window->width, width, height, icon,
+                                            current_value, base_value);
     }
 }
 
@@ -7814,11 +7930,11 @@ void GameManager_MenuInitButtons(bool mode) {
             p_value = r_value;
 
             flags = 0x20;
-            Text_SetFont(GNW_TEXT_FONT_2);
+            Text_SetFont(GNW_TEXT_FONT_7);
 
             if (i == MENU_GUI_ITEM_ENDTURN_BUTTON) {
                 flags |= 0x4;
-                Text_SetFont(GNW_TEXT_FONT_5);
+                Text_SetFont(GNW_TEXT_FONT_8);
             }
 
             if (i <= MENU_GUI_ITEM_CHAT_BUTTON) {
@@ -7832,15 +7948,16 @@ void GameManager_MenuInitButtons(bool mode) {
             GameManager_MenuItems[i].button->SetPValue(p_value);
 
             if (GameManager_MenuItems[i].label) {
+                const double scale = WindowManager_GetScale();
+                const int16_t label_x = static_cast<int16_t>(GameManager_MenuItemLabelOffsets[i].x * scale);
+                const int16_t label_y = static_cast<int16_t>(GameManager_MenuItemLabelOffsets[i].y * scale);
                 if (i == MENU_GUI_ITEM_ENDTURN_BUTTON) {
                     GameManager_MenuItems[i].button->SetCaption(
-                        GameManager_MenuItems[i].label, GameManager_MenuItemLabelOffsets[i].x,
-                        GameManager_MenuItemLabelOffsets[i].y, FontColor(0xA0, 0xA2, 0xE6),
+                        GameManager_MenuItems[i].label, label_x, label_y, FontColor(0xA0, 0xA2, 0xE6),
                         FontColor(0xA0, 0xA2, 0xE6));
                 } else {
                     GameManager_MenuItems[i].button->SetCaption(
-                        GameManager_MenuItems[i].label, GameManager_MenuItemLabelOffsets[i].x,
-                        GameManager_MenuItemLabelOffsets[i].y, FontColor(0xA2, 0xA7, 0xE6),
+                        GameManager_MenuItems[i].label, label_x, label_y, FontColor(0xA2, 0xA7, 0xE6),
                         FontColor(0xA2, 0xA3, 0x24));
                 }
             }
@@ -7855,7 +7972,7 @@ void GameManager_MenuInitButtons(bool mode) {
         }
     }
 
-    Text_SetFont(GNW_TEXT_FONT_5);
+    Text_SetFont(GNW_TEXT_FONT_8);
 
     for (int32_t i = PLAYER_TEAM_RED; i < PLAYER_TEAM_MAX - 1; ++i) {
         struct ImageSimpleHeader* image;

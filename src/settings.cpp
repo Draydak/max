@@ -158,6 +158,7 @@ static const std::vector<std::pair<std::string, Settings::SettingDefinition>> se
     {"window_height", {480, "GRAPHICS_SETTINGS"}},
     {"dialog_center_mode", {0, "GRAPHICS_SETTINGS"}},
     {"max_frame_rate", {0, "GRAPHICS_SETTINGS"}},
+    {"ui_profile", {std::string("original"), "GRAPHICS_SETTINGS"}},
     {"transport", {std::string("udp_default"), "NETWORK_SETTINGS"}},
     {"host_address", {std::string("127.0.0.1"), "NETWORK_SETTINGS"}},
     {"host_port", {31554, "NETWORK_SETTINGS"}},
@@ -370,6 +371,27 @@ static void Settings_RelaxAdditionalProperties(json& schema) {
         for (const auto& section_name : stale_sections) {
             settings_obj.erase(section_name);
             SDL_Log("Dropped unknown settings section \"%s\".", section_name.c_str());
+        }
+
+        // Write any newly modified defined settings that were not yet present in the existing file.
+        for (const auto& [key, def] : *m_setting_definitions) {
+            auto it = m_loaded_settings->find(key);
+            if (it == m_loaded_settings->end()) {
+                continue;
+            }
+
+            if (!settings_obj.contains(def.section) || !settings_obj[def.section].is_object()) {
+                settings_obj[def.section] = json::object();
+            }
+
+            if (!settings_obj[def.section].contains(key)) {
+                if (std::holds_alternative<int32_t>(it->second)) {
+                    settings_obj[def.section][key] = std::get<int32_t>(it->second);
+
+                } else if (std::holds_alternative<std::string>(it->second)) {
+                    settings_obj[def.section][key] = std::get<std::string>(it->second);
+                }
+            }
         }
 
     } else {

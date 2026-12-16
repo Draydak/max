@@ -25,8 +25,61 @@
 #include <cstdio>
 #include <new>
 
+#include "color.h"
+#include "custom_assets.hpp"
 #include "resource_manager.hpp"
 #include "sound_manager.hpp"
+
+namespace {
+
+void BlitBarRowWithAlpha(uint8_t* dst, const uint8_t* src_idx, int32_t count, int32_t src_x_offset,
+                         int32_t src_y, int32_t sprite_w, int32_t sprite_h, SDL_Surface* rgba) {
+    if (!rgba || sprite_w <= 0 || sprite_h <= 0) {
+        return;
+    }
+
+    const SDL_PixelFormatDetails* details = SDL_GetPixelFormatDetails(rgba->format);
+    if (!details) {
+        return;
+    }
+
+    const int32_t ry = std::clamp((src_y * rgba->h) / sprite_h, 0, rgba->h - 1);
+    const uint32_t* rgba_row =
+        reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(rgba->pixels) + ry * rgba->pitch);
+    uint8_t* const palette = Color_GetSystemPalette();
+
+    for (int32_t j = 0; j < count; ++j) {
+        const int32_t rx = std::clamp(((src_x_offset + j) * rgba->w) / sprite_w, 0, rgba->w - 1);
+        uint8_t r = 0;
+        uint8_t g = 0;
+        uint8_t b = 0;
+        uint8_t a = 255;
+        SDL_GetRGBA(rgba_row[rx], details, nullptr, &r, &g, &b, &a);
+
+        if (a == 0) {
+            continue;
+        }
+        if (a == 255) {
+            dst[j] = src_idx[j];
+            continue;
+        }
+
+        const uint8_t bg_idx = dst[j];
+        const uint8_t bg_r = static_cast<uint8_t>(std::min<int32_t>(255, palette[bg_idx * PALETTE_STRIDE + 0] * 4));
+        const uint8_t bg_g = static_cast<uint8_t>(std::min<int32_t>(255, palette[bg_idx * PALETTE_STRIDE + 1] * 4));
+        const uint8_t bg_b = static_cast<uint8_t>(std::min<int32_t>(255, palette[bg_idx * PALETTE_STRIDE + 2] * 4));
+
+        const uint32_t alpha = a;
+        const uint32_t inv_alpha = 255u - alpha;
+        const uint8_t out_r = static_cast<uint8_t>((r * alpha + bg_r * inv_alpha) / 255u);
+        const uint8_t out_g = static_cast<uint8_t>((g * alpha + bg_g * inv_alpha) / 255u);
+        const uint8_t out_b = static_cast<uint8_t>((b * alpha + bg_b * inv_alpha) / 255u);
+
+        dst[j] = Color_MapColor(palette, out_r >> 2, out_g >> 2, out_b >> 2, false);
+    }
+}
+
+}  // namespace
 
 EVENTS_REGISTER_EVENT(ScrollbarEvent);
 
@@ -35,14 +88,19 @@ uint16_t EventScrollbarChange::GetEventId() const { return EVENTS_GET_EVENT_ID(S
 
 void LoadHorizontalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t height, ResourceID id) {
     struct ImageSimpleHeader* sprite = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+    SDL_Surface* const rgba = CustomAssets_GetRgbaSurface(id);
     uint8_t* sprite_data = &sprite->transparent_color;
     uint8_t* data = &sprite_data[sprite->width - height];
     const uint8_t transparent_color = sprite->transparent_color;
 
     for (int32_t i = 0; i < capacity; ++i) {
-        for (int32_t j = 0; j < height; ++j) {
-            if (data[j] != transparent_color) {
-                buffer[j] = data[j];
+        if (rgba) {
+            BlitBarRowWithAlpha(buffer, data, height, sprite->width - height, i, sprite->width, sprite->height, rgba);
+        } else {
+            for (int32_t j = 0; j < height; ++j) {
+                if (data[j] != transparent_color) {
+                    buffer[j] = data[j];
+                }
             }
         }
 
@@ -55,9 +113,17 @@ void LoadHorizontalTape(uint8_t* buffer, int32_t full2, int32_t length, int32_t 
     if (width > 0) {
         struct ImageSimpleHeader* sprite =
             reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+        SDL_Surface* const rgba = CustomAssets_GetRgbaSurface(id);
         uint8_t* sprite_data = &sprite->transparent_color;
 
-        buf_to_buf(sprite_data, width, length, sprite->width, buffer, full2);
+        if (rgba) {
+            for (int32_t i = 0; i < length; ++i) {
+                BlitBarRowWithAlpha(&buffer[i * full2], &sprite_data[i * sprite->width], width, 0, i, sprite->width,
+                                    sprite->height, rgba);
+            }
+        } else {
+            buf_to_buf(sprite_data, width, length, sprite->width, buffer, full2);
+        }
     }
 }
 
@@ -65,6 +131,7 @@ void LoadVerticalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t h
     if (capacity > 0) {
         struct ImageSimpleHeader* sprite =
             reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+        SDL_Surface* const rgba = CustomAssets_GetRgbaSurface(id);
         uint8_t* sprite_data = &sprite->transparent_color;
         const uint8_t transparent_color = sprite->transparent_color;
 
@@ -75,9 +142,13 @@ void LoadVerticalBar(uint8_t* buffer, int32_t width, int32_t capacity, int32_t h
         }
 
         for (int32_t i = 0; i < capacity; ++i) {
-            for (int32_t j = 0; j < sprite->width; ++j) {
-                if (sprite_data[j] != transparent_color) {
-                    buffer[j] = sprite_data[j];
+            if (rgba) {
+                BlitBarRowWithAlpha(buffer, sprite_data, sprite->width, 0, i, sprite->width, sprite->height, rgba);
+            } else {
+                for (int32_t j = 0; j < sprite->width; ++j) {
+                    if (sprite_data[j] != transparent_color) {
+                        buffer[j] = sprite_data[j];
+                    }
                 }
             }
 

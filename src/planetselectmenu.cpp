@@ -21,11 +21,16 @@
 
 #include "planetselectmenu.hpp"
 
+#include <algorithm>
+#include <vector>
+
+#include "custom_assets.hpp"
 #include "helpmenu.hpp"
 #include "menu.hpp"
 #include "randomizer.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
+#include "svga.h"
 #include "window_manager.hpp"
 
 void PlanetSelectMenu::ButtonInit(int32_t index) {
@@ -91,14 +96,29 @@ void PlanetSelectMenu::DrawMaps(int32_t draw_to_screen) {
         }
     }
 
-    uint8_t* world_resource = ResourceManager_ReadResource(static_cast<ResourceID>(SNOW_PIC + world / 6));
+    const ResourceID world_res = static_cast<ResourceID>(SNOW_PIC + world / 6);
+    uint8_t* world_resource = ResourceManager_ReadResource(world_res);
     struct ImageBigHeader* world_image = reinterpret_cast<struct ImageBigHeader*>(world_resource);
     int32_t ulx = world_image->ulx;
     int32_t uly = world_image->uly;
+    int32_t world_w = world_image->width;
+    int32_t world_h = world_image->height;
     delete[] world_resource;
 
-    WindowManager_LoadBigImage(static_cast<ResourceID>(SNOW_PIC + world / 6), window, window->width, false, false,
-                               WindowManager_ScaleUlx(window, ulx), WindowManager_ScaleUly(window, uly), false);
+    WindowManager_LoadBigImage(world_res, window, window->width, false, false, WindowManager_ScaleUlx(window, ulx),
+                               WindowManager_ScaleUly(window, uly), false);
+
+    Svga_ClearPanelOverlays();
+    if (SDL_Texture* world_tex = CustomAssets_GetTexture(world_res)) {
+        float tex_w = 0.0f;
+        float tex_h = 0.0f;
+        if (SDL_GetTextureSize(world_tex, &tex_w, &tex_h) && tex_w > 0.0f && tex_h > 0.0f) {
+            Svga_SetPanelOverlay(0, world_tex, 0.0f, 0.0f, tex_w, tex_h,
+                                 static_cast<float>(WindowManager_ScaleUlx(window, ulx)),
+                                 static_cast<float>(WindowManager_ScaleUly(window, uly)), static_cast<float>(world_w),
+                                 static_cast<float>(world_h), true);
+        }
+    }
 
     if (!image3) {
         image3 = new (std::nothrow)
@@ -218,6 +238,32 @@ void PlanetSelectMenu::AnimateWorldChange(int32_t world1, int32_t world2, bool d
 
         buffer_position = &window->buffer[bounds.uly * window->width + bounds.ulx];
 
+        const ResourceID res1 = static_cast<ResourceID>(SNOW_PIC + (world1 / 6));
+        const ResourceID res2 = static_cast<ResourceID>(SNOW_PIC + (world2 / 6));
+        auto ensure_panel_tex = [](ResourceID res, const struct ImageBigHeader* hdr) -> SDL_Texture* {
+            SDL_Texture* tex = CustomAssets_GetTexture(res);
+            if (!tex && hdr) {
+                std::vector<uint8_t> tmp;
+                if (CustomAssets_LoadBigImage(res, hdr, tmp)) {
+                    tex = CustomAssets_GetTexture(res);
+                }
+            }
+            return tex;
+        };
+
+        SDL_Texture* strip_texs[3] = {
+            direction ? ensure_panel_tex(res1, image1_header) : ensure_panel_tex(res2, image2_header),
+            ensure_panel_tex(STAR_PIC, image3_header),
+            direction ? ensure_panel_tex(res2, image2_header) : ensure_panel_tex(res1, image1_header),
+        };
+        float strip_tw[3] = {};
+        float strip_th[3] = {};
+        for (int32_t p = 0; p < 3; ++p) {
+            if (strip_texs[p]) {
+                SDL_GetTextureSize(strip_texs[p], &strip_tw[p], &strip_th[p]);
+            }
+        }
+
         for (int32_t i = 1; i <= 16; ++i) {
             time_stamp = timer_get();
 
@@ -229,6 +275,20 @@ void PlanetSelectMenu::AnimateWorldChange(int32_t world1, int32_t world2, bool d
             }
 
             buf_to_buf(&window_buffer[offset], width, height, width * 3, buffer_position, window->width);
+            for (int32_t p = 0; p < 3; ++p) {
+                const int32_t vis_x0 = std::max<int32_t>(p * width, offset);
+                const int32_t vis_x1 = std::min<int32_t>((p + 1) * width, offset + width);
+                if (strip_texs[p] && vis_x0 < vis_x1 && strip_tw[p] > 0.0f && strip_th[p] > 0.0f) {
+                    const float frac0 = static_cast<float>(vis_x0 - p * width) / static_cast<float>(width);
+                    const float frac1 = static_cast<float>(vis_x1 - p * width) / static_cast<float>(width);
+                    Svga_SetPanelOverlay(p, strip_texs[p], frac0 * strip_tw[p], 0.0f, (frac1 - frac0) * strip_tw[p],
+                                         strip_th[p], static_cast<float>(bounds.ulx + (vis_x0 - offset)),
+                                         static_cast<float>(bounds.uly), static_cast<float>(vis_x1 - vis_x0),
+                                         static_cast<float>(height), true);
+                } else {
+                    Svga_SetPanelOverlay(p, nullptr, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, true);
+                }
+            }
             win_draw_rect(window->id, &bounds);
             process_bk();
 
@@ -237,6 +297,7 @@ void PlanetSelectMenu::AnimateWorldChange(int32_t world1, int32_t world2, bool d
             }
         }
 
+        Svga_ClearPanelOverlays();
         delete[] window_buffer;
     }
 
@@ -257,11 +318,11 @@ void PlanetSelectMenu::Init() {
 
     mouse_hide();
 
+    WindowManager_LoadBigImage(PLANETSE, window, window->width, false, false, -1, -1, true);
+
     for (int32_t i = 0; i < PLANET_SELECT_MENU_ITEM_COUNT; ++i) {
         ButtonInit(i);
     }
-
-    WindowManager_LoadBigImage(PLANETSE, window, window->width, false, false, -1, -1, true);
 
     for (int32_t i = 0; i < PLANET_SELECT_MENU_MAP_SLOT_COUNT; ++i) {
         const auto bounds = &planet_select_menu_controls[i].bounds;
@@ -279,6 +340,8 @@ void PlanetSelectMenu::Init() {
 }
 
 void PlanetSelectMenu::Deinit() {
+    Svga_ClearPanelOverlays();
+
     for (int32_t i = 0; i < PLANET_SELECT_MENU_ITEM_COUNT; ++i) {
         delete buttons[i];
     }

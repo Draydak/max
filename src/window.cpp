@@ -22,6 +22,7 @@
 #include "window.hpp"
 
 #include "resource_manager.hpp"
+#include "svga.h"
 #include "window_manager.hpp"
 
 Window::Window(int16_t ulx, int16_t uly, int16_t width, int16_t height)
@@ -86,6 +87,12 @@ void Window::Add(bool draw_to_screen) {
     window_id = win_add(ulx, uly, width, height, 0, flags);
 
     if (resource_id != INVALID_ID) {
+        if (width >= 600 && height >= 440) {
+            Svga_PushDialogZoom(window_id, ulx, uly, width, height);
+        } else if (!Svga_IsMenuZoom() && WindowManager_GetScale() > 1.01) {
+            Svga_SetModalOverlay(window_id, ulx, uly, width, height, static_cast<float>(WindowManager_GetScale()));
+        }
+
         WindowInfo window;
 
         FillWindowInfo(&window);

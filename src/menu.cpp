@@ -29,6 +29,7 @@
 #include "chooseplayermenu.hpp"
 #include "clanselectmenu.hpp"
 #include "cursor.hpp"
+#include "custom_assets.hpp"
 #include "desyncmenu.hpp"
 #include "dialogmenu.hpp"
 #include "game_manager.hpp"
@@ -43,6 +44,7 @@
 #include "randomizer.hpp"
 #include "remote.hpp"
 #include "resource_manager.hpp"
+#include "svga.h"
 #include "saveloadmenu.hpp"
 #include "settings.hpp"
 #include "smartstring.hpp"
@@ -126,10 +128,25 @@ void draw_menu_title(WindowInfo* window, const char* caption) {
 }
 
 void menu_draw_menu_portrait_frame(WindowInfo* window) {
-    WindowManager_LoadSimpleImage(BGRSCRNL, WindowManager_ScaleUlx(window, 6), WindowManager_ScaleUly(window, 173),
-                                  false, window);
-    WindowManager_LoadSimpleImage(BGRSCRNR, WindowManager_ScaleUlx(window, 166), WindowManager_ScaleUly(window, 173),
-                                  false, window);
+    auto draw_frame_half = [&](ResourceID id, int32_t base_x, int32_t base_y, int32_t overlay_id) {
+        const int32_t ulx = WindowManager_ScaleUlx(window, base_x);
+        const int32_t uly = WindowManager_ScaleUly(window, base_y);
+        auto* img = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+        SDL_Texture* tex = (img && Svga_HasTrueColorLayer(window->id)) ? CustomAssets_GetTexture(id) : nullptr;
+        if (tex && img) {
+            Rect win_rect = {0, 0, 0, 0};
+            win_get_rect(window->id, &win_rect);
+            Svga_RestoreTrueColorBackground(window->id, win_rect.ulx + ulx, win_rect.uly + uly, img->width,
+                                            img->height, &window->buffer[ulx + uly * window->width], window->width);
+            Svga_SetButtonOverlay(overlay_id, window->id, tex, tex, win_rect.ulx + ulx, win_rect.uly + uly,
+                                  img->width, img->height, false);
+        } else {
+            WindowManager_LoadSimpleImage(id, ulx, uly, false, window);
+        }
+    };
+
+    draw_frame_half(BGRSCRNL, 6, 173, -1001);
+    draw_frame_half(BGRSCRNR, 166, 173, -1002);
 }
 
 void menu_draw_menu_portrait(WindowInfo* window, ResourceID portrait, bool draw_to_screen) {
@@ -1041,9 +1058,9 @@ void draw_copyright_label(WindowInfo* window) {
     Rect bounds;
 
     bounds.ulx = WindowManager_ScaleUlx(window, 10);
-    bounds.uly = WindowManager_ScaleUly(window, 469);
+    bounds.uly = WindowManager_ScaleUly(window, 462);
     bounds.lrx = bounds.ulx + 620;
-    bounds.lry = bounds.uly + 10;
+    bounds.lry = bounds.uly + 12;
 
     Text_SetFont(GNW_TEXT_FONT_5);
 

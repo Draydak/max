@@ -22,6 +22,9 @@
 #ifndef BUTTON_HPP
 #define BUTTON_HPP
 
+#include <string>
+#include <vector>
+
 #include "fonts.hpp"
 #include "image.hpp"
 
@@ -35,6 +38,23 @@ class Button {
     Image* down;
     Image* up_disabled;
     Image* down_disabled;
+    ResourceID up_id;
+    ResourceID down_id;
+    ResourceID up_disabled_id;
+    ResourceID down_disabled_id;
+    ResourceID overlay_id;
+    int32_t overlay_ulx;
+    int32_t overlay_uly;
+    struct ButtonCaption {
+        std::string text;
+        Rect rect;
+        int32_t font;
+        FontColor color_up;
+        FontColor color_down;
+        FontColor color_up_disabled;
+        FontColor color_down_disabled;
+    };
+    std::vector<ButtonCaption> captions;
     intptr_t p_value;
     intptr_t r_value;
     uint32_t flags;
@@ -63,6 +83,7 @@ public:
 
     void Copy(WinID wid);
     void Copy(ResourceID id, int32_t ulx, int32_t uly);
+    void CopyBackground(WindowInfo* w);
     void CopyDisabled(WindowInfo* w);
     void CopyUp(ResourceID id);
     void CopyDown(ResourceID id);
@@ -77,6 +98,7 @@ public:
     void SetRFunc(ButtonFunc r_func, intptr_t r_value);
 
     void RegisterButton(WinID wid);
+    void SyncOverlayDisabledTextures();
 
     void Enable(bool enable = true, bool redraw = true);
     void Disable(bool redraw = true);

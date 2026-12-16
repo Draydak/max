@@ -808,7 +808,7 @@ void ReportMenu::DrawScores() {
     max_score = 0;
 
     x1 = report_screen_image->GetULX() + 38;
-    y1 = report_screen_image->GetULY() + 60;
+    y1 = report_screen_image->GetULY() + 64;
     x2 = report_screen_image->GetULX() + report_screen_image->GetWidth();
     y2 = report_screen_image->GetULY() + report_screen_image->GetHeight() - 22;
 
@@ -851,6 +851,12 @@ void ReportMenu::DrawScores() {
             window_uly += 12;
         }
     }
+
+    string.Sprintf(70, _(e791), ini_setting_victory_limit,
+                   (ini_setting_victory_type == VICTORY_TYPE_SCORE) ? _(c303) : _(b542));
+
+    Text_Blit(&window.buffer[window_ulx + window.width * window_uly], string.GetCStr(),
+              report_screen_image->GetWidth(), window.width, COLOR_YELLOW);
 
     if (max_score < 20) {
         max_score = 20;

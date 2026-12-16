@@ -36,6 +36,7 @@
 #include "crash_context.hpp"
 #include "crash_reporter.hpp"
 #include "cursor.hpp"
+#include "custom_assets.hpp"
 #include "drawloadbar.hpp"
 #include "enums.hpp"
 #include "game_manager.hpp"
@@ -451,6 +452,7 @@ void ResourceManager_InitResources() {
     // tested RAM and NVM space
     ResourceManager_LoadMaxResources();
     // MAX resources are available
+    CustomAssets_Init();
     ResourceManager_InitUnitAttributes();
     // MAX unit attribute definitions are available
     ResourceManager_InitClans();
@@ -573,6 +575,7 @@ void ResourceManager_ExitGame(int32_t error_code) {
 void ResourceManager_Exit() {
     ORDER_LOG_SHUTDOWN();
 
+    CustomAssets_Shutdown();
     ResourceManager_DeinitSoundManager();
     win_exit();
     ResourceManager_PathsManager.reset();
@@ -712,6 +715,15 @@ uint8_t* ResourceManager_LoadResource(ResourceID id) {
                     ResourceManager_ExitGame(EXIT_CODE_CANNOT_READ_RES_FILE);
                 }
 
+                if (id >= MOVEPT && id < MEM_END) {
+                    uint8_t* custom_buf = CustomAssets_LoadSimpleImage(
+                        id, reinterpret_cast<const ImageSimpleHeader*>(resource_buffer), data_size);
+                    if (custom_buf) {
+                        delete[] resource_buffer;
+                        resource_buffer = custom_buf;
+                    }
+                }
+
                 ResourceManager_ResMetaTable[id].resource_buffer = resource_buffer;
                 resource_buffer_size += data_size;
             }
@@ -719,6 +731,19 @@ uint8_t* ResourceManager_LoadResource(ResourceID id) {
     }
 
     return resource_buffer;
+}
+
+void ResourceManager_FlushSimpleResources() {
+    if (!ResourceManager_ResMetaTable) {
+        return;
+    }
+
+    for (int32_t i = MOVEPT; i < MEM_END; ++i) {
+        if (ResourceManager_ResMetaTable[i].resource_buffer) {
+            delete[] ResourceManager_ResMetaTable[i].resource_buffer;
+            ResourceManager_ResMetaTable[i].resource_buffer = nullptr;
+        }
+    }
 }
 
 uint32_t ResourceManager_GetResourceSize(ResourceID id) {

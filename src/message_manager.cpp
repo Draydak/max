@@ -94,12 +94,13 @@ void MessageManager_BuildMessageBoxColorTables(const World* world) {
 }
 
 void MessageManager_DrawMessageBoxText(uint8_t* buffer, int32_t width, int32_t left_margin, int32_t top_margin,
-                                       char* text, int32_t color, bool monospace) {
+                                       char* text, int32_t color, bool monospace, int32_t font_num = GNW_TEXT_FONT_5) {
     int32_t flags;
     int32_t offset;
 
     offset = 0;
-    Text_SetFont(GNW_TEXT_FONT_5);
+    Text_SetFont(font_num);
+    const int32_t line_height = Text_GetHeight();
 
     top_margin *= width;
 
@@ -112,7 +113,7 @@ void MessageManager_DrawMessageBoxText(uint8_t* buffer, int32_t width, int32_t l
     color += flags + GNW_TEXT_OUTLINE;
     do {
         Text_Blit(&buffer[left_margin + top_margin], &text[offset], width, width, color);
-        top_margin += 10 * width;
+        top_margin += line_height * width;
         offset += strlen(&text[offset]) + 1;
     } while (text[offset] != '\0');
 }
@@ -169,21 +170,23 @@ void MessageManager_DrawMessage(const char* text, const MessageBoxStyle style, c
                 }
             }
 
-            Text_SetFont(GNW_TEXT_FONT_5);
+            const int32_t pad = static_cast<int32_t>(10 * WindowManager_GetScale());
+
+            Text_SetFont(GNW_TEXT_FONT_8);
             window_main_map = WindowManager_GetWindow(WINDOW_MAIN_MAP);
             width = window_main_map->window.lrx - window_main_map->window.ulx;
 
             MessageManager_MessageBox_Width = 0;
             MessageManager_MessageBuffer_Length = 0;
-            MessageManager_MessageBox_Height = 20;
+            MessageManager_MessageBox_Height = pad * 2;
 
-            MessageManager_WrapText(text, width - 20);
+            MessageManager_WrapText(text, width - pad * 2);
 
             MessageManager_MessageBuffer[MessageManager_MessageBuffer_Length] = '\0';
-            MessageManager_MessageBox_Width += 20;
+            MessageManager_MessageBox_Width += pad * 2;
 
             offset_x = 0;
-            offset_y = 10;
+            offset_y = pad;
 
             window_message_box = WindowManager_GetWindow(WINDOW_MESSAGE_BOX);
 
@@ -217,7 +220,9 @@ void MessageManager_DrawMessageBox() {
         }
     }
 
-    MessageManager_DrawMessageBoxText(window->buffer, window->width, 10, 10, MessageManager_MessageBuffer, 0xFF, false);
+    const int32_t pad = static_cast<int32_t>(10 * WindowManager_GetScale());
+    MessageManager_DrawMessageBoxText(window->buffer, window->width, pad, pad, MessageManager_MessageBuffer, 0xFF, false,
+                                      GNW_TEXT_FONT_8);
 }
 
 void MessageManager_ClearMessageBox() {

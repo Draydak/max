@@ -21,16 +21,39 @@
 
 #include <SDL3/SDL_main.h>
 
+#include <cstring>
+#include <filesystem>
+
+#include "asset_exporter.hpp"
 #include "crash_reporter.hpp"
 #include "menu.hpp"
 #include "movie.hpp"
 #include "resource_manager.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "transport.hpp"
 
 int main(int argc, char* argv[]) {
     try {
+        bool export_assets = false;
+        std::filesystem::path export_dir = "exported_assets";
+
+        for (int i = 1; i < argc; ++i) {
+            if (std::strcmp(argv[i], "--export-assets") == 0) {
+                export_assets = true;
+                if (i + 1 < argc && argv[i + 1][0] != '-') {
+                    export_dir = argv[++i];
+                }
+            }
+        }
+
         ResourceManager_InitResources();
+
+        if (export_assets) {
+            const bool ok = AssetExporter_Run(export_dir);
+            ResourceManager_Exit();
+            return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
 
         if (!Transport_Init()) {
             SDL_Log("Transport_Init() failed, networked play is unavailable.");
@@ -43,6 +66,7 @@ int main(int argc, char* argv[]) {
         ResourceManager_GetSoundManager().PlayMusic(MAIN_MSC, false);
         menu_draw_logo(MLOGO, 3000);
 
+        Svga_SetMenuZoom(true);
         main_menu();
 
     } catch (const std::exception& e) {

@@ -37,9 +37,10 @@ enum OptionsType {
     OPTIONS_TYPE_EDIT_STR,
     OPTIONS_TYPE_CHECKBOX,
     OPTIONS_TYPE_LABEL,
+    OPTIONS_TYPE_CYCLE,
 };
 
-#define OPTIONS_BUTTON_COUNT 36
+#define OPTIONS_BUTTON_COUNT 38
 #define OPTIONS_PLAY_MODE_ITEM_COUNT 2
 #define OPTIONS_OPPONENT_ITEM_COUNT 6
 #define OPTIONS_VICTORY_TYPE_ITEM_COUNT 2
@@ -83,6 +84,8 @@ class OptionsMenu : public Window {
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_STR, _(a001), "host_address", 25, 0, 0),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_INT, _(a002), "host_port", 25, 1024, 65535),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_STR, _(f11f), "player_name", 25, 0, 0),
+        OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CYCLE, "UI Profile:", "ui_profile", 25, 0, 0),
+        OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CYCLE, "Scale Mode:", "scale_quality", 25, 0, 2),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_SECTION, nullptr, "preferences", 0, 0, 0),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, _(238c), "effects", 25, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, _(bf3b), "click_scroll", 210, 0, 1),

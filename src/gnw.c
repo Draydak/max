@@ -20,6 +20,7 @@
  */
 
 #include "gnw.h"
+#include "svga.h"
 
 #include <SDL3/SDL.h>
 #include <stdlib.h>
@@ -364,6 +365,9 @@ void win_delete(WinID id) {
             window_index[window[i]->id] = i;
         }
 
+        Svga_RemoveTrueColorLayer(id);
+        Svga_PopDialogZoom(id);
+        Svga_ClearModalOverlay(id);
         win_refresh_all(&r);
     }
 }

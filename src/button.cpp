@@ -21,8 +21,14 @@
 
 #include "button.hpp"
 
+#include <algorithm>
+#include <vector>
+
+#include "custom_assets.hpp"
 #include "enums.hpp"
+#include "resource_manager.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "text.hpp"
 #include "window_manager.hpp"
 
@@ -58,6 +64,13 @@ Button::Button(int32_t ulx, int32_t uly, int32_t width, int32_t height)
       down(nullptr),
       up_disabled(nullptr),
       down_disabled(nullptr),
+      up_id(INVALID_ID),
+      down_id(INVALID_ID),
+      up_disabled_id(INVALID_ID),
+      down_disabled_id(INVALID_ID),
+      overlay_id(INVALID_ID),
+      overlay_ulx(0),
+      overlay_uly(0),
       p_value(-1),
       r_value(-1),
       flags(0),
@@ -72,6 +85,13 @@ Button::Button(ResourceID up, ResourceID down, int32_t ulx, int32_t uly)
     : bid(0),
       up_disabled(nullptr),
       down_disabled(nullptr),
+      up_id(up),
+      down_id(down),
+      up_disabled_id(INVALID_ID),
+      down_disabled_id(INVALID_ID),
+      overlay_id(INVALID_ID),
+      overlay_ulx(0),
+      overlay_uly(0),
       p_value(-1),
       r_value(-1),
       flags(0),
@@ -185,6 +205,40 @@ uint8_t* Button::GetDownDisabledData() const {
     return buffer;
 }
 
+static void BlendButtonImage(Image* dst, const Image& src, ResourceID id) {
+    if (id != INVALID_ID) {
+        SDL_Surface* rgba = CustomAssets_GetRgbaSurface(id);
+        if (rgba && rgba->w > 0 && rgba->h > 0) {
+            const SDL_PixelFormatDetails* details = SDL_GetPixelFormatDetails(rgba->format);
+            if (details) {
+                const int32_t dst_w = dst->GetWidth();
+                const int32_t dst_h = dst->GetHeight();
+                const int32_t src_w = src.GetWidth();
+                const int32_t min_w = std::min<int32_t>(dst_w, src_w);
+                const int32_t min_h = std::min<int32_t>(dst_h, src.GetHeight());
+                uint8_t* dst_data = dst->GetData();
+                const uint8_t* src_data = src.GetData();
+
+                for (int32_t y = 0; y < min_h; ++y) {
+                    const int32_t sy = std::min<int32_t>(rgba->h - 1, (y * rgba->h) / std::max<int32_t>(1, dst_h));
+                    const auto* rgba_row = reinterpret_cast<const uint32_t*>(
+                        static_cast<const uint8_t*>(rgba->pixels) + sy * rgba->pitch);
+                    for (int32_t x = 0; x < min_w; ++x) {
+                        const int32_t sx = std::min<int32_t>(rgba->w - 1, (x * rgba->w) / std::max<int32_t>(1, dst_w));
+                        uint8_t r = 0, g = 0, b = 0, a = 255;
+                        SDL_GetRGBA(rgba_row[sx], details, nullptr, &r, &g, &b, &a);
+                        if (a >= 128) {
+                            dst_data[y * dst_w + x] = src_data[y * src_w + x];
+                        }
+                    }
+                }
+                return;
+            }
+        }
+    }
+    dst->Blend(src);
+}
+
 void Button::Copy(WinID wid) {
     Image image = Image(ulx, uly, width, height);
 
@@ -199,7 +253,7 @@ void Button::Copy(WinID wid) {
     if (up) {
         Image* up_image = new (std::nothrow) Image(ulx, uly, width, height);
         up_image->Copy(image);
-        up_image->Blend(*up);
+        BlendButtonImage(up_image, *up, up_id);
         delete up;
         up = up_image;
     }
@@ -207,7 +261,7 @@ void Button::Copy(WinID wid) {
     if (down) {
         Image* down_image = new (std::nothrow) Image(ulx, uly, width, height);
         down_image->Copy(image);
-        down_image->Blend(*down);
+        BlendButtonImage(down_image, *down, down_id);
         delete down;
         down = down_image;
     }
@@ -215,7 +269,7 @@ void Button::Copy(WinID wid) {
     if (up_disabled) {
         Image* up_disabled_image = new (std::nothrow) Image(ulx, uly, width, height);
         up_disabled_image->Copy(image);
-        up_disabled_image->Blend(*up_disabled);
+        BlendButtonImage(up_disabled_image, *up_disabled, up_disabled_id);
         delete up_disabled;
         up_disabled = up_disabled_image;
     }
@@ -223,7 +277,7 @@ void Button::Copy(WinID wid) {
     if (down_disabled) {
         Image* down_disabled_image = new (std::nothrow) Image(ulx, uly, width, height);
         down_disabled_image->Copy(image);
-        down_disabled_image->Blend(*down_disabled);
+        BlendButtonImage(down_disabled_image, *down_disabled, down_disabled_id);
         delete down_disabled;
         down_disabled = down_disabled_image;
     }
@@ -231,6 +285,10 @@ void Button::Copy(WinID wid) {
 
 void Button::Copy(ResourceID id, int32_t ulx, int32_t uly) {
     WindowInfo window;
+
+    overlay_id = id;
+    overlay_ulx = ulx;
+    overlay_uly = uly;
 
     Allocate();
 
@@ -245,6 +303,16 @@ void Button::Copy(ResourceID id, int32_t ulx, int32_t uly) {
 
     window.buffer = down->GetData();
     WindowManager_LoadSimpleImage(id, ulx, uly + 1, 1, &window);
+}
+
+void Button::CopyBackground(WindowInfo* w) {
+    Allocate();
+    if (up) {
+        up->Copy(w);
+    }
+    if (down && up) {
+        down->Copy(*up);
+    }
 }
 
 void Button::CopyDisabled(WindowInfo* w) {
@@ -269,13 +337,17 @@ void Button::CopyDown(ResourceID id) {
 }
 
 void Button::CopyUpDisabled(ResourceID id) {
+    up_disabled_id = id;
     delete up_disabled;
     up_disabled = new (std::nothrow) Image(id, ulx, uly);
+    SyncOverlayDisabledTextures();
 }
 
 void Button::CopyDownDisabled(ResourceID id) {
+    down_disabled_id = id;
     delete down_disabled;
     down_disabled = new (std::nothrow) Image(id, ulx, uly);
+    SyncOverlayDisabledTextures();
 }
 
 void Button::CopyUp(uint8_t* buffer) {
@@ -312,6 +384,53 @@ void Button::SetRFunc(ButtonFunc r_func, intptr_t r_value) {
     this->r_value = r_value;
 }
 
+static SDL_Texture* ResolveOverlayTexture(ResourceID id, bool& out_owned) {
+    out_owned = false;
+    if (id == INVALID_ID) {
+        return nullptr;
+    }
+    SDL_Texture* tex = CustomAssets_GetTexture(id);
+    if (tex) {
+        return tex;
+    }
+    auto* spr = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+    if (spr && spr->width > 0 && spr->height > 0) {
+        tex = Svga_CreateIndexedSpriteTexture(&spr->transparent_color, spr->width, spr->height,
+                                              spr->transparent_color);
+        out_owned = (tex != nullptr);
+    }
+    return tex;
+}
+
+void Button::SyncOverlayDisabledTextures() {
+    if (bid <= 0 || wid <= 0 || !Svga_HasButtonOverlay(bid)) {
+        return;
+    }
+
+    bool dis_up_owned = false;
+    bool dis_down_owned = false;
+    SDL_Texture* dis_up_tex = ResolveOverlayTexture(up_disabled_id, dis_up_owned);
+    SDL_Texture* dis_down_tex = ResolveOverlayTexture(down_disabled_id, dis_down_owned);
+
+    if (up_disabled || down_disabled) {
+        WindowInfo bg_win = {};
+        bg_win.id = wid;
+        bg_win.buffer = win_get_buf(wid);
+        bg_win.width = win_width(wid);
+        if (bg_win.buffer && bg_win.width > 0) {
+            CopyDisabled(&bg_win);
+        }
+    }
+
+    if (dis_up_tex || dis_down_tex) {
+        Svga_SetButtonOverlayDisabledTextures(bid, dis_up_tex, dis_up_owned, dis_down_tex, dis_down_owned);
+    }
+    if (!enable) {
+        win_register_button_image(bid, GetUpDisabledData(), GetDownDisabledData(), nullptr, true);
+        Svga_SetButtonOverlayDisabled(bid, true);
+    }
+}
+
 void Button::RegisterButton(WinID wid) {
     uint8_t* up_data;
     uint8_t* down_data;
@@ -332,6 +451,133 @@ void Button::RegisterButton(WinID wid) {
         image->Copy(*down);
         delete down;
         down = image;
+    }
+
+    SDL_Texture* up_tex = nullptr;
+    SDL_Texture* down_tex = nullptr;
+    Rect win_rect = {0, 0, 0, 0};
+    win_get_rect(wid, &win_rect);
+    if (up_id != INVALID_ID && down_id != INVALID_ID && up_id != ENDTRN_U &&
+        Svga_IsButtonOverlayAllowed(wid, win_rect.ulx + ulx, win_rect.uly + uly, width, height)) {
+        up_tex = CustomAssets_GetTexture(up_id);
+        down_tex = CustomAssets_GetTexture(down_id);
+    }
+    const bool use_true_color_overlay = (up_tex != nullptr && down_tex != nullptr && up != nullptr && down != nullptr);
+    bool use_hires_caption = false;
+    std::vector<uint8_t> hires_cap_up;
+    std::vector<uint8_t> hires_cap_down;
+    int32_t hires_cap_w = 0;
+    int32_t hires_cap_h = 0;
+
+    if (use_true_color_overlay) {
+        WindowInfo bg_win = {};
+        bg_win.id = wid;
+        bg_win.buffer = win_get_buf(wid);
+        bg_win.width = win_width(wid);
+
+        if (bg_win.buffer && bg_win.width > 0) {
+            CopyBackground(&bg_win);
+
+            if (!captions.empty()) {
+                const double scale = WindowManager_GetScale();
+                if (Svga_IsZoomedWindow(wid) && scale > 1.05) {
+                    const int32_t hi_w = std::max<int32_t>(1, static_cast<int32_t>(width * scale + 0.5));
+                    const int32_t hi_h = std::max<int32_t>(1, static_cast<int32_t>(height * scale + 0.5));
+                    const int32_t prev_font = Text_GetFont();
+                    bool all_fit = true;
+
+                    for (const auto& cap : captions) {
+                        int32_t hi_font = cap.font;
+                        if (cap.font == GNW_TEXT_FONT_1) {
+                            hi_font = GNW_TEXT_FONT_9;
+                        } else if (cap.font == GNW_TEXT_FONT_2) {
+                            hi_font = GNW_TEXT_FONT_7;
+                        } else if (cap.font == GNW_TEXT_FONT_5) {
+                            hi_font = GNW_TEXT_FONT_8;
+                        }
+                        Text_SetFont(hi_font);
+                        const int32_t font_h = Text_GetHeight();
+                        if (hi_font == cap.font || font_h <= 0 || font_h > hi_h) {
+                            all_fit = false;
+                            break;
+                        }
+                    }
+
+                    if (all_fit) {
+                        hires_cap_w = hi_w;
+                        hires_cap_h = hi_h;
+                        hires_cap_up.assign(static_cast<size_t>(hi_w) * static_cast<size_t>(hi_h), 0);
+                        hires_cap_down.assign(static_cast<size_t>(hi_w) * static_cast<size_t>(hi_h), 0);
+
+                        WindowInfo cap_win = {};
+                        cap_win.width = hi_w;
+                        cap_win.window = {0, 0, hi_w, hi_h};
+
+                        for (const auto& cap : captions) {
+                            int32_t hi_font = cap.font;
+                            if (cap.font == GNW_TEXT_FONT_1) {
+                                hi_font = GNW_TEXT_FONT_9;
+                            } else if (cap.font == GNW_TEXT_FONT_2) {
+                                hi_font = GNW_TEXT_FONT_7;
+                            } else if (cap.font == GNW_TEXT_FONT_5) {
+                                hi_font = GNW_TEXT_FONT_8;
+                            }
+                            Text_SetFont(hi_font);
+                            const int32_t font_h = Text_GetHeight();
+                            const int32_t r_ulx = static_cast<int32_t>(cap.rect.ulx * scale + 0.5);
+                            const int32_t r_uly = static_cast<int32_t>(cap.rect.uly * scale + 0.5);
+                            const int32_t r_w = std::max<int32_t>(
+                                1, static_cast<int32_t>((cap.rect.lrx - cap.rect.ulx) * scale + 0.5));
+                            const int32_t r_h = std::max<int32_t>(
+                                1, static_cast<int32_t>((cap.rect.lry - cap.rect.uly) * scale + 0.5));
+                            const int32_t uly_cap =
+                                std::max<int32_t>(0, std::min<int32_t>(hi_h - font_h, ((r_h - font_h) / 2) + r_uly));
+
+                            cap_win.buffer = hires_cap_up.data();
+                            Text_TextLine(&cap_win, cap.text.c_str(), r_ulx, uly_cap, r_w, true, cap.color_up);
+
+                            cap_win.buffer = hires_cap_down.data();
+                            Text_TextLine(&cap_win, cap.text.c_str(), r_ulx, uly_cap, r_w, true, cap.color_down);
+                        }
+                        use_hires_caption = true;
+                    }
+                    Text_SetFont(prev_font);
+                }
+
+                if (!use_hires_caption) {
+                    const int32_t prev_font = Text_GetFont();
+                    for (const auto& cap : captions) {
+                        Text_SetFont(cap.font);
+                        const int32_t cap_w = cap.rect.lrx - cap.rect.ulx;
+                        const int32_t cap_h = cap.rect.lry - cap.rect.uly;
+                        const int32_t uly_cap = ((cap_h - Text_GetHeight()) / 2) + cap.rect.uly;
+
+                        WindowInfo w_cap = {};
+                        w_cap.buffer = up->GetData();
+                        w_cap.width = up->GetWidth();
+                        Text_TextLine(&w_cap, cap.text.c_str(), cap.rect.ulx, uly_cap, cap_w, true, cap.color_up);
+
+                        w_cap.buffer = down->GetData();
+                        w_cap.width = down->GetWidth();
+                        Text_TextLine(&w_cap, cap.text.c_str(), cap.rect.ulx, uly_cap, cap_w, true, cap.color_down);
+
+                        if (up_disabled) {
+                            w_cap.buffer = up_disabled->GetData();
+                            w_cap.width = up_disabled->GetWidth();
+                            Text_TextLine(&w_cap, cap.text.c_str(), cap.rect.ulx, uly_cap, cap_w, true,
+                                          cap.color_up_disabled);
+                        }
+                        if (down_disabled) {
+                            w_cap.buffer = down_disabled->GetData();
+                            w_cap.width = down_disabled->GetWidth();
+                            Text_TextLine(&w_cap, cap.text.c_str(), cap.rect.ulx, uly_cap, cap_w, true,
+                                          cap.color_down_disabled);
+                        }
+                    }
+                    Text_SetFont(prev_font);
+                }
+            }
+        }
     }
 
     flags = this->flags;
@@ -362,6 +608,35 @@ void Button::RegisterButton(WinID wid) {
     }
 
     this->wid = wid;
+
+    if (use_true_color_overlay && bid > 0) {
+        Svga_SetButtonOverlay(bid, wid, up_tex, down_tex, win_rect.ulx + ulx, win_rect.uly + uly, width, height, false);
+        SyncOverlayDisabledTextures();
+        if (overlay_id != INVALID_ID) {
+            auto* icon_img = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(overlay_id));
+            if (icon_img && icon_img->width > 0 && icon_img->height > 0) {
+                const float ix = static_cast<float>(win_rect.ulx + ulx + overlay_ulx - icon_img->ulx);
+                const float iy = static_cast<float>(win_rect.uly + uly + overlay_uly - icon_img->uly);
+                const float iw = static_cast<float>(icon_img->width);
+                const float ih = static_cast<float>(icon_img->height);
+                SDL_Texture* icon_tex = CustomAssets_GetTexture(overlay_id);
+                if (icon_tex) {
+                    Svga_SetButtonOverlayIcon(bid, icon_tex, false, ix, iy, iw, ih);
+                } else {
+                    icon_tex = Svga_CreateIndexedSpriteTexture(&icon_img->transparent_color, icon_img->width,
+                                                               icon_img->height, icon_img->transparent_color);
+                    if (icon_tex) {
+                        Svga_SetButtonOverlayIcon(bid, icon_tex, true, ix, iy, iw, ih);
+                    }
+                }
+            }
+        }
+        if (use_hires_caption) {
+            Svga_SetButtonOverlayCaptions(bid, hires_cap_up.data(), hires_cap_down.data(), hires_cap_w, hires_cap_h);
+        }
+        Rect refresh_rect = {ulx, uly, ulx + width - 1, uly + height - 1};
+        win_draw_rect(wid, &refresh_rect);
+    }
 }
 
 void Button::Enable(bool enable, bool redraw) {
@@ -370,6 +645,7 @@ void Button::Enable(bool enable, bool redraw) {
             if (bid) {
                 win_enable_button(bid);
                 win_register_button_image(bid, GetUpData(), GetDownData(), nullptr, redraw);
+                Svga_SetButtonOverlayDisabled(bid, false);
             }
             this->enable = true;
         }
@@ -383,6 +659,7 @@ void Button::Disable(bool redraw) {
         if (bid) {
             win_register_button_image(bid, GetUpDisabledData(), GetDownDisabledData(), nullptr, redraw);
             win_disable_button(bid);
+            Svga_SetButtonOverlayDisabled(bid, true);
         }
 
         enable = false;
@@ -422,6 +699,10 @@ void Button::SetCaption(const char* caption, Rect* r, FontColor color_up, FontCo
     int32_t width;
     int32_t height;
     int32_t uly_caption;
+
+    if (caption && r) {
+        captions.push_back({caption, *r, Text_GetFont(), color_up, color_down, color_up_disabled, color_down_disabled});
+    }
 
     Allocate();
 

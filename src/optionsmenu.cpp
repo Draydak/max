@@ -26,6 +26,7 @@
 #include <format>
 
 #include "cursor.hpp"
+#include "custom_assets.hpp"
 #include "game_manager.hpp"
 #include "helpmenu.hpp"
 #include "menu.hpp"
@@ -33,6 +34,7 @@
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "sound_manager.hpp"
+#include "svga.h"
 #include "text.hpp"
 #include "window_manager.hpp"
 
@@ -169,7 +171,8 @@ void OptionsMenu::InitEditControl(int32_t id, int32_t ulx, int32_t uly) {
 
         } break;
 
-        case OPTIONS_TYPE_EDIT_STR: {
+        case OPTIONS_TYPE_EDIT_STR:
+        case OPTIONS_TYPE_CYCLE: {
             /* In game the player name box edits the name of the team being played, not the global
              * player name. Keyed on the setting rather than the control type, so that other string
              * controls are left alone.
@@ -178,7 +181,18 @@ void OptionsMenu::InitEditControl(int32_t id, int32_t ulx, int32_t uly) {
                 setting_key = menu_team_name_setting[team].c_str();
             }
 
-            options_menu_buttons[id].ini_string_value = ResourceManager_GetSettings()->GetStringValue(setting_key);
+            if (options_menu_buttons[id].type == OPTIONS_TYPE_CYCLE && setting_key == "scale_quality") {
+                static const char* const kScaleModeNames[3] = {"Nearest", "Linear", "PixelArt"};
+                const int32_t quality = std::clamp(ResourceManager_GetSettings()->GetNumericValue("scale_quality"), 0, 2);
+                options_menu_buttons[id].rest_state = quality;
+                options_menu_buttons[id].ini_string_value = kScaleModeNames[quality];
+            } else {
+                options_menu_buttons[id].ini_string_value = ResourceManager_GetSettings()->GetStringValue(setting_key);
+                if (options_menu_buttons[id].type == OPTIONS_TYPE_CYCLE &&
+                    options_menu_buttons[id].ini_string_value.empty()) {
+                    options_menu_buttons[id].ini_string_value = CustomAssets_GetProfile();
+                }
+            }
 
             resource_id = PREFNAME;
 
@@ -391,8 +405,9 @@ int32_t OptionsMenu::ProcessTextEditKeyPress(int32_t key) {
 bool OptionsMenu::IsControlVisible(int32_t id) const {
     const std::string& setting_key = options_menu_buttons[id].setting_key;
 
-    /* The graphics switch and the network settings only make sense before a game is running. */
-    if (setting_key == "enhanced_graphics" || setting_key == "host_address" || setting_key == "host_port") {
+    /* The graphics switch, UI profile, scale mode, and network settings only make sense before a game is running. */
+    if (setting_key == "enhanced_graphics" || setting_key == "host_address" || setting_key == "host_port" ||
+        setting_key == "ui_profile" || setting_key == "scale_quality") {
         return variant == SETUPPIC;
     }
 
@@ -436,7 +451,8 @@ void OptionsMenu::Init() {
             }
 
             if (options_menu_buttons[i].type != OPTIONS_TYPE_SECTION) {
-                if (options_menu_buttons[i].type != OPTIONS_TYPE_EDIT_STR) {
+                if (options_menu_buttons[i].type != OPTIONS_TYPE_EDIT_STR &&
+                    options_menu_buttons[i].type != OPTIONS_TYPE_CYCLE) {
                     options_menu_buttons[i].rest_state = ResourceManager_GetSettings()->GetNumericValue(setting_key);
                     options_menu_buttons[i].last_rest_state = options_menu_buttons[i].rest_state;
                 }
@@ -447,7 +463,8 @@ void OptionsMenu::Init() {
                     } break;
                     case OPTIONS_TYPE_EDIT_INT:
                     case OPTIONS_TYPE_EDIT_HEX:
-                    case OPTIONS_TYPE_EDIT_STR: {
+                    case OPTIONS_TYPE_EDIT_STR:
+                    case OPTIONS_TYPE_CYCLE: {
                         InitEditControl(i, window_ulx, window_uly);
                     } break;
                     case OPTIONS_TYPE_CHECKBOX: {
@@ -561,6 +578,21 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
 
                     } break;
 
+                    case OPTIONS_TYPE_CYCLE: {
+                        if (setting_key == "scale_quality") {
+                            ResourceManager_GetSettings()->SetNumericValue(setting_key,
+                                                                           options_menu_buttons[i].rest_state);
+                            Svga_SetScaleQuality(options_menu_buttons[i].rest_state);
+                            CustomAssets_UpdateScaleMode();
+                        } else {
+                            ResourceManager_GetSettings()->SetStringValue(setting_key,
+                                                                          options_menu_buttons[i].ini_string_value);
+                            if (setting_key == "ui_profile") {
+                                CustomAssets_SetProfile(options_menu_buttons[i].ini_string_value);
+                            }
+                        }
+                    } break;
+
                     case OPTIONS_TYPE_CHECKBOX: {
                         if (options_menu_buttons[i].button) {
                             ResourceManager_GetSettings()->SetNumericValue(
@@ -664,6 +696,36 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
                             control_id = key;
                             UpdateSlider(control_id);
                             is_slider_active = true;
+
+                        } else if (options_menu_buttons[key].type == OPTIONS_TYPE_CYCLE) {
+                            options_menu_buttons[key].button->PlaySound();
+
+                            if (options_menu_buttons[key].setting_key == "ui_profile") {
+                                const auto profiles = CustomAssets_ListProfiles();
+                                if (!profiles.empty()) {
+                                    auto it = std::find(profiles.begin(), profiles.end(),
+                                                        options_menu_buttons[key].ini_string_value);
+                                    size_t next_idx = 0;
+                                    if (it != profiles.end()) {
+                                        next_idx = (static_cast<size_t>(it - profiles.begin()) + 1) % profiles.size();
+                                    }
+                                    options_menu_buttons[key].ini_string_value = profiles[next_idx];
+                                }
+                            } else if (options_menu_buttons[key].setting_key == "scale_quality") {
+                                static const char* const kScaleModeNames[3] = {"Nearest", "Linear", "PixelArt"};
+                                options_menu_buttons[key].rest_state = (options_menu_buttons[key].rest_state + 1) % 3;
+                                options_menu_buttons[key].ini_string_value =
+                                    kScaleModeNames[options_menu_buttons[key].rest_state];
+                            }
+
+                            options_menu_buttons[key].image->Write(&window);
+                            Text_TextBox(window.buffer, window.width,
+                                         options_menu_buttons[key].ini_string_value.c_str(),
+                                         options_menu_buttons[key].image->GetULX(),
+                                         options_menu_buttons[key].image->GetULY(),
+                                         options_menu_buttons[key].image->GetWidth(),
+                                         options_menu_buttons[key].image->GetHeight(), 0xA2, true, true);
+                            win_draw_rect(window.id, &window.window);
 
                         } else {
                             control_id = key;
