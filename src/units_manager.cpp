@@ -2416,6 +2416,25 @@ void UnitsManager_UpdateConnectors(UnitInfo* unit) {
     }
 }
 
+/* Destroys the tape and the cones of every construction site whose tape the unit owns, whatever the unit's order.
+ */
+static void UnitsManager_DestroyConstructionSites(UnitInfo* unit) {
+    if (!(unit->flags & (GROUND_COVER | EXPLODING | MISSILE_UNIT))) {
+        SmartList<UnitInfo> tapes;
+
+        for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End();
+             it != it_end; ++it) {
+            if (((*it).GetUnitType() == LRGTAPE || (*it).GetUnitType() == SMLTAPE) && (*it).GetParent() == unit) {
+                tapes.PushBack(*it);
+            }
+        }
+
+        for (auto it = tapes.Begin(), it_end = tapes.End(); it != it_end; ++it) {
+            Access_DestroyUtilities((*it).grid_x, (*it).grid_y, false, false, false, false);
+        }
+    }
+}
+
 void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
     SmartPointer<UnitInfo> unit_to_destroy(unit);
 
@@ -2483,6 +2502,8 @@ void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
         UnitsManager_DestroyUnit(&*GameManager_TempTape);
         GameManager_TempTape = nullptr;
     }
+
+    UnitsManager_DestroyConstructionSites(unit);
 
     // an attacker that has not fired yet, or a missile that has not landed
     UnitsManager_EndAttack(unit);
@@ -4051,6 +4072,26 @@ void UnitsManager_BuildClearing(UnitInfo* unit, bool mode) {
         skip_rubble_removal = true;
     }
 
+    const bool is_site_cleared = (unit_flags & (BUILDING | STANDALONE)) ||
+                                 (unit_orders == ORDER_BUILD && is_build_unfinished) || unit_orders == ORDER_CLEAR;
+
+    // the site is looked up before UnitsManager_DestroyUnit() takes it along with its builder
+    if (is_site_cleared && unit_type == CONSTRCT && unit_orders == ORDER_BUILD && rubble_type == SMLRUBLE) {
+        SmartPointer<UnitInfo> utility_unit(Access_GetConstructionUtility(unit_team, unit_grid_x, unit_grid_y));
+
+        if (utility_unit) {
+            unit_grid_x = utility_unit->grid_x;
+            unit_grid_y = utility_unit->grid_y;
+
+            if (Access_IsFullyLandCovered(unit_grid_x, unit_grid_y, utility_unit->flags)) {
+                rubble_type = LRGRUBLE;
+
+            } else {
+                rubble_type = INVALID_ID;
+            }
+        }
+    }
+
     // only a destroyed unit is a casualty, a unit removed via the quick build menu is not
     UnitsManager_DestroyUnit(unit, mode);
 
@@ -4058,24 +4099,7 @@ void UnitsManager_BuildClearing(UnitInfo* unit, bool mode) {
         UnitsManager_TeamInfo[unit_team].team_units->OptimizeComplexes(unit_team);
     }
 
-    if ((unit_flags & (BUILDING | STANDALONE)) || (unit_orders == ORDER_BUILD && is_build_unfinished) ||
-        unit_orders == ORDER_CLEAR) {
-        if (unit_type == CONSTRCT && unit_orders == ORDER_BUILD && rubble_type == SMLRUBLE) {
-            SmartPointer<UnitInfo> utility_unit(Access_GetConstructionUtility(unit_team, unit_grid_x, unit_grid_y));
-
-            if (utility_unit) {
-                unit_grid_x = utility_unit->grid_x;
-                unit_grid_y = utility_unit->grid_y;
-
-                if (Access_IsFullyLandCovered(unit_grid_x, unit_grid_y, utility_unit->flags)) {
-                    rubble_type = LRGRUBLE;
-
-                } else {
-                    rubble_type = INVALID_ID;
-                }
-            }
-        }
-
+    if (is_site_cleared) {
         Access_DestroyUtilities(unit_grid_x, unit_grid_y, true, !skip_rubble_removal, false, false);
     }
 
