@@ -1549,7 +1549,7 @@ bool UnitsManager_IsEngaged(UnitInfo* unit) {
 
 /* The one rule for the passenger of a load: a living unit of the loader's team at await, at sentry or at a stopped
  * move, which no other air transport lifts. The cursor and the computers order a load by it, and a lift asks it again
- * when it starts.
+ * until it takes the passenger.
  */
 bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* passenger) {
     const UnitOrderType order = passenger->GetOrder();
@@ -1568,6 +1568,13 @@ bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* pas
     }
 
     return result;
+}
+
+/* Whether the air transport may lift the passenger now: a waiting passenger on its square.
+ */
+bool UnitsManager_CanLiftPassenger(const UnitInfo* transporter, const UnitInfo* passenger) {
+    return passenger->grid_x == transporter->grid_x && passenger->grid_y == transporter->grid_y &&
+           UnitsManager_IsWaitingPassenger(transporter, passenger);
 }
 
 SmartPointer<UnitInfo> UnitsManager_SpawnUnit(ResourceID unit_type, uint16_t team, int32_t grid_x, int32_t grid_y,
@@ -3313,7 +3320,7 @@ void UnitsManager_ProcessOrderLoad(UnitInfo* unit) {
 
     switch (unit->GetOrderState()) {
         case ORDER_STATE_INIT: {
-            if (!UnitsManager_IsWaitingPassenger(unit, unit->GetParent())) {
+            if (!UnitsManager_CanLiftPassenger(unit, unit->GetParent())) {
                 unit->SetOrder(ORDER_AWAIT);
                 unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
                 unit->SetParent(nullptr);
@@ -4444,8 +4451,7 @@ void UnitsManager_ProgressLoading(UnitInfo* unit) {
         UnitValues* base_values = unit->GetBaseValues();
         SmartPointer<UnitInfo> parent(unit->GetParent());
 
-        if (parent->hits > 0 && parent->GetOrder() != ORDER_FIRE && parent->GetOrder() != ORDER_EXPLODE &&
-            parent->GetOrderState() != ORDER_STATE_DESTROY) {
+        if (UnitsManager_CanLiftPassenger(unit, &*parent)) {
             if (GameManager_SelectedUnit == unit) {
                 ResourceManager_GetSoundManager().PlaySfx(unit, Unit::SFX_TYPE_POWER_CONSUMPTION_START, true);
             }
@@ -4456,10 +4462,8 @@ void UnitsManager_ProgressLoading(UnitInfo* unit) {
             Hash_MapHash.Remove(&*parent);
             parent->RemoveInTransitUnitFromMapHash();
 
-            if (parent->GetOrder() != ORDER_DISABLE) {
-                parent->SetOrder(ORDER_AWAIT);
-                parent->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-            }
+            parent->SetOrder(ORDER_AWAIT);
+            parent->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
 
             Access_UpdateMapStatus(&*parent, false);
 

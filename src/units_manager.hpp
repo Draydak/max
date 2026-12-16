@@ -76,6 +76,7 @@ bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t
 bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t order);
 bool UnitsManager_IsEngaged(UnitInfo* unit);
 bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* passenger);
+bool UnitsManager_CanLiftPassenger(const UnitInfo* transporter, const UnitInfo* passenger);
 bool UnitsManager_IsLoweringUnit(UnitInfo* unit);
 void UnitsManager_EndAttack(UnitInfo* unit);
 SmartPointer<UnitInfo> UnitsManager_SpawnUnit(ResourceID unit_type, uint16_t team, int32_t grid_x, int32_t grid_y,
