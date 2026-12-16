@@ -2435,6 +2435,73 @@ static void UnitsManager_DestroyConstructionSites(UnitInfo* unit) {
     }
 }
 
+/* Whether the order works on the unit's parent: the container or the site that the unit waits in, its finished unit,
+ * or the partner of a sequence that tests the parent when it resolves.
+ */
+static bool UnitsManager_IsParentOrder(const UnitOrderType order) {
+    return order == ORDER_IDLE || order == ORDER_AWAIT_SCALING || order == ORDER_LOAD || order == ORDER_UNLOAD ||
+           order == ORDER_ACTIVATE || order == ORDER_BUILD || order == ORDER_CLEAR || order == ORDER_LAND ||
+           order == ORDER_AWAIT_STEAL_UNIT || order == ORDER_AWAIT_DISABLE_UNIT;
+}
+
+/* The units of the list let go of the unit as their parent and as their enemy, but for an order, or the order beneath
+ * it, that works on its parent or pursues its enemy. A missile keeps its shooter.
+ */
+static void UnitsManager_LetGoOfUnit(SmartList<UnitInfo>& units, const UnitInfo* unit) {
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+        if ((*it).GetParent() == unit && !((*it).flags & MISSILE_UNIT) &&
+            !UnitsManager_IsParentOrder((*it).GetOrder()) && !UnitsManager_IsParentOrder((*it).GetPriorOrder())) {
+            (*it).SetParent(nullptr);
+        }
+
+        if ((*it).GetEnemy() == unit && (*it).GetOrder() != ORDER_MOVE_TO_ATTACK &&
+            (*it).GetPriorOrder() != ORDER_MOVE_TO_ATTACK) {
+            (*it).SetEnemy(nullptr);
+        }
+    }
+}
+
+/* Every holder lets go of the unit, which dies or changes sides. An order that works on its parent or pursues its
+ * enemy keeps it and tests it when it resolves. Effects and missiles have no holders.
+ */
+void UnitsManager_LetGo(UnitInfo* unit) {
+    if (!(unit->flags & (EXPLODING | MISSILE_UNIT))) {
+        // the temporary tape of an open build site selection belongs to the selecting unit
+        if (GameManager_TempTape != nullptr && GameManager_TempTape->GetParent() == unit) {
+            UnitsManager_DestroyUnit(&*GameManager_TempTape);
+            GameManager_TempTape = nullptr;
+        }
+
+        UnitsManager_DestroyConstructionSites(unit);
+
+        if (UnitsManager_PendingAirGroupLeader == unit) {
+            UnitsManager_PendingAirGroupLeader = nullptr;
+        }
+
+        for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX; ++team) {
+            if (UnitsManager_Units[team] == unit ||
+                (UnitsManager_Units[team] != nullptr && UnitsManager_Units[team]->GetEnemy() == unit)) {
+                UnitsManager_Units[team] = nullptr;
+            }
+
+            if (UnitsManager_TeamInfo[team].selected_unit == unit) {
+                UnitsManager_TeamInfo[team].selected_unit = nullptr;
+            }
+        }
+
+        if (GameManager_LockedUnits.Remove(*unit)) {
+            GameManager_UpdateDrawBounds();
+        }
+
+        UnitsManager_DelayedAttackTargets[unit->team].Remove(*unit);
+
+        UnitsManager_LetGoOfUnit(UnitsManager_GroundCoverUnits, unit);
+        UnitsManager_LetGoOfUnit(UnitsManager_MobileLandSeaUnits, unit);
+        UnitsManager_LetGoOfUnit(UnitsManager_StationaryUnits, unit);
+        UnitsManager_LetGoOfUnit(UnitsManager_MobileAirUnits, unit);
+    }
+}
+
 void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
     SmartPointer<UnitInfo> unit_to_destroy(unit);
 
@@ -2497,22 +2564,10 @@ void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
         }
     }
 
-    // the temporary tape of an open build site selection belongs to the selecting unit
-    if (GameManager_TempTape != nullptr && GameManager_TempTape->GetParent() == unit) {
-        UnitsManager_DestroyUnit(&*GameManager_TempTape);
-        GameManager_TempTape = nullptr;
-    }
-
-    UnitsManager_DestroyConstructionSites(unit);
+    UnitsManager_LetGo(unit);
 
     // an attacker that has not fired yet, or a missile that has not landed
     UnitsManager_EndAttack(unit);
-
-    if (GameManager_LockedUnits.Remove(*unit)) {
-        GameManager_UpdateDrawBounds();
-    }
-
-    UnitsManager_DelayedAttackTargets[unit->team].Remove(*unit);
 
     unit_to_destroy->ClearUnitList();
     unit_to_destroy->SetParent(nullptr);

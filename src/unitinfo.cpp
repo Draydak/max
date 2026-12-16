@@ -5010,7 +5010,7 @@ void UnitInfo::ChangeTeam(uint16_t target_team) {
         ResourceManager_GetPathsManager().RemoveRequest(this);
     }
 
-    UnitsManager_DelayedAttackTargets[team].Remove(*this);
+    UnitsManager_LetGo(this);
 
     ClearUnitList();
     SetParent(nullptr);
