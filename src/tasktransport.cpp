@@ -204,11 +204,10 @@ bool TaskTransport::ChooseNewTask() {
                  it != it_end; ++it) {
                 if ((*it).team == m_team && ((*it).flags & MOBILE_LAND_UNIT) && (*it).GetUnitType() != SURVEYOR) {
                     if ((*it).GetTask() && (*it).GetTask()->GetType() == TaskType_TaskMove &&
-                        Task_IsReadyToTakeOrders(it->Get())) {
+                        UnitsManager_IsWaitingPassenger(&*unit_transporter, it->Get())) {
                         TaskMove* move = dynamic_cast<TaskMove*>((*it).GetTask());
 
-                        if (((*it).speed == 0 || move->GetTransporterType() != INVALID_ID) &&
-                            !Access_GetActiveLoader(it->Get(), &*unit_transporter)) {
+                        if ((*it).speed == 0 || move->GetTransporterType() != INVALID_ID) {
                             distance = Access_GetSquaredDistance(it->Get(), position);
 
                             if (!task_move || distance < minimum_distance) {
@@ -614,7 +613,7 @@ bool TaskTransport::Execute(UnitInfo& unit) {
                 Point position = task_move->GetTransporterWaypoint();
                 Point line_distance;
 
-                if (Task_IsReadyToTakeOrders(&*passenger)) {
+                if (UnitsManager_IsWaitingPassenger(&*unit_transporter, &*passenger)) {
                     if (Access_GetApproximateDistance(&*unit_transporter, &*passenger) > distance) {
                         // a passenger without a planned waypoint is met where it stands
                         if (unit_transporter->GetUnitType() == AIRTRANS ||
@@ -888,22 +887,10 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
         AILOG(log, "Transport: Load {} on {}.", ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(),
               ResourceManager_GetUnit(unit_transporter->GetUnitType()).GetSingularName().data());
 
-        if (Task_IsReadyToTakeOrders(unit) && GameManager_IsActiveTurn(m_team)) {
+        if (UnitsManager_IsWaitingPassenger(&*unit_transporter, unit) && GameManager_IsActiveTurn(m_team)) {
             int32_t distance = Access_GetApproximateDistance(unit, &*unit_transporter);
-            UnitInfo* const active_loader = Access_GetActiveLoader(unit, &*unit_transporter);
 
-            if (active_loader) {
-                AILOG_LOG(log, "Already being loaded by {} {}, choosing another client.",
-                          ResourceManager_GetUnit(active_loader->GetUnitType()).GetSingularName().data(),
-                          active_loader->GetId());
-
-                task_move = nullptr;
-
-                ChooseNewTask();
-
-                result = false;
-
-            } else if (unit_transporter->GetUnitType() == AIRTRANS && distance > 0) {
+            if (unit_transporter->GetUnitType() == AIRTRANS && distance > 0) {
                 AILOG_LOG(log, "Too far away.");
 
                 result = false;

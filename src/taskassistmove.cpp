@@ -167,7 +167,7 @@ bool TaskAssistMove::Execute(UnitInfo& transporter) {
                  it != it_end; ++it) {
                 if ((*it).team == m_team && ((*it).flags & MOBILE_LAND_UNIT) && (*it).GetUnitType() != SURVEYOR) {
                     if ((*it).GetTask() && (*it).GetTask()->GetType() == TaskType_TaskMove &&
-                        Task_IsReadyToTakeOrders(it->Get())) {
+                        UnitsManager_IsWaitingPassenger(&transporter, it->Get())) {
                         TaskMove* const move = dynamic_cast<TaskMove*>((*it).GetTask());
 
                         // a passenger whose destination is within reach would be set down as soon as it boards

@@ -4532,8 +4532,8 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                         GameManager_SelectedUnit->GetBaseValues()->GetAttribute(ATTRIB_STORAGE)) {
                         GameManager_Unit = Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_LAND_UNIT);
 
-                        if (GameManager_Unit && GameManager_Unit->GetOrder() != ORDER_CLEAR &&
-                            GameManager_Unit->GetOrder() != ORDER_BUILD &&
+                        if (GameManager_Unit &&
+                            UnitsManager_IsWaitingPassenger(&*GameManager_SelectedUnit, GameManager_Unit) &&
                             !Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_AIR_UNIT)) {
                             return CURSOR_LOAD;
                         }
@@ -4566,7 +4566,8 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                                 GameManager_Unit =
                                     Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_LAND_UNIT);
 
-                                if (GameManager_Unit && Task_IsReadyToTakeOrders(GameManager_Unit) &&
+                                if (GameManager_Unit &&
+                                    UnitsManager_IsWaitingPassenger(&*GameManager_SelectedUnit, GameManager_Unit) &&
                                     GameManager_Unit->GetUnitType() != COMMANDO &&
                                     GameManager_Unit->GetUnitType() != INFANTRY) {
                                     return CURSOR_LOAD;
@@ -4577,7 +4578,8 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                                 GameManager_Unit =
                                     Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_AIR_UNIT);
 
-                                if (GameManager_Unit && Task_IsReadyToTakeOrders(GameManager_Unit)) {
+                                if (GameManager_Unit &&
+                                    UnitsManager_IsWaitingPassenger(&*GameManager_SelectedUnit, GameManager_Unit)) {
                                     return CURSOR_LOAD;
                                 }
                             } break;
@@ -4587,7 +4589,7 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                                     Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_SEA_UNIT);
 
                                 if (GameManager_Unit && !(GameManager_Unit->flags & MOBILE_LAND_UNIT) &&
-                                    Task_IsReadyToTakeOrders(GameManager_Unit)) {
+                                    UnitsManager_IsWaitingPassenger(&*GameManager_SelectedUnit, GameManager_Unit)) {
                                     return CURSOR_LOAD;
                                 }
                             } break;
@@ -4596,8 +4598,10 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                                 GameManager_Unit =
                                     Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_LAND_UNIT);
 
-                                if (GameManager_Unit && (GameManager_Unit->GetUnitType() == COMMANDO ||
-                                                         GameManager_Unit->GetUnitType() == INFANTRY)) {
+                                if (GameManager_Unit &&
+                                    UnitsManager_IsWaitingPassenger(&*GameManager_SelectedUnit, GameManager_Unit) &&
+                                    (GameManager_Unit->GetUnitType() == COMMANDO ||
+                                     GameManager_Unit->GetUnitType() == INFANTRY)) {
                                     return CURSOR_LOAD;
                                 }
                             } break;
@@ -6121,7 +6125,7 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
         if (unit1->cursor == CURSOR_ARROW_SW && unit1->storage < unit1->GetBaseValues()->GetAttribute(ATTRIB_STORAGE)) {
             GameManager_Unit = Access_GetTeamUnit(grid_x, grid_y, GameManager_PlayerTeam, MOBILE_LAND_UNIT);
 
-            if (GameManager_Unit && Task_IsReadyToTakeOrders(GameManager_Unit)) {
+            if (GameManager_Unit && UnitsManager_IsWaitingPassenger(unit1, GameManager_Unit)) {
                 if (unit1->GetUnitType() == CLNTRANS &&
                     (GameManager_Unit->GetUnitType() == COMMANDO || GameManager_Unit->GetUnitType() == INFANTRY)) {
                     result = CURSOR_LOAD;
@@ -6927,10 +6931,6 @@ void GameManager_ProcessInput() {
                                                         GameManager_SetUnitOrder(
                                                             ORDER_MOVE, ORDER_STATE_INIT, &*GameManager_SelectedUnit,
                                                             GameManager_MousePosition.x, GameManager_MousePosition.y);
-
-                                                    } else if (GameManager_Unit->GetOrder() == ORDER_DISABLE) {
-                                                        MessageManager_DrawMessage(_(9897), MESSAGE_BOX_NOTICE,
-                                                                                   MESSAGE_BOX_MODELESS);
 
                                                     } else if (GameManager_SelectedUnit->grid_x ==
                                                                    GameManager_Unit->grid_x &&

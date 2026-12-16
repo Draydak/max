@@ -1547,6 +1547,29 @@ bool UnitsManager_IsEngaged(UnitInfo* unit) {
     return unit->AreTherePins() || UnitsManager_IsEngagedByInfiltrator(unit);
 }
 
+/* The one rule for the passenger of a load: a living unit of the loader's team at await, at sentry or at a stopped
+ * move, which no other air transport lifts. The cursor and the computers order a load by it, and a lift asks it again
+ * when it starts.
+ */
+bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* passenger) {
+    const UnitOrderType order = passenger->GetOrder();
+    bool result;
+
+    if (passenger->team != loader->team || !UnitsManager_IsLiving(passenger)) {
+        result = false;
+
+    } else if (order == ORDER_AWAIT || order == ORDER_SENTRY ||
+               ((order == ORDER_MOVE || order == ORDER_MOVE_TO_UNIT) &&
+                passenger->GetOrderState() == ORDER_STATE_EXECUTING_ORDER)) {
+        result = Access_GetActiveLoader(passenger, loader) == nullptr;
+
+    } else {
+        result = false;
+    }
+
+    return result;
+}
+
 SmartPointer<UnitInfo> UnitsManager_SpawnUnit(ResourceID unit_type, uint16_t team, int32_t grid_x, int32_t grid_y,
                                               UnitInfo* parent) {
     SmartPointer<UnitInfo> unit;
@@ -3290,8 +3313,18 @@ void UnitsManager_ProcessOrderLoad(UnitInfo* unit) {
 
     switch (unit->GetOrderState()) {
         case ORDER_STATE_INIT: {
-            // an engaged passenger is not picked up until the attack or stealth action is over
-            if (!UnitsManager_IsEngaged(unit->GetParent())) {
+            if (!UnitsManager_IsWaitingPassenger(unit, unit->GetParent())) {
+                unit->SetOrder(ORDER_AWAIT);
+                unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
+                unit->SetParent(nullptr);
+                unit->ScheduleDelayedTasks(true);
+
+                if (GameManager_SelectedUnit == unit) {
+                    GameManager_UpdateInfoDisplay(unit);
+                }
+
+            } else if (!UnitsManager_IsEngaged(unit->GetParent())) {
+                // an engaged passenger is not picked up until the attack or stealth action is over
                 unit->moved = 0;
                 unit->SetOrderState(ORDER_STATE_LOADING_IN_PROGRESS);
 
