@@ -116,6 +116,7 @@ public:
     Button* buttons[PLANET_SELECT_MENU_ITEM_COUNT];
     PlanetSelectMenuItem menu_item[PLANET_SELECT_MENU_ITEM_COUNT];
     Image* minimap_bg_images[PLANET_SELECT_MENU_MAP_SLOT_COUNT];
+    SDL_Texture* minimap_textures[PLANET_SELECT_MENU_MAP_SLOT_COUNT];
 
     void Init();
     void Deinit();

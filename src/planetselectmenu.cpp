@@ -72,17 +72,41 @@ void PlanetSelectMenu::DrawMaps(int32_t draw_to_screen) {
     world_last = world_first + 6;
 
     menu_item_index = 0;
+    Svga_ClearPanelOverlays();
 
     for (int32_t i = world_first; i < world_last; ++i) {
         process_bk();
 
-        minimap_bg_images[i % PLANET_SELECT_MENU_MAP_SLOT_COUNT]->Write(window);
+        const int32_t slot = i % PLANET_SELECT_MENU_MAP_SLOT_COUNT;
+        if (minimap_textures[slot]) {
+            SDL_DestroyTexture(minimap_textures[slot]);
+            minimap_textures[slot] = nullptr;
+        }
+
+        minimap_bg_images[slot]->Write(window);
 
         const Rect* const bounds = &planet_select_menu_controls[menu_item_index].bounds;
+        bool loaded = false;
 
-        buffer_position = &window->buffer[WindowManager_ScaleOffset(window, bounds->ulx, bounds->uly)];
+        minimap_textures[slot] = Menu_CreatePlanetMinimapTexture(i);
+        if (minimap_textures[slot]) {
+            float tex_w = 0.0f;
+            float tex_h = 0.0f;
+            if (SDL_GetTextureSize(minimap_textures[slot], &tex_w, &tex_h) && tex_w > 0.0f && tex_h > 0.0f) {
+                Svga_SetPanelOverlay(3 + slot, minimap_textures[slot], 0.0f, 0.0f, tex_w, tex_h,
+                                     static_cast<float>(WindowManager_ScaleUlx(window, bounds->ulx)),
+                                     static_cast<float>(WindowManager_ScaleUly(window, bounds->uly)), 112.0f, 112.0f,
+                                     false);
+                loaded = true;
+            }
+        }
 
-        if (Menu_LoadPlanetMinimap(i, buffer_position, window->width)) {
+        if (!loaded) {
+            buffer_position = &window->buffer[WindowManager_ScaleOffset(window, bounds->ulx, bounds->uly)];
+            loaded = Menu_LoadPlanetMinimap(i, buffer_position, window->width) != 0;
+        }
+
+        if (loaded) {
             ++menu_item_index;
 
             if (draw_to_screen) {
@@ -108,7 +132,6 @@ void PlanetSelectMenu::DrawMaps(int32_t draw_to_screen) {
     WindowManager_LoadBigImage(world_res, window, window->width, false, false, WindowManager_ScaleUlx(window, ulx),
                                WindowManager_ScaleUly(window, uly), false);
 
-    Svga_ClearPanelOverlays();
     if (SDL_Texture* world_tex = CustomAssets_GetTexture(world_res)) {
         float tex_w = 0.0f;
         float tex_h = 0.0f;
@@ -297,7 +320,9 @@ void PlanetSelectMenu::AnimateWorldChange(int32_t world1, int32_t world2, bool d
             }
         }
 
-        Svga_ClearPanelOverlays();
+        for (int32_t p = 0; p < 3; ++p) {
+            Svga_SetPanelOverlay(p, nullptr, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, true);
+        }
         delete[] window_buffer;
     }
 
@@ -314,6 +339,9 @@ void PlanetSelectMenu::Init() {
     image1 = nullptr;
     image2 = nullptr;
     image3 = nullptr;
+    for (int32_t i = 0; i < PLANET_SELECT_MENU_MAP_SLOT_COUNT; ++i) {
+        minimap_textures[i] = nullptr;
+    }
     world = ResourceManager_GetSettings()->GetNumericValue("world");
 
     mouse_hide();
@@ -348,6 +376,10 @@ void PlanetSelectMenu::Deinit() {
 
     for (int32_t i = 0; i < PLANET_SELECT_MENU_MAP_SLOT_COUNT; ++i) {
         delete minimap_bg_images[i];
+        if (minimap_textures[i]) {
+            SDL_DestroyTexture(minimap_textures[i]);
+            minimap_textures[i] = nullptr;
+        }
     }
 
     delete image1;

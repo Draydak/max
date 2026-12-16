@@ -826,7 +826,8 @@ int32_t WindowManager_LoadBigImage(ResourceID id, WindowInfo* window, int32_t pi
         }
     }
 
-    if (window->id > 0 && id != FRAMEPIC && image->width >= 600 && image->height >= 440) {
+    if (window->id > 0 && id != FRAMEPIC &&
+        ((image->width >= 600 && image->height >= 440) || Svga_HasModalOverlay(window->id))) {
         if (used_custom_big && !custom_bg_snapshot.empty()) {
             SDL_Texture* gpu_tex = CustomAssets_GetTexture(id);
             if (gpu_tex) {
@@ -878,6 +879,17 @@ void WindowManager_DecodeSimpleImage(struct ImageSimpleHeader* image, int32_t ul
 
         ulx -= image->ulx;
         uly -= image->uly;
+
+        if (w->id > 0 && Svga_IsZoomedWindow(w->id)) {
+            if (SDL_Texture* icon_tex = CustomAssets_GetTextureByBuffer(image)) {
+                Rect wr = {0, 0, 0, 0};
+                if (win_get_rect(w->id, &wr) == 0) {
+                    Svga_SetIconOverlay(w->id, icon_tex, static_cast<float>(wr.ulx + ulx),
+                                        static_cast<float>(wr.uly + uly), static_cast<float>(image->width),
+                                        static_cast<float>(image->height));
+                }
+            }
+        }
 
         buffer = &w->buffer[ulx + uly * w->width];
         image_data = &image->transparent_color;

@@ -28,7 +28,9 @@
 #include "helpmenu.hpp"
 #include "menu.hpp"
 #include "reportstats.hpp"
+#include "custom_assets.hpp"
 #include "resource_manager.hpp"
+#include "svga.h"
 #include "taskdebugger.hpp"
 #include "text.hpp"
 #include "unit.hpp"
@@ -80,6 +82,16 @@ static void UnitStats_DrawCost(uint8_t* buffer, int32_t screen_width, ResourceID
                                int32_t image_width);
 
 void UnitStats_DrawImage(uint8_t* buffer, int32_t window_width, struct ImageSimpleHeader* image) {
+    if (SDL_Texture* icon_tex = CustomAssets_GetTextureByBuffer(image)) {
+        int32_t win_id = 0;
+        int32_t sx = 0;
+        int32_t sy = 0;
+        if (Svga_FindWindowAtBuffer(buffer, window_width, &win_id, &sx, &sy) && Svga_IsZoomedWindow(win_id)) {
+            Svga_SetIconOverlay(win_id, icon_tex, static_cast<float>(sx), static_cast<float>(sy),
+                                static_cast<float>(image->width), static_cast<float>(image->height));
+        }
+    }
+
     const uint8_t transparent_pixel = image->transparent_color;
     uint8_t* image_data = &image->transparent_color;
     int32_t offset = 0;

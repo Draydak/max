@@ -42,6 +42,7 @@ std::unordered_map<uint16_t, SDL_Surface*> g_rgba_cache;
 std::unordered_map<uint16_t, SDL_Texture*> g_texture_cache;
 std::unordered_map<std::string, SDL_Texture*> g_named_texture_cache;
 std::unordered_map<uint16_t, std::vector<uint8_t>> g_big_quantized_cache;
+std::unordered_map<const void*, ResourceID> g_simple_buf_to_id;
 
 void ClearRgbaCache() {
     Svga_ClearTrueColorLayers();
@@ -68,6 +69,7 @@ void ClearRgbaCache() {
         }
     }
     g_rgba_cache.clear();
+    g_simple_buf_to_id.clear();
 }
 
 void EnsureHudPaletteLoaded() {
@@ -300,6 +302,17 @@ SDL_Texture* CustomAssets_GetTexture(ResourceID id) {
     return texture;
 }
 
+SDL_Texture* CustomAssets_GetTextureByBuffer(const void* simple_header_buf) {
+    if (!simple_header_buf) {
+        return nullptr;
+    }
+    auto it = g_simple_buf_to_id.find(simple_header_buf);
+    if (it == g_simple_buf_to_id.end()) {
+        return nullptr;
+    }
+    return CustomAssets_GetTexture(it->second);
+}
+
 void CustomAssets_UpdateScaleMode() {
     const SDL_ScaleMode mode = Svga_GetTextureScaleMode();
     for (auto& [id, texture] : g_texture_cache) {
@@ -402,6 +415,31 @@ static const char* GetSharedHudButtonFallbackFilename(ResourceID id) {
         case NAMES_DN:
             return "HUD_BTN_ON.png";
 
+        case SI_HITSB:
+        case SI_HITSY:
+        case SI_HITSR:
+            return "I_HITS.png";
+        case SI_AMMO:
+            return "I_AMMO.png";
+        case SI_RAW:
+            return "I_RAW.png";
+        case EI_RAW:
+            return "I_RAWE.png";
+        case SI_FUEL:
+            return "I_FUEL.png";
+        case SI_GOLD:
+            return "I_GOLD.png";
+        case EI_GOLD:
+            return "I_GOLDE.png";
+        case SI_WORK:
+            return "I_LIFE.png";
+        case SI_SPEED:
+            return "I_SPEED.png";
+        case SI_SHOTS:
+            return "I_SHOTS.png";
+        case SI_POWER:
+            return "I_POWER.png";
+
         default:
             return nullptr;
     }
@@ -460,6 +498,7 @@ uint8_t* CustomAssets_LoadSimpleImage(ResourceID id, const ImageSimpleHeader* or
         return nullptr;
     }
 
+    g_simple_buf_to_id[out_buf] = id;
     return out_buf;
 }
 

@@ -107,6 +107,12 @@ struct SvgaPanelOverlay {
     bool above_sdl_texture;
 };
 
+struct SvgaIconOverlay {
+    int32_t win_id;
+    SDL_Texture* texture;
+    SDL_FRect dst;
+};
+
 struct SvgaButtonOverlay {
     int32_t bid;
     int32_t win_id;
@@ -194,6 +200,7 @@ static std::vector<SvgaTrueColorLayer> Svga_TrueColorLayers;
 static std::vector<SvgaDialogZoom> Svga_DialogZoomStack;
 static std::vector<SvgaModalOverlay> Svga_ModalOverlays;
 static std::vector<SvgaPanelOverlay> Svga_PanelOverlays;
+static std::vector<SvgaIconOverlay> Svga_IconOverlays;
 static std::vector<SvgaButtonOverlay> Svga_ButtonOverlays;
 static bool Svga_MenuZoom = false;
 
@@ -465,6 +472,7 @@ void Svga_Deinit(void) {
         Svga_TrueColorLayers.clear();
         Svga_DialogZoomStack.clear();
         Svga_PanelOverlays.clear();
+        Svga_IconOverlays.clear();
         for (auto& ov : Svga_ButtonOverlays) {
             svga_destroy_button_overlay_captions(ov);
         }
@@ -695,6 +703,45 @@ void Svga_BlitFinalize(uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t he
     svga_stage_render();
 }
 
+static void svga_render_button_overlay(const SvgaButtonOverlay& ov, float origin_x, float origin_y, float off_x,
+                                       float off_y, float scale_x, float scale_y, uint8_t fade) {
+    SDL_Texture* tex = nullptr;
+    if (ov.is_disabled) {
+        tex = ov.is_down ? (ov.down_disabled_tex ? ov.down_disabled_tex : ov.up_disabled_tex) : ov.up_disabled_tex;
+    }
+    if (!tex) {
+        tex = ov.is_down ? ov.down_tex : ov.up_tex;
+    }
+    SDL_Texture* cap = ov.is_down ? ov.caption_down_tex : ov.caption_up_tex;
+    if ((tex || cap || ov.icon_tex) && ov.dst.w > 0.0f && ov.dst.h > 0.0f) {
+        const SDL_FRect dst = {
+            origin_x + (ov.dst.x - off_x) * scale_x,
+            origin_y + (ov.dst.y - off_y) * scale_y,
+            ov.dst.w * scale_x,
+            ov.dst.h * scale_y,
+        };
+        if (tex) {
+            SDL_SetTextureColorMod(tex, fade, fade, fade);
+            SDL_RenderTexture(sdlRenderer, tex, nullptr, &dst);
+        }
+        if (ov.icon_tex && ov.icon_dst.w > 0.0f && ov.icon_dst.h > 0.0f) {
+            const float y_shift = ov.is_down ? 1.0f : 0.0f;
+            const SDL_FRect idst = {
+                origin_x + (ov.icon_dst.x - off_x) * scale_x,
+                origin_y + (ov.icon_dst.y + y_shift - off_y) * scale_y,
+                ov.icon_dst.w * scale_x,
+                ov.icon_dst.h * scale_y,
+            };
+            SDL_SetTextureColorMod(ov.icon_tex, fade, fade, fade);
+            SDL_RenderTexture(sdlRenderer, ov.icon_tex, nullptr, &idst);
+        }
+        if (cap) {
+            SDL_SetTextureColorMod(cap, fade, fade, fade);
+            SDL_RenderTexture(sdlRenderer, cap, nullptr, &dst);
+        }
+    }
+}
+
 void Svga_BackgroundProcess(void) {
     uint32_t elapsed = timer_elapsed_time(Svga_BackgroundTimer);
     bool should_present = Svga_RenderDirty || elapsed >= TIMER_FPS_TO_MS(Svga_DisplayRefreshRate);
@@ -839,46 +886,9 @@ void Svga_BackgroundProcess(void) {
                     }
                 }
 
-                SDL_Texture* tex = nullptr;
-                if (ov.is_disabled) {
-                    tex = ov.is_down ? (ov.down_disabled_tex ? ov.down_disabled_tex : ov.up_disabled_tex)
-                                     : ov.up_disabled_tex;
-                }
-                if (!tex) {
-                    tex = ov.is_down ? ov.down_tex : ov.up_tex;
-                }
-                SDL_Texture* cap = ov.is_down ? ov.caption_down_tex : ov.caption_up_tex;
-                if ((tex || cap) && ov.dst.w > 0.0f && ov.dst.h > 0.0f) {
-                    SDL_FRect dst = ov.dst;
-                    if (use_zoom) {
-                        dst.x = zoom_dst.x + (dst.x - zoom_src.x) * scale_x;
-                        dst.y = zoom_dst.y + (dst.y - zoom_src.y) * scale_y;
-                        dst.w *= scale_x;
-                        dst.h *= scale_y;
-                    }
-                    if (tex) {
-                        SDL_SetTextureColorMod(tex, fade, fade, fade);
-                        SDL_RenderTexture(sdlRenderer, tex, nullptr, &dst);
-                    }
-                    if (ov.icon_tex && ov.icon_dst.w > 0.0f && ov.icon_dst.h > 0.0f) {
-                        SDL_FRect idst = ov.icon_dst;
-                        if (ov.is_down) {
-                            idst.y += 1.0f;
-                        }
-                        if (use_zoom) {
-                            idst.x = zoom_dst.x + (idst.x - zoom_src.x) * scale_x;
-                            idst.y = zoom_dst.y + (idst.y - zoom_src.y) * scale_y;
-                            idst.w *= scale_x;
-                            idst.h *= scale_y;
-                        }
-                        SDL_SetTextureColorMod(ov.icon_tex, fade, fade, fade);
-                        SDL_RenderTexture(sdlRenderer, ov.icon_tex, nullptr, &idst);
-                    }
-                    if (cap) {
-                        SDL_SetTextureColorMod(cap, fade, fade, fade);
-                        SDL_RenderTexture(sdlRenderer, cap, nullptr, &dst);
-                    }
-                }
+                svga_render_button_overlay(ov, use_zoom ? zoom_dst.x : 0.0f, use_zoom ? zoom_dst.y : 0.0f,
+                                           use_zoom ? zoom_src.x : 0.0f, use_zoom ? zoom_src.y : 0.0f,
+                                           use_zoom ? scale_x : 1.0f, use_zoom ? scale_y : 1.0f, fade);
             }
         }
 
@@ -914,6 +924,37 @@ void Svga_BackgroundProcess(void) {
 
         render_panel_overlays(true);
 
+        if (!Svga_IconOverlays.empty()) {
+            const uint8_t fade = Svga_ComputeFadeBrightness();
+            const float scale_x = (use_zoom && zoom_src.w > 0.0f) ? (zoom_dst.w / zoom_src.w) : 1.0f;
+            const float scale_y = (use_zoom && zoom_src.h > 0.0f) ? (zoom_dst.h / zoom_src.h) : 1.0f;
+            const int32_t active_zoom_win =
+                (use_zoom && !Svga_DialogZoomStack.empty()) ? Svga_DialogZoomStack.back().win_id : -1;
+            for (const auto& icon : Svga_IconOverlays) {
+                const bool is_modal_icon = std::any_of(Svga_ModalOverlays.begin(), Svga_ModalOverlays.end(),
+                                                       [&icon](const SvgaModalOverlay& m) {
+                                                           return m.win_id == icon.win_id;
+                                                       });
+                if (is_modal_icon) {
+                    continue;
+                }
+                if (use_zoom && active_zoom_win >= 0 && icon.win_id != active_zoom_win) {
+                    continue;
+                }
+                if (icon.texture && icon.dst.w > 0.0f && icon.dst.h > 0.0f) {
+                    SDL_FRect dst = icon.dst;
+                    if (use_zoom) {
+                        dst.x = zoom_dst.x + (dst.x - zoom_src.x) * scale_x;
+                        dst.y = zoom_dst.y + (dst.y - zoom_src.y) * scale_y;
+                        dst.w *= scale_x;
+                        dst.h *= scale_y;
+                    }
+                    SDL_SetTextureColorMod(icon.texture, fade, fade, fade);
+                    SDL_RenderTexture(sdlRenderer, icon.texture, nullptr, &dst);
+                }
+            }
+        }
+
         if (!use_zoom && !Svga_ModalOverlays.empty() && sdlWindowSurface) {
             const uint8_t fade = Svga_ComputeFadeBrightness();
 
@@ -944,17 +985,8 @@ void Svga_BackgroundProcess(void) {
                         if (btn.win_id != ov.win_id) {
                             continue;
                         }
-                        SDL_Texture* tex = btn.is_down ? btn.down_tex : btn.up_tex;
-                        if (tex && btn.dst.w > 0.0f && btn.dst.h > 0.0f) {
-                            const SDL_FRect bdst = {
-                                ov.dst_x + (btn.dst.x - static_cast<float>(ov.src_x)) * m_scale_x,
-                                ov.dst_y + (btn.dst.y - static_cast<float>(ov.src_y)) * m_scale_y,
-                                btn.dst.w * m_scale_x,
-                                btn.dst.h * m_scale_y,
-                            };
-                            SDL_SetTextureColorMod(tex, fade, fade, fade);
-                            SDL_RenderTexture(sdlRenderer, tex, nullptr, &bdst);
-                        }
+                        svga_render_button_overlay(btn, ov.dst_x, ov.dst_y, static_cast<float>(ov.src_x),
+                                                   static_cast<float>(ov.src_y), m_scale_x, m_scale_y, fade);
                     }
                 }
 
@@ -972,6 +1004,24 @@ void Svga_BackgroundProcess(void) {
                         SDL_UnlockTexture(ov.texture);
                     }
                     SDL_RenderTexture(sdlRenderer, ov.texture, nullptr, &dst);
+                }
+
+                if (!Svga_IconOverlays.empty() && ov.src_w > 0 && ov.src_h > 0) {
+                    const float m_scale_x = ov.dst_w / static_cast<float>(ov.src_w);
+                    const float m_scale_y = ov.dst_h / static_cast<float>(ov.src_h);
+                    for (const auto& icon : Svga_IconOverlays) {
+                        if (icon.win_id != ov.win_id || !icon.texture || icon.dst.w <= 0.0f || icon.dst.h <= 0.0f) {
+                            continue;
+                        }
+                        const SDL_FRect idst = {
+                            ov.dst_x + (icon.dst.x - static_cast<float>(ov.src_x)) * m_scale_x,
+                            ov.dst_y + (icon.dst.y - static_cast<float>(ov.src_y)) * m_scale_y,
+                            icon.dst.w * m_scale_x,
+                            icon.dst.h * m_scale_y,
+                        };
+                        SDL_SetTextureColorMod(icon.texture, fade, fade, fade);
+                        SDL_RenderTexture(sdlRenderer, icon.texture, nullptr, &idst);
+                    }
                 }
             }
         }
@@ -1355,14 +1405,19 @@ void Svga_RemoveTrueColorLayer(int32_t win_id) {
         Svga_ButtonOverlays.erase(std::remove_if(Svga_ButtonOverlays.begin(), Svga_ButtonOverlays.end(),
                                                  [win_id](const SvgaButtonOverlay& ov) { return ov.win_id == win_id; }),
                                   Svga_ButtonOverlays.end());
+        Svga_IconOverlays.erase(std::remove_if(Svga_IconOverlays.begin(), Svga_IconOverlays.end(),
+                                               [win_id](const SvgaIconOverlay& ov) { return ov.win_id == win_id; }),
+                                Svga_IconOverlays.end());
         Svga_RenderDirty = true;
     }
 }
 
 void Svga_ClearTrueColorLayers(void) {
-    if (!Svga_TrueColorLayers.empty() || !Svga_PanelOverlays.empty() || !Svga_ButtonOverlays.empty()) {
+    if (!Svga_TrueColorLayers.empty() || !Svga_PanelOverlays.empty() || !Svga_ButtonOverlays.empty() ||
+        !Svga_IconOverlays.empty()) {
         Svga_TrueColorLayers.clear();
         Svga_PanelOverlays.clear();
+        Svga_IconOverlays.clear();
         for (auto& ov : Svga_ButtonOverlays) {
             svga_destroy_button_overlay_captions(ov);
         }
@@ -1379,6 +1434,9 @@ bool Svga_HasTrueColorLayer(int32_t win_id) {
 bool Svga_IsZoomedWindow(int32_t win_id) {
     if (Svga_ScreenWidth <= SVGA_DEFAULT_WIDTH || Svga_ScreenHeight <= SVGA_DEFAULT_HEIGHT) {
         return false;
+    }
+    if (Svga_HasModalOverlay(win_id)) {
+        return true;
     }
     if (!Svga_DialogZoomStack.empty()) {
         return Svga_DialogZoomStack.back().win_id == win_id;
@@ -1516,8 +1574,107 @@ void Svga_ClearModalOverlay(int32_t win_id) {
                                             [win_id](const SvgaModalOverlay& ov) { return ov.win_id == win_id; }),
                              Svga_ModalOverlays.end());
     if (Svga_ModalOverlays.size() != old_size) {
+        Svga_RemoveTrueColorLayer(win_id);
+        Svga_IconOverlays.erase(std::remove_if(Svga_IconOverlays.begin(), Svga_IconOverlays.end(),
+                                               [win_id](const SvgaIconOverlay& ov) { return ov.win_id == win_id; }),
+                                Svga_IconOverlays.end());
         Svga_RenderDirty = true;
     }
+}
+
+bool Svga_HasModalOverlay(int32_t win_id) {
+    return std::any_of(Svga_ModalOverlays.begin(), Svga_ModalOverlays.end(),
+                       [win_id](const SvgaModalOverlay& ov) { return ov.win_id == win_id; });
+}
+
+void Svga_SetIconOverlay(int32_t win_id, SDL_Texture* texture, float dst_x, float dst_y, float dst_w, float dst_h) {
+    if (!texture || dst_w <= 0.0f || dst_h <= 0.0f) {
+        return;
+    }
+    SDL_SetTextureScaleMode(texture, Svga_ScaleQualityToMode(Svga_ScaleQuality));
+    for (auto& ov : Svga_IconOverlays) {
+        if (ov.win_id == win_id && ov.dst.x == dst_x && ov.dst.y == dst_y && ov.dst.w == dst_w &&
+            ov.dst.h == dst_h) {
+            if (ov.texture != texture) {
+                ov.texture = texture;
+                Svga_RenderDirty = true;
+            }
+            return;
+        }
+    }
+    SvgaIconOverlay ov;
+    ov.win_id = win_id;
+    ov.texture = texture;
+    ov.dst = {dst_x, dst_y, dst_w, dst_h};
+    Svga_IconOverlays.push_back(ov);
+    Svga_RenderDirty = true;
+}
+
+void Svga_ClearIconOverlaysInRect(int32_t win_id, float x, float y, float w, float h) {
+    if (w <= 0.0f || h <= 0.0f || Svga_IconOverlays.empty()) {
+        return;
+    }
+    const float x2 = x + w;
+    const float y2 = y + h;
+    const auto old_size = Svga_IconOverlays.size();
+    Svga_IconOverlays.erase(std::remove_if(Svga_IconOverlays.begin(), Svga_IconOverlays.end(),
+                                           [win_id, x, y, x2, y2](const SvgaIconOverlay& ov) {
+                                               return ov.win_id == win_id && ov.dst.x < x2 &&
+                                                      (ov.dst.x + ov.dst.w) > x && ov.dst.y < y2 &&
+                                                      (ov.dst.y + ov.dst.h) > y;
+                                           }),
+                            Svga_IconOverlays.end());
+    if (Svga_IconOverlays.size() != old_size) {
+        Svga_RenderDirty = true;
+    }
+}
+
+bool Svga_FindWindowAtBuffer(const uint8_t* ptr, int32_t pitch, int32_t* out_win_id, int32_t* out_screen_x,
+                             int32_t* out_screen_y) {
+    if (!ptr || pitch <= 0) {
+        return false;
+    }
+    auto check_win = [&](int32_t win_id) -> bool {
+        if (win_id <= 0) {
+            return false;
+        }
+        const uint8_t* wbuf = win_get_buf(win_id);
+        const int32_t ww = win_width(win_id);
+        const int32_t wh = win_height(win_id);
+        if (!wbuf || ww <= 0 || wh <= 0 || pitch != ww) {
+            return false;
+        }
+        const ptrdiff_t diff = ptr - wbuf;
+        if (diff < 0 || diff >= static_cast<ptrdiff_t>(ww) * static_cast<ptrdiff_t>(wh)) {
+            return false;
+        }
+        Rect wr = {0, 0, 0, 0};
+        if (win_get_rect(win_id, &wr) != 0) {
+            return false;
+        }
+        if (out_win_id) {
+            *out_win_id = win_id;
+        }
+        if (out_screen_x) {
+            *out_screen_x = wr.ulx + static_cast<int32_t>(diff % ww);
+        }
+        if (out_screen_y) {
+            *out_screen_y = wr.uly + static_cast<int32_t>(diff / ww);
+        }
+        return true;
+    };
+
+    for (auto it = Svga_ModalOverlays.rbegin(); it != Svga_ModalOverlays.rend(); ++it) {
+        if (check_win(it->win_id)) {
+            return true;
+        }
+    }
+    for (auto it = Svga_TrueColorLayers.rbegin(); it != Svga_TrueColorLayers.rend(); ++it) {
+        if (check_win(it->win_id)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Svga_SetPanelOverlay(int32_t slot, SDL_Texture* texture, float src_x, float src_y, float src_w, float src_h,

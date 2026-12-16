@@ -477,6 +477,9 @@ void Button::RegisterButton(WinID wid) {
 
         if (bg_win.buffer && bg_win.width > 0) {
             CopyBackground(&bg_win);
+            if (up_disabled || down_disabled) {
+                CopyDisabled(&bg_win);
+            }
 
             if (!captions.empty()) {
                 const double scale = WindowManager_GetScale();

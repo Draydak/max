@@ -85,6 +85,11 @@ void Svga_PushDialogZoom(int32_t win_id, int32_t ulx, int32_t uly, int32_t width
 void Svga_PopDialogZoom(int32_t win_id);
 void Svga_SetModalOverlay(int32_t win_id, int32_t ulx, int32_t uly, int32_t width, int32_t height, float scale);
 void Svga_ClearModalOverlay(int32_t win_id);
+bool Svga_HasModalOverlay(int32_t win_id);
+void Svga_SetIconOverlay(int32_t win_id, SDL_Texture* texture, float dst_x, float dst_y, float dst_w, float dst_h);
+void Svga_ClearIconOverlaysInRect(int32_t win_id, float x, float y, float w, float h);
+bool Svga_FindWindowAtBuffer(const uint8_t* ptr, int32_t pitch, int32_t* out_win_id, int32_t* out_screen_x,
+                             int32_t* out_screen_y);
 void Svga_SetPanelOverlay(int32_t slot, SDL_Texture* texture, float src_x, float src_y, float src_w, float src_h,
                           float dst_x, float dst_y, float dst_w, float dst_h, bool above_sdl_texture);
 void Svga_ClearPanelOverlays(void);

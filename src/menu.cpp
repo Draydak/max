@@ -780,6 +780,138 @@ int32_t Menu_LoadPlanetMinimap(int32_t planet_index, uint8_t* buffer, int32_t wi
     return result;
 }
 
+SDL_Texture* Menu_CreatePlanetMinimapTexture(int32_t planet_index) {
+    SDL_Renderer* renderer = Svga_GetRenderer();
+    if (!renderer) {
+        return nullptr;
+    }
+
+    auto fp{ResourceManager_OpenFileResource(static_cast<ResourceID>(SNOW_1 + planet_index), ResourceType_GameData)};
+    if (!fp) {
+        return nullptr;
+    }
+
+    char map_type[5];
+    Point map_dimensions;
+    int16_t map_tile_count = 0;
+    uint8_t palette[PALETTE_STRIDE * PALETTE_SIZE];
+    constexpr int32_t minimap_slot_size = 112;
+    constexpr int32_t kSubSamples = 3;
+    constexpr int32_t tex_size = minimap_slot_size * kSubSamples;
+
+    ReadFile(fp, map_type);
+    ReadFile(fp, map_dimensions);
+
+    if (map_dimensions.x <= 0 || map_dimensions.y <= 0 || map_dimensions.x > 1024 || map_dimensions.y > 1024) {
+        fclose(fp);
+        return nullptr;
+    }
+
+    const size_t cell_count = static_cast<size_t>(map_dimensions.x) * static_cast<size_t>(map_dimensions.y);
+    fseek(fp, static_cast<long>(cell_count), SEEK_CUR);
+
+    std::vector<uint16_t> tile_ids(cell_count);
+    if (fread(tile_ids.data(), sizeof(uint16_t), cell_count, fp) != cell_count) {
+        fclose(fp);
+        return nullptr;
+    }
+
+    ReadFile(fp, map_tile_count);
+    if (map_tile_count <= 0) {
+        fclose(fp);
+        return nullptr;
+    }
+
+    const size_t tile_pixels = static_cast<size_t>(GFX_MAP_TILE_SIZE) * static_cast<size_t>(GFX_MAP_TILE_SIZE);
+    const size_t total_tile_bytes = static_cast<size_t>(map_tile_count) * tile_pixels;
+    std::vector<uint8_t> tiles(total_tile_bytes);
+    if (fread(tiles.data(), sizeof(uint8_t), total_tile_bytes, fp) != total_tile_bytes) {
+        fclose(fp);
+        return nullptr;
+    }
+
+    if (fread(palette, sizeof(uint8_t), sizeof(palette), fp) != sizeof(palette)) {
+        fclose(fp);
+        return nullptr;
+    }
+
+    fclose(fp);
+
+    int32_t map_dim_x = minimap_slot_size;
+    int32_t map_dim_y = minimap_slot_size;
+    int32_t off_x = 0;
+    int32_t off_y = 0;
+
+    if (map_dimensions.x != minimap_slot_size || map_dimensions.y != minimap_slot_size) {
+        if (map_dimensions.x > map_dimensions.y) {
+            const float scale = static_cast<float>(minimap_slot_size) / map_dimensions.x;
+            map_dim_x = minimap_slot_size;
+            map_dim_y = static_cast<int32_t>(map_dimensions.y * scale);
+            off_y = (minimap_slot_size - map_dim_y) / 2;
+        } else if (map_dimensions.y > map_dimensions.x) {
+            const float scale = static_cast<float>(minimap_slot_size) / map_dimensions.y;
+            map_dim_x = static_cast<int32_t>(map_dimensions.x * scale);
+            map_dim_y = minimap_slot_size;
+            off_x = (minimap_slot_size - map_dim_x) / 2;
+        }
+    }
+
+    const int32_t draw_x0 = off_x * kSubSamples;
+    const int32_t draw_y0 = off_y * kSubSamples;
+    const int32_t draw_w = std::max<int32_t>(1, (minimap_slot_size - off_x * 2) * kSubSamples);
+    const int32_t draw_h = std::max<int32_t>(1, (minimap_slot_size - off_y * 2) * kSubSamples);
+
+    std::vector<uint32_t> argb(static_cast<size_t>(tex_size) * static_cast<size_t>(tex_size), 0u);
+    const int32_t full_map_px_w = map_dimensions.x * GFX_MAP_TILE_SIZE;
+    const int32_t full_map_px_h = map_dimensions.y * GFX_MAP_TILE_SIZE;
+
+    for (int32_t py = 0; py < draw_h; ++py) {
+        const int32_t src_py = (py * full_map_px_h) / draw_h;
+        const int32_t ty = std::min<int32_t>(map_dimensions.y - 1, src_py / GFX_MAP_TILE_SIZE);
+        const int32_t ly_base =
+            std::max<int32_t>(0, std::min<int32_t>(GFX_MAP_TILE_SIZE - 4, (src_py % GFX_MAP_TILE_SIZE) - 1));
+        uint32_t* dst_row = &argb[static_cast<size_t>(draw_y0 + py) * tex_size + draw_x0];
+
+        for (int32_t px = 0; px < draw_w; ++px) {
+            const int32_t src_px = (px * full_map_px_w) / draw_w;
+            const int32_t tx = std::min<int32_t>(map_dimensions.x - 1, src_px / GFX_MAP_TILE_SIZE);
+            const int32_t lx_base =
+                std::max<int32_t>(0, std::min<int32_t>(GFX_MAP_TILE_SIZE - 4, (src_px % GFX_MAP_TILE_SIZE) - 1));
+            const uint16_t tid = tile_ids[static_cast<size_t>(ty) * map_dimensions.x + tx];
+            if (tid >= static_cast<uint16_t>(map_tile_count)) {
+                continue;
+            }
+            const uint8_t* tile_ptr = &tiles[static_cast<size_t>(tid) * tile_pixels];
+            uint32_t r_sum = 0;
+            uint32_t g_sum = 0;
+            uint32_t b_sum = 0;
+            for (int32_t sy = 0; sy < 4; ++sy) {
+                const uint8_t* row = tile_ptr + static_cast<size_t>(ly_base + sy) * GFX_MAP_TILE_SIZE + lx_base;
+                for (int32_t sx = 0; sx < 4; ++sx) {
+                    const uint8_t c = row[sx];
+                    r_sum += palette[c * PALETTE_STRIDE + 0];
+                    g_sum += palette[c * PALETTE_STRIDE + 1];
+                    b_sum += palette[c * PALETTE_STRIDE + 2];
+                }
+            }
+            const uint32_t r = r_sum >> 4;
+            const uint32_t g = g_sum >> 4;
+            const uint32_t b = b_sum >> 4;
+            dst_row[px] = (0xFFu << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+
+    SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, tex_size, tex_size);
+    if (!tex) {
+        return nullptr;
+    }
+
+    SDL_UpdateTexture(tex, nullptr, argb.data(), tex_size * static_cast<int32_t>(sizeof(uint32_t)));
+    SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+    return tex;
+}
+
 void menu_draw_mission_story_screen(const Mission::Story& story) {
     ResourceID bg_image_id;
     ResourceID bg_music_id = INVALID_ID;

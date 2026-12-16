@@ -64,6 +64,7 @@ SDL_Surface* CustomAssets_GetRgbaSurface(ResourceID id);
  * \brief Return (and lazily create) a GPU SDL_Texture from the cached full-res RGBA surface, or nullptr.
  */
 SDL_Texture* CustomAssets_GetTexture(ResourceID id);
+SDL_Texture* CustomAssets_GetTextureByBuffer(const void* simple_header_buf);
 
 /**
  * \brief Refresh the SDL_ScaleMode on all cached GPU textures from the current Svga scale quality.

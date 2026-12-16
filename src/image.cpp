@@ -27,6 +27,7 @@
 #include <new>
 
 #include "resource_manager.hpp"
+#include "svga.h"
 
 Image::Image(int16_t ulx, int16_t uly, int16_t width, int16_t height)
     : ulx(ulx), uly(uly), width(width), height(height) {
@@ -137,15 +138,38 @@ void Image::Blend(const Image& other) {
 }
 
 void Image::Write(WindowInfo* w) const {
+    if (w && w->id > 0) {
+        Rect wr = {0, 0, 0, 0};
+        if (win_get_rect(w->id, &wr) == 0) {
+            Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(wr.ulx + ulx), static_cast<float>(wr.uly + uly),
+                                         static_cast<float>(width), static_cast<float>(height));
+        }
+    }
     buf_to_buf(data, width, height, width, &w->buffer[ulx + w->width * uly], w->width);
 }
 
 void Image::Write(WindowInfo* w, Rect* r) const {
+    if (w && w->id > 0 && r) {
+        Rect wr = {0, 0, 0, 0};
+        if (win_get_rect(w->id, &wr) == 0) {
+            Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(wr.ulx + ulx + r->ulx),
+                                         static_cast<float>(wr.uly + uly + r->uly),
+                                         static_cast<float>(r->lrx - r->ulx),
+                                         static_cast<float>(r->lry - r->uly));
+        }
+    }
     buf_to_buf(&data[r->ulx + r->uly * width], r->lrx - r->ulx, r->lry - r->uly, width,
                &w->buffer[ulx + r->ulx + w->width * (r->uly + uly)], w->width);
 }
 
 void Image::Write(WindowInfo* w, int32_t ulx, int32_t uly) const {
+    if (w && w->id > 0) {
+        Rect wr = {0, 0, 0, 0};
+        if (win_get_rect(w->id, &wr) == 0) {
+            Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(wr.ulx + ulx), static_cast<float>(wr.uly + uly),
+                                         static_cast<float>(width), static_cast<float>(height));
+        }
+    }
     buf_to_buf(data, width, height, width, &w->buffer[ulx + w->width * uly], w->width);
 }
 

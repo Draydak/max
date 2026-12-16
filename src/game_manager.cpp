@@ -25,6 +25,7 @@
 
 #include <ctime>
 #include <format>
+#include <unordered_map>
 #include <vector>
 
 #include "access.hpp"
@@ -4115,8 +4116,9 @@ void GameManager_MenuInitDisplayControls() {
 
     window = WindowManager_GetWindow(WINDOW_CORNER_FLIC);
 
-    Gamemanager_FlicButton =
-        new (std::nothrow) Button(window->window.ulx, window->window.uly, window->window.lrx - window->window.ulx, 14);
+    Text_SetFont(GNW_TEXT_FONT_7);
+    Gamemanager_FlicButton = new (std::nothrow) Button(window->window.ulx, window->window.uly,
+                                                       window->window.lrx - window->window.ulx, Text_GetHeight());
     Gamemanager_FlicButton->SetRFunc(GameManager_FlicButtonRFunction,
                                      reinterpret_cast<intptr_t>(Gamemanager_FlicButton));
     Gamemanager_FlicButton->RegisterButton(window->id);
@@ -6747,7 +6749,8 @@ void GameManager_ProcessInput() {
 
             case WINDOW_CORNER_FLIC: {
                 if (GameManager_MouseButtons & MOUSE_RELEASE_LEFT) {
-                    if (window->window.uly + 14 <= GameManager_MouseY) {
+                    Text_SetFont(GNW_TEXT_FONT_7);
+                    if (window->window.uly + Text_GetHeight() <= GameManager_MouseY) {
                         GameManager_PlayFlic = !GameManager_PlayFlic;
                     }
                 }
@@ -7122,7 +7125,7 @@ void GameManager_MenuCreateFlic(ResourceID unit_type, int32_t ulx, int32_t uly) 
         flicsmgr_construct(base_unit.GetFlicsAnimation(), &GameManager_Flic.sw, GameManager_Flic.sw.width, 0, 0, 2, 0);
 
     const int32_t font_id = Text_GetFont();
-    Text_SetFont(GNW_TEXT_FONT_2);
+    Text_SetFont(GNW_TEXT_FONT_7);
 
     GameManager_Flic.text_height = Text_GetHeight() * (unit_type == COMMANDO ? 3 : 2) + 1;
 
@@ -7289,9 +7292,10 @@ void GameManager_MenuUnitSelect(UnitInfo* unit) {
 
             unit->GetDisplayName(text, sizeof(text));
 
-            Text_SetFont(GNW_TEXT_FONT_2);
+            Text_SetFont(GNW_TEXT_FONT_7);
 
-            win_print(window->id, text, FLICSMGR_FLIC_SIZE, window->window.ulx, window->window.uly,
+            const int32_t flic_w = window->window.lrx - window->window.ulx;
+            win_print(window->id, text, flic_w, window->window.ulx, window->window.uly,
                       GNW_TEXT_REFRESH_WINDOW | GNW_TEXT_ALLOW_TRUNCATED | COLOR_GREEN);
 
             if (unit->GetUnitType() == COMMANDO) {
@@ -7327,7 +7331,8 @@ void GameManager_MenuUnitSelect(UnitInfo* unit) {
                     Text_AppendUtf8(text, exp_text, sizeof(text));
                 }
 
-                win_print(window->id, text, 128, window->window.ulx, window->window.uly + Text_GetHeight() * 2,
+                win_print(window->id, text, window->window.lrx - window->window.ulx, window->window.ulx,
+                          window->window.uly + Text_GetHeight() * 2,
                           GNW_TEXT_REFRESH_WINDOW | GNW_TEXT_ALLOW_TRUNCATED | COLOR_GREEN);
             }
 
@@ -7385,6 +7390,13 @@ void GameManager_FillOrRestoreWindow(uint8_t id, int32_t color, bool redraw) {
         } break;
     }
 
+    if (window->id > 0) {
+        Svga_ClearIconOverlaysInRect(window->id, static_cast<float>(window->window.ulx),
+                                     static_cast<float>(window->window.uly),
+                                     static_cast<float>(window->window.lrx - window->window.ulx),
+                                     static_cast<float>(window->window.lry - window->window.uly));
+    }
+
     if (image) {
         image->Write(window);
 
@@ -7398,8 +7410,54 @@ void GameManager_FillOrRestoreWindow(uint8_t id, int32_t color, bool redraw) {
     }
 }
 
-void GameManager_DrawInfoDisplayRowIcons(uint8_t* buffer, int32_t full_width, int32_t width, int32_t height,
-                                         ResourceID icon, int32_t current_value, int32_t base_value) {
+static struct ImageSimpleHeader* GameManager_GetScaledHudIcon(ResourceID icon_id, double scale) {
+    auto* orig = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(icon_id));
+    if (!orig || scale <= 1.05 || orig->width <= 0 || orig->height <= 0) {
+        return orig;
+    }
+
+    static std::string cached_profile;
+    static std::unordered_map<uint64_t, std::vector<uint8_t>> scaled_icon_cache;
+    const std::string& profile = CustomAssets_GetProfile();
+    if (cached_profile != profile) {
+        scaled_icon_cache.clear();
+        cached_profile = profile;
+    }
+
+    const int32_t target_w = std::max<int32_t>(1, static_cast<int32_t>(orig->width * scale + 0.5));
+    const int32_t target_h = std::max<int32_t>(1, static_cast<int32_t>(orig->height * scale + 0.5));
+    const uint64_t key = (static_cast<uint64_t>(static_cast<uint16_t>(icon_id)) << 16) |
+                         static_cast<uint64_t>(static_cast<uint16_t>(target_w));
+    auto it = scaled_icon_cache.find(key);
+    if (it != scaled_icon_cache.end() && !it->second.empty()) {
+        return reinterpret_cast<struct ImageSimpleHeader*>(it->second.data());
+    }
+
+    if (uint8_t* custom_buf =
+            CustomAssets_LoadScaledSimpleImage(icon_id, target_w, target_h, 0, 0, orig->transparent_color)) {
+        const size_t total = 8u + static_cast<size_t>(target_w) * static_cast<size_t>(target_h);
+        std::vector<uint8_t> entry(custom_buf, custom_buf + total);
+        delete[] custom_buf;
+        auto [ins, ok] = scaled_icon_cache.emplace(key, std::move(entry));
+        return reinterpret_cast<struct ImageSimpleHeader*>(ins->second.data());
+    }
+
+    const size_t total = sizeof(int16_t) * 4 + static_cast<size_t>(target_w) * static_cast<size_t>(target_h);
+    std::vector<uint8_t> entry(total, 0);
+    auto* hdr = reinterpret_cast<struct ImageSimpleHeader*>(entry.data());
+    hdr->width = static_cast<int16_t>(target_w);
+    hdr->height = static_cast<int16_t>(target_h);
+    hdr->ulx = 0;
+    hdr->uly = 0;
+    cscale(&orig->transparent_color, orig->width, orig->height, orig->width, &hdr->transparent_color, target_w,
+           target_h, target_w);
+    auto [ins, ok] = scaled_icon_cache.emplace(key, std::move(entry));
+    return reinterpret_cast<struct ImageSimpleHeader*>(ins->second.data());
+}
+
+void GameManager_DrawInfoDisplayRowIcons(int32_t win_id, int32_t screen_x, int32_t screen_y, uint8_t* buffer,
+                                         int32_t full_width, int32_t width, int32_t height, ResourceID icon,
+                                         int32_t current_value, int32_t base_value) {
     struct ImageSimpleHeader* image;
     int32_t width_offset;
     int32_t height_offset;
@@ -7411,14 +7469,10 @@ void GameManager_DrawInfoDisplayRowIcons(uint8_t* buffer, int32_t full_width, in
     int32_t ulx;
     int32_t uly;
     int32_t icon_index;
+    const double hud_scale = WindowManager_GetScale();
+    ResourceID active_icon = current_value ? icon : static_cast<ResourceID>(icon + 1);
 
-    if (current_value) {
-        image = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(icon));
-
-    } else {
-        image = reinterpret_cast<struct ImageSimpleHeader*>(
-            ResourceManager_LoadResource(static_cast<ResourceID>(icon + 1)));
-    }
+    image = GameManager_GetScaledHudIcon(active_icon, hud_scale);
 
     if (image) {
         if (base_value > 5) {
@@ -7428,7 +7482,8 @@ void GameManager_DrawInfoDisplayRowIcons(uint8_t* buffer, int32_t full_width, in
             height_offset = 0;
         }
 
-        buffer_offset = ((((height - 1) - (height_offset * 4)) - image->height) / 2) * full_width;
+        const int32_t row_y_base = (((height - 1) - (height_offset * 4)) - image->height) / 2;
+        buffer_offset = row_y_base * full_width;
 
         base_value_scaled = (base_value + 4) / 5;
 
@@ -7467,12 +7522,19 @@ void GameManager_DrawInfoDisplayRowIcons(uint8_t* buffer, int32_t full_width, in
             buffer_position = ulx * (i / 5) + (factor * icon_index);
             uly = icon_index * height_offset;
 
-            UnitStats_DrawImage(&buffer[buffer_offset + buffer_position + uly * full_width], full_width, image);
+            SDL_Texture* icon_tex = (win_id > 0) ? CustomAssets_GetTexture(active_icon) : nullptr;
+            if (icon_tex) {
+                Svga_SetIconOverlay(win_id, icon_tex, static_cast<float>(screen_x + buffer_position),
+                                    static_cast<float>(screen_y + row_y_base + uly), static_cast<float>(image->width),
+                                    static_cast<float>(image->height));
+            } else {
+                UnitStats_DrawImage(&buffer[buffer_offset + buffer_position + uly * full_width], full_width, image);
+            }
             --current_value;
 
             if (current_value == 0) {
-                image = reinterpret_cast<struct ImageSimpleHeader*>(
-                    ResourceManager_LoadResource(static_cast<ResourceID>(icon + 1)));
+                active_icon = static_cast<ResourceID>(icon + 1);
+                image = GameManager_GetScaledHudIcon(active_icon, hud_scale);
             }
         }
     }
@@ -7545,7 +7607,8 @@ void GameManager_DrawInfoDisplayRow(const char* label, int32_t window_id, Resour
 
         width -= icons_offset;
 
-        GameManager_DrawInfoDisplayRowIcons(&window->buffer[icons_offset], window->width, width, height, icon,
+        GameManager_DrawInfoDisplayRowIcons(window->id, window->window.ulx + icons_offset, window->window.uly,
+                                            &window->buffer[icons_offset], window->width, width, height, icon,
                                             current_value, base_value);
     }
 }
@@ -7788,9 +7851,10 @@ void GameManager_UpdateInfoDisplay(UnitInfo* unit) {
 
         window = WindowManager_GetWindow(WINDOW_CORNER_FLIC);
 
-        Text_SetFont(GNW_TEXT_FONT_2);
+        Text_SetFont(GNW_TEXT_FONT_7);
 
-        win_print(window->id, GameManager_GetUnitStatusMessage(unit).GetCStr(), 128, window->window.ulx,
+        win_print(window->id, GameManager_GetUnitStatusMessage(unit).GetCStr(),
+                  window->window.lrx - window->window.ulx, window->window.ulx,
                   window->window.uly + Text_GetHeight(), GNW_TEXT_REFRESH_WINDOW | GNW_TEXT_ALLOW_TRUNCATED | 0xA2);
 
         GameManager_FillOrRestoreWindow(WINDOW_STAT_WINDOW, COLOR_BLACK, false);
