@@ -1608,7 +1608,7 @@ bool Access_IsValidNextUnit(UnitInfo* unit) {
     int16_t grid_y = unit->grid_y;
     bool result;
 
-    if (unit->GetOrder() == ORDER_SENTRY || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
+    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
         unit->GetOrder() == ORDER_EXPLODE || unit->GetOrderState() == ORDER_STATE_DESTROY ||
         unit->GetOrderState() == ORDER_STATE_READY_TO_EXECUTE_ORDER ||
         (unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_UNIT_READY)) {
@@ -2288,7 +2288,7 @@ UnitInfo* Access_GetEnemyMineOnSentry(uint16_t team, int32_t grid_x, int32_t gri
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
                 if (((*it).GetUnitType() == LANDMINE || (*it).GetUnitType() == SEAMINE) && (*it).team != team &&
-                    (*it).GetOrder() == ORDER_SENTRY) {
+                    (*it).IsOnSentry()) {
                     unit = it->Get();
                     break;
                 }

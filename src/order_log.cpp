@@ -54,7 +54,7 @@
  * S tick turn play_mode team_type...  a game started or was loaded, followed by its baseline anomalies
  * E tick turn                          the game ended or a loaded save replaced it
  * T tick turn active_team units        the turn or the active team changed
- * X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth
+ * X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth status
  *                                      order or order state changed between two ticks, movement steps excluded,
  *                                      at most 64 per unit and turn
  * H turn order0 state0 order1 state1 writer count
@@ -62,7 +62,7 @@
  * C tick id type team0 team1           the unit changed teams between two ticks, a steal or a capture
  * A tick kind baseline id a b          an anomaly, reported once per kind and unit, followed by U and R records
  * U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins in_transit flags x y
- *   angle moved last_target_x last_target_y depth
+ *   angle moved last_target_x last_target_y depth status
  *                                      x y is the pixel position, last_target the target cell of the last step
  * R id tick order0 state0 order1 state1 writer
  *                                      the last transitions of a unit, oldest first
@@ -78,8 +78,9 @@
  * A tick ends when the outermost UnitsManager_ProcessOrders() call returns. writer is the hexadecimal return
  * address of the outermost order API call or order setter that wrote the unit last in the tick, 0 when the write
  * bypassed the hooked functions. The anchor comment gives the runtime address of OrderLog_GameStart() to relocate
- * writer addresses for addr2line. flags is hexadecimal. parent is -1 without a parent. The unit lists of the
- * LISTED_TWICE kind are 0 mobile land and sea, 1 mobile air, 2 stationary, 3 ground cover, 4 particles.
+ * writer addresses for addr2line. flags and status are hexadecimal, status holds the status bits of the unit (1
+ * sentry). parent is -1 without a parent. The unit lists of the LISTED_TWICE kind are 0 mobile land and sea, 1 mobile
+ * air, 2 stationary, 3 ground cover, 4 particles.
  *
  * ai_log.txt starts the entries of each tick with a "# tick N" line, N matching the records of that tick here.
  */
@@ -378,19 +379,20 @@ static bool OrderLog_Open() noexcept {
     OrderLog_BulkStopped = false;
     OrderLog_Stopped = false;
 
-    OrderLog_Line(false, "# max-port order log, format 1\n");
+    OrderLog_Line(false, "# max-port order log, format 2\n");
     OrderLog_Line(false, "# S tick turn play_mode team_type...\n");
     OrderLog_Line(false, "# W world map_width map_height\n");
     OrderLog_Line(false, "# E tick turn\n");
     OrderLog_Line(false, "# T tick turn active_team units\n");
-    OrderLog_Line(
-        false, "# X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth\n");
+    OrderLog_Line(false,
+                  "# X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth "
+                  "status\n");
     OrderLog_Line(false, "# H turn order0 state0 order1 state1 writer count\n");
     OrderLog_Line(false, "# C tick id type team0 team1\n");
     OrderLog_Line(false, "# A tick kind baseline id a b\n");
     OrderLog_Line(false,
                   "# U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins "
-                  "in_transit flags x y angle moved last_target_x last_target_y depth\n");
+                  "in_transit flags x y angle moved last_target_x last_target_y depth status\n");
     OrderLog_Line(false, "# R id tick order0 state0 order1 state1 writer\n");
     OrderLog_Line(false, "# L tick id type team order state lost_order lost_state depth writer\n");
     OrderLog_Line(false, "# B tick id type team order state stack_order stack_state depth writer\n");
@@ -450,7 +452,8 @@ static void OrderLog_WriteUnit(const UnitInfo* unit) noexcept {
     const UnitInfo* parent = unit->GetParent();
 
     OrderLog_Line(
-        false, "U\t%u\t%u\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%u\t%d\t%d\t%u\t%" PRIx32 "\t%u\t%u\t%u\t%u\t%d\t%d\t%u\n",
+        false,
+        "U\t%u\t%u\t%u\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%u\t%d\t%d\t%u\t%" PRIx32 "\t%u\t%u\t%u\t%u\t%d\t%d\t%u\t%x\n",
         static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
         static_cast<uint32_t>(unit->team), static_cast<int32_t>(unit->grid_x), static_cast<int32_t>(unit->grid_y),
         static_cast<uint32_t>(unit->GetOrder()), static_cast<uint32_t>(unit->GetOrderState()),
@@ -460,7 +463,7 @@ static void OrderLog_WriteUnit(const UnitInfo* unit) noexcept {
         static_cast<uint32_t>(unit->in_transit), static_cast<uint32_t>(unit->flags), static_cast<uint32_t>(unit->x),
         static_cast<uint32_t>(unit->y), static_cast<uint32_t>(unit->angle), static_cast<uint32_t>(unit->moved),
         static_cast<int32_t>(unit->last_target.x), static_cast<int32_t>(unit->last_target.y),
-        unit->GetOrderStackDepth());
+        unit->GetOrderStackDepth(), static_cast<uint32_t>(unit->GetStatusBits()));
 }
 
 static void OrderLog_WriteHistory(const UnitInfo* unit) noexcept {
@@ -644,13 +647,13 @@ static void OrderLog_RecordTransition(const UnitInfo* unit, OrderLogShadow& shad
 
         const UnitInfo* parent = unit->GetParent();
 
-        OrderLog_Line(true, "X\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%d\t%u\t%" PRIxPTR "\t%u\n", OrderLog_Tick,
+        OrderLog_Line(true, "X\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%d\t%u\t%" PRIxPTR "\t%u\t%x\n", OrderLog_Tick,
                       static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
                       static_cast<uint32_t>(unit->team), static_cast<uint32_t>(shadow.order),
                       static_cast<uint32_t>(shadow.state), static_cast<uint32_t>(order), static_cast<uint32_t>(state),
                       static_cast<uint32_t>(unit->GetPriorOrder()), static_cast<uint32_t>(unit->GetPriorOrderState()),
                       parent ? static_cast<int32_t>(parent->GetId()) : -1, static_cast<uint32_t>(unit->hits),
-                      shadow.writer, unit->GetOrderStackDepth());
+                      shadow.writer, unit->GetOrderStackDepth(), static_cast<uint32_t>(unit->GetStatusBits()));
     }
 
     shadow.order = order;

@@ -94,6 +94,8 @@ private:
     UnitOrderType prior_orders;
     UnitOrderStateType state;
     UnitOrderStateType prior_state;
+    // what the unit is beside what it does, the STATUS_ bits
+    uint8_t status_bits;
 
 #if !defined(NDEBUG)
     struct OrderStackEntry {
@@ -111,6 +113,8 @@ public:
     static constexpr uint32_t AI_STATE_TARGET_COOLDOWN_MASK = 0x000000FE;
     static constexpr uint32_t AI_STATE_MOVE_FINISHED_REMINDER = 0x00000100;
     static constexpr uint32_t AI_STATE_RETREAT_REMINDER = 0x00000200;
+
+    static constexpr uint8_t STATUS_SENTRY = 0x01;
 
     // id of units that are not in the unit hash
     static constexpr uint32_t NO_ID = UINT32_MAX;
@@ -338,10 +342,21 @@ public:
         return (orders == ORDER_UPGRADE && state == ORDER_STATE_EXECUTING_ORDER) ? prior_orders : GetProductionOrder();
     }
 
+    // the order as the status line shows it, a sentry switch by the order that it goes back to
+    [[nodiscard]] UnitOrderType GetDisplayedOrder() const noexcept {
+        return orders == ORDER_SENTRY ? prior_orders : orders;
+    }
+
     // switched on from a rest switched off, and the switch has not started
     [[nodiscard]] bool IsPowerOnPending() const noexcept {
         return orders == ORDER_POWER_ON && state == ORDER_STATE_INIT && prior_orders == ORDER_POWER_OFF &&
                prior_state == ORDER_STATE_EXECUTING_ORDER;
+    }
+
+    // at rest with the sentry flag, or switched on sentry and the switch has not run
+    [[nodiscard]] bool IsOnSentry() const noexcept {
+        return (orders == ORDER_AWAIT && (status_bits & STATUS_SENTRY)) ||
+               (orders == ORDER_SENTRY && state != ORDER_STATE_INACTIVE);
     }
 
     UnitInfo* GetFirstFromUnitList() const;
@@ -362,6 +377,8 @@ public:
     Complex* GetComplex() const;
     int32_t GetLayingState() const;
     void SetLayingState(int32_t state);
+    [[nodiscard]] uint8_t GetStatusBits() const noexcept;
+    void SetSentry(bool sentry) noexcept;
     void SetBuildRate(int32_t value);
     int32_t GetBuildRate() const;
     void SetRepeatBuildState(bool value);

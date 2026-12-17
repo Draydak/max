@@ -128,7 +128,7 @@ bool Task_IsReadyToTakeOrders(UnitInfo* unit) {
     bool result;
 
     if (unit->hits > 0 && GameManager_PlayMode != PLAY_MODE_UNKNOWN) {
-        if (unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_SENTRY ||
+        if (unit->GetOrder() == ORDER_AWAIT ||
             (unit->GetOrder() == ORDER_MOVE && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER) ||
             (unit->GetOrder() == ORDER_MOVE_TO_UNIT && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER)) {
             result = Access_GetActiveLoader(unit) == nullptr;
@@ -353,8 +353,7 @@ bool Task_IsRecruitable(UnitInfo* unit, uint16_t team, uint16_t task_priority) {
     bool result;
 
     if (unit->team == team && unit->hits > 0 &&
-        (unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_SENTRY || unit->GetOrder() == ORDER_MOVE ||
-         unit->GetOrder() == ORDER_MOVE_TO_UNIT)) {
+        (unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_MOVE || unit->GetOrder() == ORDER_MOVE_TO_UNIT)) {
         result = Task_IsUnitReleased(unit, task_priority);
 
     } else {

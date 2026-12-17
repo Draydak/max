@@ -803,8 +803,7 @@ void TaskStealthOperation::ClearSiteToSabotage(UnitInfo& unit) {
                 UnitInfo* const blocker =
                     Access_GetTeamUnit(site.x, site.y, m_team, MOBILE_SEA_UNIT | MOBILE_LAND_UNIT);
 
-                if (blocker && blocker->GetUnitType() != COMMANDO &&
-                    (blocker->GetOrder() == ORDER_AWAIT || blocker->GetOrder() == ORDER_SENTRY) &&
+                if (blocker && blocker->GetUnitType() != COMMANDO && blocker->GetOrder() == ORDER_AWAIT &&
                     Task_IsReadyToTakeOrders(blocker)) {
                     const int32_t distance = Access_GetSquaredDistance(&unit, site);
 

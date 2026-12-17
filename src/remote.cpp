@@ -74,6 +74,7 @@ struct Packet23Data {
     uint8_t state;
     uint8_t prior_orders;
     uint8_t prior_state;
+    uint8_t status_bits;
     bool disabled_reaction_fire;
     uint32_t parent_unit_id;
     int16_t move_to_grid_x;
@@ -1318,6 +1319,7 @@ void Remote_NetErrorUnitInfoOutOfSync(UnitInfo* unit, NetPacket& packet) {
               static_cast<int>(data.prior_orders));
     AILOG_LOG(log, " prior state   {}, {}", static_cast<int>(unit->GetPriorOrderState()),
               static_cast<int>(data.prior_state));
+    AILOG_LOG(log, " status bits   {:#x}, {:#x}", unit->GetStatusBits(), data.status_bits);
     AILOG_LOG(log, " grid x        {}, {}", unit->grid_x, data.grid_x);
     AILOG_LOG(log, " grid y        {}, {}", unit->grid_y, data.grid_y);
 
@@ -2820,6 +2822,7 @@ void Remote_CreateNetPacket_23(UnitInfo* unit, NetPacket& packet) {
     packet << unit->shots;
     packet << unit->storage;
     packet << unit->ammo;
+    packet << unit->GetStatusBits();
 }
 
 void Remote_ProcessNetPacket_23(struct Packet23Data& data, NetPacket& packet) {
@@ -2867,6 +2870,7 @@ void Remote_ProcessNetPacket_23(struct Packet23Data& data, NetPacket& packet) {
     local >> data.shots;
     local >> data.storage;
     local >> data.ammo;
+    local >> data.status_bits;
 }
 
 void Remote_SendNetPacket_23(UnitInfo* unit) {

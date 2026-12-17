@@ -2703,9 +2703,6 @@ bool GameManager_ProcessPopupMenuInput(int32_t key) {
     }
 
     switch (GameManager_SelectedUnit->GetOrder()) {
-        case ORDER_SENTRY: {
-        } break;
-
         case ORDER_MOVE:
         case ORDER_MOVE_TO_UNIT:
         case ORDER_MOVE_TO_ATTACK: {
@@ -3318,7 +3315,7 @@ bool GameManager_IsUnitNextToPosition(UnitInfo* unit, int32_t grid_x, int32_t gr
 bool GameManager_IsInteractable(UnitInfo* unit) {
     bool result;
 
-    if (unit->GetOrder() == ORDER_SENTRY || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
+    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
         unit->GetOrder() == ORDER_EXPLODE || unit->GetOrderState() == ORDER_STATE_DESTROY ||
         unit->GetOrderState() == ORDER_STATE_READY_TO_EXECUTE_ORDER) {
         result = false;
@@ -7730,11 +7727,15 @@ SmartString GameManager_GetUnitStatusMessage(UnitInfo* unit) {
             message.Sprintf(25, _(45e4), unit->disabled_turns_remaining);
         }
 
-    } else {
-        message = GameManager_OrderStatusMessages[unit->GetOrder()];
+    } else if (unit->IsOnSentry()) {
+        message = GameManager_OrderStatusMessages[ORDER_SENTRY];
 
-        if ((unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_MOVE) &&
-            unit->team == GameManager_PlayerTeam) {
+    } else {
+        const UnitOrderType order = unit->GetDisplayedOrder();
+
+        message = GameManager_OrderStatusMessages[order];
+
+        if ((order == ORDER_AWAIT || order == ORDER_MOVE) && unit->team == GameManager_PlayerTeam) {
             if (unit->auto_survey) {
                 message = _(2a38);
             }
@@ -8109,6 +8110,9 @@ void GameManager_PlayUnitStatusVoice(UnitInfo* unit) {
         } else if (unit->GetOrder() == ORDER_MOVE_TO_ATTACK) {
             ResourceManager_GetSoundManager().PlayVoice(V_M196, V_F198);
 
+        } else if (unit->IsOnSentry() && (unit->flags & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT))) {
+            ResourceManager_GetSoundManager().PlayVoice(V_M158, V_F158);
+
         } else if ((unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_MOVE) && unit->GetLayingState() == 2) {
             ResourceManager_GetSoundManager().PlayVoice(V_M181, V_F182);
 
@@ -8117,10 +8121,6 @@ void GameManager_PlayUnitStatusVoice(UnitInfo* unit) {
 
         } else if (unit->GetOrder() == ORDER_CLEAR) {
             ResourceManager_GetSoundManager().PlayVoice(V_M171, V_F171);
-
-        } else if (unit->GetOrder() == ORDER_SENTRY &&
-                   (unit->flags & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT))) {
-            ResourceManager_GetSoundManager().PlayVoice(V_M158, V_F158);
 
         } else if (unit->GetOrder() == ORDER_BUILD) {
             if (unit->GetOrderState() == ORDER_STATE_BUILDING_READY) {

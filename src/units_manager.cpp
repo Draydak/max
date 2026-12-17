@@ -132,6 +132,7 @@ static bool UnitsManager_IsFactory(ResourceID unit_type);
 static void UnitsManager_ClearDelayedReaction(SmartList<UnitInfo>* units);
 static void UnitsManager_ClearDelayedReactions();
 static void UnitsManager_PerformAutoSurvey(UnitInfo* unit);
+static void UnitsManager_AnimateAtRest(UnitInfo* unit);
 static void UnitsManager_DeployMasterBuilder(UnitInfo* unit);
 static bool UnitsManager_PursueEnemy(UnitInfo* unit);
 static bool UnitsManager_InitUnitMove(UnitInfo* unit);
@@ -397,8 +398,8 @@ void UnitsManager_Popup_OnClick_Sentry(ButtonID bid, UnitInfo* unit) {
         Remote_SendNetPacket_38(unit);
     }
 
-    if (unit->GetOrder() == ORDER_SENTRY) {
-        UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+    if (unit->IsOnSentry()) {
+        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_INACTIVE);
         GameManager_UpdateInfoDisplay(unit);
 
     } else {
@@ -540,8 +541,8 @@ void UnitsManager_Popup_OnClick_Manual(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
     unit->disabled_reaction_fire = !unit->disabled_reaction_fire;
 
-    if (unit->GetOrder() == ORDER_SENTRY) {
-        UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+    if (unit->IsOnSentry()) {
+        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_INACTIVE);
     }
 
     GameManager_UpdateInfoDisplay(unit);
@@ -576,7 +577,7 @@ void UnitsManager_Popup_InitCommons(UnitInfo* unit, struct PopupButtons* buttons
 
     if (unit->flags & SENTRY_UNIT) {
         if (unit->GetUnitType() != COMMANDO) {
-            if (unit->GetOrder() == ORDER_SENTRY) {
+            if (unit->IsOnSentry()) {
                 UnitsManager_RegisterButton(buttons, true, _(0cf6), '8', &UnitsManager_Popup_OnClick_Sentry);
 
             } else if (unit->GetOrder() == ORDER_AWAIT) {
@@ -598,8 +599,8 @@ void UnitsManager_Popup_OnClick_Auto(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
     unit->auto_survey = !unit->auto_survey;
 
-    if (unit->GetOrder() == ORDER_SENTRY) {
-        UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+    if (unit->IsOnSentry()) {
+        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_INACTIVE);
     }
 
     if (unit->auto_survey) {
@@ -1547,9 +1548,9 @@ bool UnitsManager_IsEngaged(UnitInfo* unit) {
     return unit->AreTherePins() || UnitsManager_IsEngagedByInfiltrator(unit);
 }
 
-/* The one rule for the passenger of a load: a living unit of the loader's team at await, at sentry or at a stopped
- * move, which no other air transport lifts. The cursor and the computers order a load by it, and a lift asks it again
- * until it takes the passenger.
+/* The one rule for the passenger of a load: a living unit of the loader's team at await or at a stopped move, which no
+ * other air transport lifts. The cursor and the computers order a load by it, and a lift asks it again until it takes
+ * the passenger.
  */
 bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* passenger) {
     const UnitOrderType order = passenger->GetOrder();
@@ -1558,9 +1559,8 @@ bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* pas
     if (passenger->team != loader->team || !UnitsManager_IsLiving(passenger)) {
         result = false;
 
-    } else if (order == ORDER_AWAIT || order == ORDER_SENTRY ||
-               ((order == ORDER_MOVE || order == ORDER_MOVE_TO_UNIT) &&
-                passenger->GetOrderState() == ORDER_STATE_EXECUTING_ORDER)) {
+    } else if (order == ORDER_AWAIT || ((order == ORDER_MOVE || order == ORDER_MOVE_TO_UNIT) &&
+                                        passenger->GetOrderState() == ORDER_STATE_EXECUTING_ORDER)) {
         result = Access_GetActiveLoader(passenger, loader) == nullptr;
 
     } else {
@@ -2694,8 +2694,9 @@ SmartPointer<UnitInfo> UnitsManager_DeployUnit(ResourceID unit_type, uint16_t te
             case ARTYTRRT:
             case ANTIMSSL:
             case RADAR: {
-                unit->SetOrder(ORDER_SENTRY);
+                unit->SetOrder(ORDER_AWAIT);
                 unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
+                unit->SetSentry(true);
             } break;
 
             case POWERSTN:
@@ -2881,6 +2882,22 @@ void UnitsManager_PerformAutoSurvey(UnitInfo* unit) {
     }
 }
 
+/* An animated unit on sentry cycles its frames, any other unit at rest bobs.
+ */
+void UnitsManager_AnimateAtRest(UnitInfo* unit) {
+    if (unit->IsOnSentry() && (unit->flags & ANIMATED) && ResourceManager_GetSettings()->GetNumericValue("effects")) {
+        if (unit->GetImageIndex() + 1 <= unit->image_index_max) {
+            unit->DrawSpriteFrame(unit->GetImageIndex() + 1);
+
+        } else {
+            unit->DrawSpriteFrame(unit->image_base);
+        }
+
+    } else {
+        unit->Animate();
+    }
+}
+
 void UnitsManager_ProcessOrderAwait(UnitInfo* unit) {
     if (unit->GetUnitType() != ROAD && unit->GetUnitType() != WTRPLTFM) {
         switch (unit->GetOrderState()) {
@@ -2892,12 +2909,12 @@ void UnitsManager_ProcessOrderAwait(UnitInfo* unit) {
                 }
 
                 UnitsManager_PerformAutoSurvey(unit);
-                unit->Animate();
+                UnitsManager_AnimateAtRest(unit);
             } break;
 
             case ORDER_STATE_READY_TO_EXECUTE_ORDER: {
                 UnitsManager_PerformAutoSurvey(unit);
-                unit->Animate();
+                UnitsManager_AnimateAtRest(unit);
             } break;
 
             case ORDER_STATE_CLEAR_PATH: {
@@ -2915,7 +2932,7 @@ void UnitsManager_ProcessOrderAwait(UnitInfo* unit) {
                 }
 
                 UnitsManager_PerformAutoSurvey(unit);
-                unit->Animate();
+                UnitsManager_AnimateAtRest(unit);
             } break;
         }
     }
@@ -3340,18 +3357,11 @@ void UnitsManager_ProcessOrderClear(UnitInfo* unit) {
     }
 }
 
+/* The sentry switch: on at EXECUTING_ORDER, off at INACTIVE, then the order beneath goes on.
+ */
 void UnitsManager_ProcessOrderSentry(UnitInfo* unit) {
-    if ((unit->flags & ANIMATED) && ResourceManager_GetSettings()->GetNumericValue("effects")) {
-        if (unit->GetImageIndex() + 1 <= unit->image_index_max) {
-            unit->DrawSpriteFrame(unit->GetImageIndex() + 1);
-
-        } else {
-            unit->DrawSpriteFrame(unit->image_base);
-        }
-
-    } else {
-        unit->Animate();
-    }
+    unit->SetSentry(unit->GetOrderState() != ORDER_STATE_INACTIVE);
+    unit->RestoreOrders();
 }
 
 void UnitsManager_ProcessOrderLand(UnitInfo* unit) {
@@ -5057,7 +5067,7 @@ bool UnitsManager_ShouldAttack(UnitInfo* unit1, UnitInfo* unit2) {
                 result = true;
 
             } else {
-                if (GameManager_PlayMode == PLAY_MODE_TURN_BASED || unit1->GetOrder() == ORDER_SENTRY) {
+                if (GameManager_PlayMode == PLAY_MODE_TURN_BASED || unit1->IsOnSentry()) {
                     result = true;
 
                 } else if (UnitsManager_TeamInfo[unit1->team].finished_turn &&
@@ -5423,7 +5433,7 @@ int32_t UnitsManager_GetReactionDamage(UnitInfo* reactor, UnitInfo* target) {
     }
 
     if (UnitsManager_TeamInfo[reactor->team].team_type != TEAM_TYPE_COMPUTER &&
-        GameManager_PlayMode != PLAY_MODE_TURN_BASED && reactor->GetOrder() != ORDER_SENTRY &&
+        GameManager_PlayMode != PLAY_MODE_TURN_BASED && !reactor->IsOnSentry() &&
         !(UnitsManager_TeamInfo[reactor->team].finished_turn && GameManager_PlayMode == PLAY_MODE_UNKNOWN) &&
         target->shots == 0) {
         return 0;

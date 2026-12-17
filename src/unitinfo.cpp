@@ -115,6 +115,7 @@ UnitInfo::UnitInfo()
       state(ORDER_STATE_INIT),
       prior_orders(ORDER_AWAIT),
       prior_state(ORDER_STATE_INIT),
+      status_bits(0),
       move_to_grid_x(0),
       move_to_grid_y(0),
       fire_on_grid_x(0),
@@ -204,6 +205,7 @@ UnitInfo::UnitInfo(ResourceID unit_type, uint16_t team, uint32_t id, uint8_t ang
       state(ORDER_STATE_EXECUTING_ORDER),
       prior_orders(ORDER_AWAIT),
       prior_state(ORDER_STATE_EXECUTING_ORDER),
+      status_bits(0),
       move_to_grid_x(0),
       move_to_grid_y(0),
       fire_on_grid_x(0),
@@ -352,6 +354,7 @@ UnitInfo::UnitInfo(const UnitInfo& other)
       state(other.state),
       prior_orders(other.prior_orders),
       prior_state(other.prior_state),
+      status_bits(other.status_bits),
       move_to_grid_x(other.move_to_grid_x),
       move_to_grid_y(other.move_to_grid_y),
       fire_on_grid_x(other.fire_on_grid_x),
@@ -2415,6 +2418,18 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
     file.Read(prior_orders);
     file.Read(prior_state);
 
+    if (file.GetFormat() == SmartFileFormat::V70) {
+        if (orders == ORDER_SENTRY) {
+            orders = ORDER_AWAIT;
+            status_bits |= STATUS_SENTRY;
+        }
+
+        if (prior_orders == ORDER_SENTRY) {
+            prior_orders = ORDER_AWAIT;
+            status_bits |= STATUS_SENTRY;
+        }
+    }
+
 #if !defined(NDEBUG)
     is_stack_top_in_slot = prior_orders != orders;
 
@@ -2554,6 +2569,10 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
 
     ai_state_bits &= ~(AI_STATE_MOVE_FINISHED_REMINDER | AI_STATE_RETREAT_REMINDER);
 
+    if (file.GetFormat() != SmartFileFormat::V70) {
+        file.Read(status_bits);
+    }
+
     if (build_rate == 0) {
         build_rate = 1;
     }
@@ -2671,6 +2690,7 @@ void UnitInfo::FileSave(SmartFileWriter& file) noexcept {
     file.Write(disabled_reaction_fire);
     file.Write(auto_survey);
     file.Write(ai_state_bits);
+    file.Write(status_bits);
     file.WriteObject(&*path);
     file.Write(connectors);
     file.WriteObject(&*base_values);
@@ -3301,11 +3321,22 @@ int32_t UnitInfo::GetLayingState() const { return laying_state; }
 
 void UnitInfo::SetLayingState(int32_t state) { laying_state = state; }
 
+uint8_t UnitInfo::GetStatusBits() const noexcept { return status_bits; }
+
+void UnitInfo::SetSentry(bool sentry) noexcept {
+    if (sentry) {
+        status_bits |= STATUS_SENTRY;
+
+    } else {
+        status_bits &= ~STATUS_SENTRY;
+    }
+}
+
 bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
     bool result;
 
     // an engaged unit keeps its cell and its order, the mover has to treat it as a blocker
-    if ((orders == ORDER_AWAIT || orders == ORDER_SENTRY || orders == ORDER_MOVE) && !UnitsManager_IsEngaged(this)) {
+    if ((orders == ORDER_AWAIT || orders == ORDER_MOVE) && !UnitsManager_IsEngaged(this)) {
         if (speed > 0 || UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
             if (this->grid_x != grid_x || this->grid_y != grid_y) {
                 int32_t backup_grid_x = this->grid_x;
@@ -5035,6 +5066,7 @@ void UnitInfo::ChangeTeam(uint16_t target_team) {
     flags &= ~UnitsManager_TeamInfo[team].team_units->hash_team_id;
     team = target_team;
     auto_survey = false;
+    SetSentry(false);
     flags |= UnitsManager_TeamInfo[target_team].team_units->hash_team_id;
     color_cycling_lut = UnitsManager_TeamInfo[target_team].team_units->color_index_table;
 
