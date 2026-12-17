@@ -43,6 +43,7 @@ bool GameManager_LoadGame(int32_t save_slot, Color* palette_buffer);
 uint16_t GameManager_GetUnitsChecksum();
 void GameManager_NotifyEvent(UnitInfo* unit, int32_t event);
 void GameManager_SelectBuildSite(UnitInfo* unit);
+void GameManager_ManagePlayerAction();
 void GameManager_EnableMainMenu(UnitInfo* unit);
 void GameManager_DisableMainMenu();
 void GameManager_MenuDeleteFlic();

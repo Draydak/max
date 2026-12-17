@@ -359,7 +359,6 @@ static void GameManager_InitUnitsAndGameState();
 static bool GameManager_InitGame();
 static void GameManager_UpdateHumanPlayerCount();
 static void GameManager_MenuAnimateDisplayControls();
-static void GameManager_ManagePlayerAction();
 static bool GameManager_InitPopupButtons(UnitInfo* unit);
 static void GameManager_UpdateGridCenterOffset(bool minimap_zoom_state);
 static void GameManager_UpdatePanelButtons(uint16_t team);
@@ -2055,6 +2054,7 @@ void GameManager_GameLoopCleanup() {
     Hash_MapHash.Clear();
 
     GameManager_SelectedUnit = nullptr;
+    GameManager_TempTape = nullptr;
 
     ResourceManager_CargoMap = nullptr;
 
@@ -3438,6 +3438,7 @@ bool GameManager_LoadGame(int32_t save_slot, Color* palette_buffer) {
         ResourceManager_GetPathsManager().Clear();
 
         GameManager_LockedUnits.Clear();
+        GameManager_TempTape = nullptr;
 
         {
             const auto mission = ResourceManager_GetMissionManager()->GetMission();
@@ -3646,9 +3647,27 @@ void GameManager_SelectBuildSite(UnitInfo* unit) {
     GameManager_MenuUnitSelect(unit);
 }
 
+/* Ends the build site selection under way, whichever unit is selected. A selection held beneath a hit's explosion
+ * gives way to an await.
+ */
 void GameManager_ManagePlayerAction() {
-    if (GameManager_SelectedUnit != nullptr && GameManager_SelectedUnit->GetOrderState() == ORDER_STATE_SELECT_SITE) {
-        GameManager_SelectBuildSite(&*GameManager_SelectedUnit);
+    if (GameManager_TempTape != nullptr) {
+        SmartPointer<UnitInfo> unit(GameManager_TempTape->GetParent());
+
+        if (unit->GetOrderState() == ORDER_STATE_SELECT_SITE) {
+            GameManager_SelectBuildSite(&*unit);
+
+        } else {
+#if !defined(NDEBUG)
+            SDL_assert(unit->GetPriorOrderState() == ORDER_STATE_SELECT_SITE);
+#endif /* !defined(NDEBUG) */
+
+            UnitsManager_DestroyUnit(&*GameManager_TempTape, false);
+            GameManager_TempTape = nullptr;
+
+            unit->GetBuildList().Clear();
+            unit->SetOrderBeneath(ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+        }
     }
 }
 

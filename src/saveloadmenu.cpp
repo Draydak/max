@@ -590,11 +590,15 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
     return result;
 }
 
+/* Writes the game to a save file. A build site selection under way ends first, as a save holds no player's input.
+ */
 void SaveLoadMenu_Save(const char* file_name, const char* save_name, bool play_voice, bool backup) {
     SmartString filename{file_name};
     std::filesystem::path filepath;
     char team_types[PLAYER_TEAM_MAX - 1];
     uint32_t rng_seed;
+
+    GameManager_ManagePlayerAction();
 
     filepath = (ResourceManager_FilePathGamePref / filename.GetCStr()).lexically_normal();
 
