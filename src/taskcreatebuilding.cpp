@@ -154,7 +154,8 @@ bool TaskCreateBuilding::BuildRoad() {
 
     if (builder->GetUnitType() == ENGINEER && Task_IsReadyToTakeOrders(&*builder) && builder->speed == 0 &&
         (builder->grid_x != site.x || builder->grid_y != site.y)) {
-        if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= MASTER || builder->storage >= 26) {
+        if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_MASTER ||
+            builder->storage >= 26) {
             if (GameManager_IsActiveTurn(m_team)) {
                 if (builder->storage >= 2 &&
                     UnitsManager_IsBuildSiteAccessible(&*builder, ROAD, builder->grid_x, builder->grid_y,
