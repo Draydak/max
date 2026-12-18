@@ -4094,7 +4094,7 @@ void UnitsManager_BuildClearing(UnitInfo* unit, bool mode) {
     SmartList<UnitInfo> stranded_units;
 
     if ((unit_flags & (MOBILE_AIR_UNIT | MOBILE_LAND_UNIT | STATIONARY)) && !(unit->flags & HOVERING)) {
-        Access_DestroyGroundCovers(unit);
+        Access_DestroySurfaces(unit);
 
         if (unit->flags & BUILDING) {
             Access_FindUnitsOnInvalidTerrain(unit_grid_x, unit_grid_y, unit, &stranded_units);

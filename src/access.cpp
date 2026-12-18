@@ -1854,7 +1854,9 @@ void Access_DestroyUtilities(int32_t grid_x, int32_t grid_y, bool remove_slabs, 
     }
 }
 
-void Access_DestroyGroundCovers(UnitInfo* unit) {
+/* Destroys the roads, landing pads, water platforms and bridges in the cells of a destroyed unit.
+ */
+void Access_DestroySurfaces(UnitInfo* unit) {
     const int16_t unit_grid_x = unit->grid_x;
     const int16_t unit_grid_y = unit->grid_y;
     Point positions[4];
@@ -1880,7 +1882,7 @@ void Access_DestroyGroundCovers(UnitInfo* unit) {
         if (units) {
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-                // an exploding ground cover is cleared by its own explosion
+                // a road, landing pad, water platform or bridge that explodes is cleared by its own explosion
                 if (unit != it->Get() && (*it).GetOrderState() != ORDER_STATE_DESTROY) {
                     switch ((*it).GetUnitType()) {
                         case ROAD:
@@ -1925,7 +1927,7 @@ void Access_FindUnitsOnInvalidTerrain(int32_t grid_x, int32_t grid_y, const Unit
                 continue;
             }
 
-            // Skip terrain-modifying ground cover units (but not mines)
+            // Skip the roads, bridges, water platforms and landing pads that units stand on (but not mines)
             const ResourceID unit_type = unit->GetUnitType();
             if (unit_type == ROAD || unit_type == BRIDGE || unit_type == WTRPLTFM || unit_type == LANDPAD) {
                 continue;

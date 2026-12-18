@@ -826,23 +826,21 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
 }
 
 /* The team's repair shops, built or planned, other than the task's own. A planned shop counts before its builder sets
- * out, as a ring could not be cleared once a building stands in it. Landing pads are ground cover.
+ * out, as a ring could not be cleared once a building stands in it. Landing pads are stationary units like the other
+ * shops.
  */
 void TaskManageBuildings::FindShops(std::vector<Shop>& shops, TaskCreateBuilding* task) {
-    SmartList<UnitInfo>* const lists[] = {&UnitsManager_StationaryUnits, &UnitsManager_GroundCoverUnits};
-
     shops.clear();
 
-    for (SmartList<UnitInfo>* const list : lists) {
-        for (auto it = list->Begin(), it_end = list->End(); it != it_end; ++it) {
-            if ((*it).team == m_team && TaskManageBuildings_IsRepairShop((*it).GetUnitType())) {
-                Shop shop;
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == m_team && TaskManageBuildings_IsRepairShop((*it).GetUnitType())) {
+            Shop shop;
 
-                shop.unit_type = (*it).GetUnitType();
-                (*it).GetBounds(&shop.bounds);
+            shop.unit_type = (*it).GetUnitType();
+            (*it).GetBounds(&shop.bounds);
 
-                shops.push_back(shop);
-            }
+            shops.push_back(shop);
         }
     }
 
