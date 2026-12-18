@@ -193,7 +193,7 @@ static const char* const OrderLog_OrderNames[] = {
     "UPGRADE",
     "LAY_MINE",
     "MOVE_TO_ATTACK",
-    "HALT_BUILDING_2",
+    "BUILD_STARVED",
 };
 
 static_assert(std::size(OrderLog_OrderNames) == ORDER_COUNT_MAX);

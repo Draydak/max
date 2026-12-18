@@ -663,7 +663,7 @@ void Remote_Init() {
         switch (i) {
             case ORDER_17:
             case ORDER_DISABLE:
-            case ORDER_HALT_BUILDING_2: {
+            case ORDER_BUILD_STARVED: {
                 // unused order slots
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor0_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor0_Read;

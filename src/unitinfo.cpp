@@ -75,7 +75,7 @@ uint8_t UnitInfo_GetV70BuildStop(UnitOrderType order, UnitOrderStateType state) 
     if (order == ORDER_CANCEL_BUILD && state != ORDER_STATE_BUILD_CANCEL) {
         result = UnitInfo::STATUS_BUILD_STOPPED;
 
-    } else if (order == ORDER_HALT_BUILDING_2) {
+    } else if (order == ORDER_BUILD_STARVED) {
         result = UnitInfo::STATUS_BUILD_STARVED;
 
     } else {
@@ -3407,7 +3407,7 @@ UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
         result = ORDER_CANCEL_BUILD;
 
     } else if (IsBuildStarved()) {
-        result = ORDER_HALT_BUILDING_2;
+        result = ORDER_BUILD_STARVED;
 
     } else {
         result = orders == ORDER_SENTRY ? prior_orders : orders;
