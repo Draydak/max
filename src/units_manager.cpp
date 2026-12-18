@@ -1556,15 +1556,15 @@ bool UnitsManager_IsEngaged(UnitInfo* unit) {
     return unit->AreTherePins() || UnitsManager_IsEngagedByInfiltrator(unit);
 }
 
-/* The one rule for the passenger of a load: a living unit of the loader's team at await or at a stopped move, which no
- * other air transport lifts. The cursor and the computers order a load by it, and a lift asks it again until it takes
- * the passenger.
+/* The one rule for the passenger of a load: a living unit of the loader's team that is not disabled, at await or at a
+ * stopped move, which no other air transport lifts. The cursor and the computers order a load by it, and a lift asks
+ * it again until it takes the passenger.
  */
 bool UnitsManager_IsWaitingPassenger(const UnitInfo* loader, const UnitInfo* passenger) {
     const UnitOrderType order = passenger->GetOrder();
     bool result;
 
-    if (passenger->team != loader->team || !UnitsManager_IsLiving(passenger)) {
+    if (passenger->team != loader->team || !UnitsManager_IsLiving(passenger) || passenger->IsDisabled()) {
         result = false;
 
     } else if (order == ORDER_AWAIT || ((order == ORDER_MOVE || order == ORDER_MOVE_TO_UNIT) &&
