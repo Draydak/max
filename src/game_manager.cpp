@@ -8027,7 +8027,7 @@ void GameManager_DrawBuilderUnitStatusMessage(UnitInfo* unit) {
 
         SDL_assert(build_list.GetCount() > 0);
 
-        if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+        if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->IsBuildSuspended()) {
             string.Sprintf(200, _(cdf8), ResourceManager_GetUnit(*build_list[0]).GetSingularName().data(),
                            unit->build_time);
 
@@ -8159,7 +8159,7 @@ void GameManager_DrawUnitStatusMessage(UnitInfo* unit) {
     }
 
     if (unit->GetOrder() == ORDER_BUILD || unit->GetOrder() == ORDER_CLEAR || unit->GetOrder() == ORDER_HALT_BUILDING ||
-        unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+        unit->IsBuildSuspended()) {
         GameManager_DrawBuilderUnitStatusMessage(unit);
     }
 }

@@ -118,6 +118,8 @@ public:
     static constexpr uint8_t STATUS_SENTRY = 0x01;
     static constexpr uint8_t STATUS_POWER = 0x02;
     static constexpr uint8_t STATUS_DISABLED = 0x04;
+    static constexpr uint8_t STATUS_BUILD_STOPPED = 0x08;
+    static constexpr uint8_t STATUS_BUILD_STARVED = 0x10;
 
     // id of units that are not in the unit hash
     static constexpr uint32_t NO_ID = UINT32_MAX;
@@ -308,6 +310,19 @@ public:
                (unit->state == ORDER_STATE_STORE || unit->state == ORDER_STATE_BUILDING_READY);
     }
 
+    // the owner stopped the build, the factory keeps its build list and the turns left until the owner starts it
+    [[nodiscard]] bool IsBuildStopped() const noexcept {
+        return orders == ORDER_AWAIT && (status_bits & STATUS_BUILD_STOPPED);
+    }
+
+    // the economy stopped the build for want of materials, power or workers, and starts it again once they suffice
+    [[nodiscard]] bool IsBuildStarved() const noexcept {
+        return orders == ORDER_AWAIT && (status_bits & STATUS_BUILD_STARVED);
+    }
+
+    // a build stopped partway, by the owner or by the economy
+    [[nodiscard]] bool IsBuildSuspended() const noexcept { return IsBuildStopped() || IsBuildStarved(); }
+
     // disabled by an infiltrator or a derelict, on the map or in a holder
     [[nodiscard]] bool IsDisabled() const noexcept { return (status_bits & STATUS_DISABLED) != 0; }
 
@@ -352,7 +367,8 @@ public:
     }
 
     // the order as the status line shows it: an order that the disable holds as the disable, a sentry switch by the
-    // order that it goes back to, a building with a power switch at rest by its power
+    // order that it goes back to, a stopped build by the halt of the owner or of the economy, a building with a power
+    // switch at rest by its power
     [[nodiscard]] UnitOrderType GetDisplayedOrder() const noexcept;
 
     // switched on, its production goes into the complex

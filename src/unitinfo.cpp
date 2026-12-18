@@ -58,11 +58,30 @@ const uint8_t UnitInfo::ExpResearchTopics[] = {RESEARCH_TOPIC_ATTACK, RESEARCH_T
 static void UnitInfo_BuildList_FileLoad(SmartObjectArray<ResourceID>* build_list, SmartFileReader& file);
 static void UnitInfo_BuildList_FileSave(SmartObjectArray<ResourceID>* build_list, SmartFileWriter& file);
 static bool UnitInfo_IsPowerOrderAtRest(UnitOrderType order, UnitOrderStateType state);
+static uint8_t UnitInfo_GetV70BuildStop(UnitOrderType order, UnitOrderStateType state);
 
 /* A V70 power order that holds the building's power instead of switching it.
  */
 bool UnitInfo_IsPowerOrderAtRest(UnitOrderType order, UnitOrderStateType state) {
     return (order == ORDER_POWER_ON || order == ORDER_POWER_OFF) && state != ORDER_STATE_INIT;
+}
+
+/* The status bit of a V70 order that holds a stopped build, 0 for any other order.
+ */
+uint8_t UnitInfo_GetV70BuildStop(UnitOrderType order, UnitOrderStateType state) {
+    uint8_t result;
+
+    if (order == ORDER_HALT_BUILDING && state != ORDER_STATE_BUILD_CANCEL) {
+        result = UnitInfo::STATUS_BUILD_STOPPED;
+
+    } else if (order == ORDER_HALT_BUILDING_2) {
+        result = UnitInfo::STATUS_BUILD_STARVED;
+
+    } else {
+        result = 0;
+    }
+
+    return result;
 }
 
 void UnitInfo_BuildList_FileLoad(SmartObjectArray<ResourceID>* build_list, SmartFileReader& file) {
@@ -1417,7 +1436,7 @@ void UnitInfo::RemoveInTransitUnitFromMapHash() {
 void UnitInfo::BuildOrder() {
     ORDER_LOG_BUILD_ORDER(this);
 
-    if (orders != ORDER_HALT_BUILDING && orders != ORDER_HALT_BUILDING_2) {
+    if (orders != ORDER_HALT_BUILDING && !IsBuildSuspended()) {
         build_time = BuildMenu_GetTurnsToBuild(GetConstructedUnitType(), team);
     }
 
@@ -2477,6 +2496,21 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
             prior_orders = ORDER_AWAIT;
             prior_state = ORDER_STATE_EXECUTING_ORDER;
         }
+
+        const uint8_t build_stop = UnitInfo_GetV70BuildStop(orders, state);
+        const uint8_t prior_build_stop = UnitInfo_GetV70BuildStop(prior_orders, prior_state);
+
+        if (build_stop) {
+            status_bits |= build_stop;
+            orders = ORDER_AWAIT;
+            state = ORDER_STATE_EXECUTING_ORDER;
+        }
+
+        if (prior_build_stop) {
+            status_bits |= prior_build_stop;
+            prior_orders = ORDER_AWAIT;
+            prior_state = ORDER_STATE_EXECUTING_ORDER;
+        }
     }
 
 #if !defined(NDEBUG)
@@ -2874,6 +2908,7 @@ void UnitInfo::StartBuilding() {
         complex->power -= Cargo_GetPowerConsumptionRate(unit_type);
         complex->workers -= Cargo_GetLifeConsumptionRate(unit_type);
 
+        status_bits &= ~(STATUS_BUILD_STOPPED | STATUS_BUILD_STARVED);
         state = ORDER_STATE_EXECUTING_ORDER;
         ORDER_LOG_WRITE_HERE(this);
 
@@ -3366,6 +3401,12 @@ UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
 
     if (IsHeldByDisable()) {
         result = ORDER_DISABLE;
+
+    } else if (IsBuildStopped()) {
+        result = ORDER_HALT_BUILDING;
+
+    } else if (IsBuildStarved()) {
+        result = ORDER_HALT_BUILDING_2;
 
     } else {
         result = orders == ORDER_SENTRY ? prior_orders : orders;
@@ -4460,16 +4501,21 @@ void UnitInfo::CancelBuilding() {
         if (orders == ORDER_BUILD) {
             Cargo_RemoveNetProduction(this);
 
+            status_bits &= ~(STATUS_BUILD_STOPPED | STATUS_BUILD_STARVED);
+
             if (state == ORDER_STATE_BUILD_CANCEL) {
-                orders = ORDER_HALT_BUILDING;
+                status_bits |= STATUS_BUILD_STOPPED;
 
             } else {
-                orders = ORDER_HALT_BUILDING_2;
+                status_bits |= STATUS_BUILD_STARVED;
             }
 
+            orders = ORDER_AWAIT;
             state = ORDER_STATE_EXECUTING_ORDER;
 
         } else {
+            status_bits &= ~(STATUS_BUILD_STOPPED | STATUS_BUILD_STARVED);
+
             orders = ORDER_AWAIT;
             state = ORDER_STATE_EXECUTING_ORDER;
 

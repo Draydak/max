@@ -662,7 +662,8 @@ void Remote_Init() {
     for (int32_t i = 0; i < ORDER_COUNT_MAX; ++i) {
         switch (i) {
             case ORDER_17:
-            case ORDER_DISABLE: {
+            case ORDER_DISABLE:
+            case ORDER_HALT_BUILDING_2: {
                 // unused order slots
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor0_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor0_Read;
@@ -679,8 +680,7 @@ void Remote_Init() {
             case ORDER_HALT_BUILDING:
             case ORDER_AWAIT_SCALING:
             case ORDER_AWAIT_TAPE_POSITIONING:
-            case ORDER_LAY_MINE:
-            case ORDER_HALT_BUILDING_2: {
+            case ORDER_LAY_MINE: {
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor1_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor1_Read;
             } break;

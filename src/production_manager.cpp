@@ -799,8 +799,7 @@ bool ProductionManager_UpdateIndustryOrders(const uint16_t team, Complex* const 
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
          it != it_end && manager.total.raw > 0; ++it) {
-        if ((*it).GetComplex() == complex && (*it).GetOrder() == ORDER_HALT_BUILDING_2 && !(*it).IsDisabled() &&
-            (*it).storage == 0 &&
+        if ((*it).GetComplex() == complex && (*it).IsBuildStarved() && !(*it).IsDisabled() && (*it).storage == 0 &&
             Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate()) <= manager.total.raw &&
             Cargo_GetLifeConsumptionRate((*it).GetUnitType()) <= manager.total.life &&
             manager.CheckPowerNeed(Cargo_GetPowerConsumptionRate((*it).GetUnitType()))) {

@@ -736,7 +736,8 @@ void UnitsManager_Popup_InitBuilders(UnitInfo* unit, struct PopupButtons* button
 bool UnitsManager_Popup_IsNever(UnitInfo* unit) { return false; }
 
 bool UnitsManager_Popup_IsReady(UnitInfo* unit) {
-    return (unit->GetOrder() == ORDER_AWAIT && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER) ||
+    return (unit->GetOrder() == ORDER_AWAIT && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER &&
+            !unit->IsBuildSuspended()) ||
            (unit->GetOrder() == ORDER_IDLE && unit->GetOrderState() == ORDER_STATE_BUILDING_READY);
 }
 
@@ -880,7 +881,7 @@ void UnitsManager_Popup_InitFactories(UnitInfo* unit, struct PopupButtons* butto
     } else {
         UnitsManager_RegisterButton(buttons, false, _(7b6d), '1', &UnitsManager_Popup_OnClick_Build);
 
-        if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+        if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->IsBuildSuspended()) {
             UnitsManager_RegisterButton(buttons, false, _(cced), '2', &UnitsManager_Popup_OnClick_StartBuild);
 
         } else if (unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL &&
@@ -3767,10 +3768,6 @@ void UnitsManager_ProcessOrder(UnitInfo* unit) {
         case ORDER_MOVE_TO_ATTACK: {
             UnitsManager_ProcessOrderMove(unit);
         } break;
-
-        case ORDER_HALT_BUILDING_2: {
-            UnitsManager_ProcessOrderHaltBuilding(unit);
-        } break;
     }
 }
 
@@ -4873,7 +4870,7 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
             } else if (!parent->IsHoldingFinishedUnit()) {
                 do {
                     parent->CancelBuilding();
-                } while (parent->GetOrder() == ORDER_HALT_BUILDING);
+                } while (parent->IsBuildStopped());
 
                 if (!(parent->flags & STATIONARY)) {
                     unit->SetOrder(ORDER_AWAIT);

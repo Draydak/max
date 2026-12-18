@@ -79,8 +79,9 @@
  * address of the outermost order API call or order setter that wrote the unit last in the tick, 0 when the write
  * bypassed the hooked functions. The anchor comment gives the runtime address of OrderLog_GameStart() to relocate
  * writer addresses for addr2line. flags and status are hexadecimal, status holds the status bits of the unit (1
- * sentry, 2 power, 4 disabled). parent is -1 without a parent. The unit lists of the LISTED_TWICE kind are 0 mobile
- * land and sea, 1 mobile air, 2 stationary, 3 ground cover, 4 particles.
+ * sentry, 2 power, 4 disabled, 8 build stopped by the owner, 10 build stopped by the economy). parent is -1 without
+ * a parent. The unit lists of the LISTED_TWICE kind are 0 mobile land and sea, 1 mobile air, 2 stationary, 3 ground
+ * cover, 4 particles.
  *
  * ai_log.txt starts the entries of each tick with a "# tick N" line, N matching the records of that tick here.
  */

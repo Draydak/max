@@ -1109,7 +1109,7 @@ void ReportMenu::UpdateSelectedUnitStatus(UnitInfo* unit, WindowInfo* window, in
     width -= 40;
 
     if (unit->GetOrder() == ORDER_BUILD || unit->GetOrder() == ORDER_CLEAR || unit->GetOrder() == ORDER_HALT_BUILDING ||
-        unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+        unit->IsBuildSuspended()) {
         if (unit->GetUnitType() == BULLDOZR) {
             string.Sprintf(80, _(138d), unit->build_time);
 
@@ -1121,7 +1121,7 @@ void ReportMenu::UpdateSelectedUnitStatus(UnitInfo* unit, WindowInfo* window, in
 
             SDL_assert(build_list.GetCount() > 0);
 
-            if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+            if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->IsBuildSuspended()) {
                 string.Sprintf(200, _(abea), ResourceManager_GetUnit(*build_list[0]).GetSingularName().data(),
                                unit->build_time);
 
