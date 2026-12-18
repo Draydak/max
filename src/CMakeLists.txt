@@ -27,7 +27,6 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/units_manager.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/teamunits.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/window_manager.cpp
-	${CMAKE_CURRENT_SOURCE_DIR}/resourcetable.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/gamesetup.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/resource_manager.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/world.cpp
@@ -138,6 +137,8 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/ailog.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/logwriter.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/attack_census.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/kill_log.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/base_circles.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/order_log.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/reminders.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/unitevents.cpp
@@ -170,7 +171,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/spottedunit.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/circumferencewalker.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/zonewalker.cpp	
-	${CMAKE_CURRENT_SOURCE_DIR}/threatmap.cpp	
+	${CMAKE_CURRENT_SOURCE_DIR}/threatmodel.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/terraindistancefield.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/pathrequest.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskpathrequest.cpp

@@ -138,7 +138,7 @@ bool AssetExporter_Run(const std::filesystem::path& output_dir) {
     int32_t simple_count = 0;
     int32_t big_count = 0;
 
-    for (uint16_t raw_id = MOVEPT; raw_id < MEM_END; ++raw_id) {
+    for (uint16_t raw_id = UNIT_END; raw_id < MEM_END; ++raw_id) {
         const auto id = static_cast<ResourceID>(raw_id);
         const char* name = ResourceManager_GetResourceID(id);
         const uint32_t data_size = ResourceManager_GetResourceSize(id);

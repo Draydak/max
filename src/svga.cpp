@@ -47,7 +47,8 @@ static Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds);
 static void Svga_CorrectAspectRatio(SDL_DisplayMode* display_mode);
 static void Svga_RefreshSystemPalette(bool force);
 
-static const bool SVGA_NO_TEXTURE_UPDATE = true;
+/* the frame code reads and writes 32 bit 0xAARRGGBB pixels */
+static const SDL_PixelFormat SVGA_FRAME_PIXEL_FORMAT = SDL_PIXELFORMAT_ARGB8888;
 
 static SDL_Window* sdlWindow;
 static SDL_Renderer* sdlRenderer;
@@ -79,7 +80,6 @@ static int32_t Svga_ScaleQuality;
 static int32_t Svga_DisplayIndex;
 static SDL_DisplayID Svga_DisplayID;
 static int32_t Svga_DisplayRefreshRate;
-static SDL_PixelFormat Svga_DisplayPixelFormat;
 
 struct SvgaTrueColorLayer {
     int32_t win_id;
@@ -342,7 +342,6 @@ Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds) {
         SDL_Log("SDL_GetCurrentDisplayMode failed: %s.", SDL_GetError());
 
         display_mode.refresh_rate = SVGA_DEFAULT_REFRESH_RATE;
-        display_mode.format = SDL_PIXELFORMAT_XRGB8888;
         display_mode.w = SVGA_DEFAULT_WIDTH;
         display_mode.h = SVGA_DEFAULT_HEIGHT;
     }
@@ -354,11 +353,9 @@ Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds) {
             Svga_DisplayRefreshRate = max_frame_rate;
 
         } else {
-            Svga_DisplayRefreshRate = detected_display_mode->refresh_rate;
+            Svga_DisplayRefreshRate = display_mode.refresh_rate;
         }
     }
-
-    Svga_DisplayPixelFormat = detected_display_mode->format;
 
     Svga_ScreenMode = settings->GetNumericValue("screen_mode");
     Svga_ScaleQuality = settings->GetNumericValue("scale_quality");
@@ -972,30 +969,21 @@ static inline void svga_stage_rgb_to_texture(const SDL_Rect* bounds) {
         return;
     }
 
-    if (SVGA_NO_TEXTURE_UPDATE) {
-        Uint32* source_pixels = &((Uint32*)sdlWindowSurface->pixels)[bounds->x + sdlWindowSurface->w * bounds->y];
-        void* target_pixels = nullptr;
-        int32_t target_pitch = 0;
+    Uint32* source_pixels = &((Uint32*)sdlWindowSurface->pixels)[bounds->x + sdlWindowSurface->w * bounds->y];
+    void* target_pixels = nullptr;
+    int32_t target_pitch = 0;
 
-        if (SDL_LockTexture(sdlTexture, bounds, &target_pixels, &target_pitch)) {
-            for (int32_t h = 0; h < bounds->h; ++h) {
-                SDL_memcpy(target_pixels, source_pixels, bounds->w * sizeof(Uint32));
-                source_pixels += sdlWindowSurface->w;
-                target_pixels = &(static_cast<Uint32*>(target_pixels)[target_pitch / sizeof(Uint32)]);
-            }
-
-            SDL_UnlockTexture(sdlTexture);
-
-        } else {
-            SDL_Log("SDL_LockTexture failed: %s.", SDL_GetError());
+    if (SDL_LockTexture(sdlTexture, bounds, &target_pixels, &target_pitch)) {
+        for (int32_t h = 0; h < bounds->h; ++h) {
+            SDL_memcpy(target_pixels, source_pixels, bounds->w * sizeof(Uint32));
+            source_pixels += sdlWindowSurface->w;
+            target_pixels = &(static_cast<Uint32*>(target_pixels)[target_pitch / sizeof(Uint32)]);
         }
+
+        SDL_UnlockTexture(sdlTexture);
 
     } else {
-        if (!SDL_UpdateTexture(sdlTexture, bounds,
-                               &((Uint32*)sdlWindowSurface->pixels)[bounds->x + sdlPaletteSurface->pitch * bounds->y],
-                               sdlWindowSurface->pitch)) {
-            SDL_Log("SDL_UpdateTexture failed: %s.", SDL_GetError());
-        }
+        SDL_Log("SDL_LockTexture failed: %s.", SDL_GetError());
     }
 }
 

@@ -38,10 +38,12 @@ add_executable(
     ../src/smartfile.cpp
     smartobjectarray.cpp
     smartstring.cpp
+    utf8.cpp
+    ../src/utf8.cpp
 )
 
 if(NOT BUILD_SHARED_LIBS)
-	target_link_options(max_tests PRIVATE -static -static-libgcc -static-libstdc++)
+	target_link_options(max_tests PRIVATE ${MAX_STATIC_LINK_OPTIONS})
 	target_link_libraries(max_tests PRIVATE ${${PROJECT_NAME}_deps})
 else()
 	target_link_libraries(max_tests PRIVATE ${${PROJECT_NAME}_deps})
