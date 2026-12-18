@@ -367,8 +367,8 @@ public:
     }
 
     // the order as the status line shows it: an order that the disable holds as the disable, a sentry switch by the
-    // order that it goes back to, a stopped build by the halt of the owner or of the economy, a building with a power
-    // switch at rest by its power
+    // order that it goes back to, a build stopped by the owner as the cancel and one stopped by the economy as the
+    // halt, a building with a power switch at rest by its power
     [[nodiscard]] UnitOrderType GetDisplayedOrder() const noexcept;
 
     // switched on, its production goes into the complex

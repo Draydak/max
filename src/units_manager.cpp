@@ -182,7 +182,7 @@ static void UnitsManager_ProcessOrderIdle(UnitInfo* unit);
 static void UnitsManager_ProcessOrderRepair(UnitInfo* unit);
 static void UnitsManager_ProcessOrderReload(UnitInfo* unit);
 static void UnitsManager_ProcessOrderTransfer(UnitInfo* unit);
-static void UnitsManager_ProcessOrderHaltBuilding(UnitInfo* unit);
+static void UnitsManager_ProcessOrderCancelBuild(UnitInfo* unit);
 static void UnitsManager_ProcessOrderAwaitScaling(UnitInfo* unit);
 static void UnitsManager_ProcessOrderAwaitTapePositioning(UnitInfo* unit);
 static void UnitsManager_ProcessOrderAwaitDisableStealUnit(UnitInfo* unit);
@@ -881,7 +881,7 @@ void UnitsManager_Popup_InitFactories(UnitInfo* unit, struct PopupButtons* butto
     } else {
         UnitsManager_RegisterButton(buttons, false, _(7b6d), '1', &UnitsManager_Popup_OnClick_Build);
 
-        if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->IsBuildSuspended()) {
+        if (unit->GetOrder() == ORDER_CANCEL_BUILD || unit->IsBuildSuspended()) {
             UnitsManager_RegisterButton(buttons, false, _(cced), '2', &UnitsManager_Popup_OnClick_StartBuild);
 
         } else if (unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL &&
@@ -3514,9 +3514,9 @@ void UnitsManager_ProcessOrderTransfer(UnitInfo* unit) {
     }
 }
 
-void UnitsManager_ProcessOrderHaltBuilding(UnitInfo* unit) {
+void UnitsManager_ProcessOrderCancelBuild(UnitInfo* unit) {
     if (unit->GetOrderState() == ORDER_STATE_BUILD_CANCEL) {
-        Ai_SetTasksPendingFlag("Build halting");
+        Ai_SetTasksPendingFlag("Build cancelling");
 
         unit->CancelBuilding();
     }
@@ -3729,8 +3729,8 @@ void UnitsManager_ProcessOrder(UnitInfo* unit) {
             UnitsManager_ProcessOrderTransfer(unit);
         } break;
 
-        case ORDER_HALT_BUILDING: {
-            UnitsManager_ProcessOrderHaltBuilding(unit);
+        case ORDER_CANCEL_BUILD: {
+            UnitsManager_ProcessOrderCancelBuild(unit);
         } break;
 
         case ORDER_AWAIT_SCALING: {

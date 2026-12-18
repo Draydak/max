@@ -183,7 +183,7 @@ static const char* const OrderLog_OrderNames[] = {
     "ORDER_17",
     "RELOAD",
     "TRANSFER",
-    "HALT_BUILDING",
+    "CANCEL_BUILD",
     "AWAIT_SCALING",
     "AWAIT_TAPE_POSITIONING",
     "AWAIT_STEAL_UNIT",

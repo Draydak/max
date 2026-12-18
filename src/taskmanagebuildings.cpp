@@ -3137,7 +3137,7 @@ void TaskManageBuildings::AddUnit(UnitInfo& unit) {
     if (unit.flags & STATIONARY) {
         units.PushBack(unit);
 
-        if (unit.GetOrder() == ORDER_BUILD || unit.GetOrder() == ORDER_HALT_BUILDING || unit.IsBuildStopped()) {
+        if (unit.GetOrder() == ORDER_BUILD || unit.GetOrder() == ORDER_CANCEL_BUILD || unit.IsBuildStopped()) {
             SmartPointer<TaskCreateUnit> create_unit_task(new (std::nothrow) TaskCreateUnit(&unit, this));
 
             TaskManager.AppendTask(*create_unit_task);

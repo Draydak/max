@@ -66,12 +66,13 @@ bool UnitInfo_IsPowerOrderAtRest(UnitOrderType order, UnitOrderStateType state) 
     return (order == ORDER_POWER_ON || order == ORDER_POWER_OFF) && state != ORDER_STATE_INIT;
 }
 
-/* The status bit of a V70 order that holds a stopped build, 0 for any other order.
+/* The status bit of a V70 order that holds a stopped build, 0 for any other order. V70 holds the stop of the owner in
+ * the cancel order outside its cancel state.
  */
 uint8_t UnitInfo_GetV70BuildStop(UnitOrderType order, UnitOrderStateType state) {
     uint8_t result;
 
-    if (order == ORDER_HALT_BUILDING && state != ORDER_STATE_BUILD_CANCEL) {
+    if (order == ORDER_CANCEL_BUILD && state != ORDER_STATE_BUILD_CANCEL) {
         result = UnitInfo::STATUS_BUILD_STOPPED;
 
     } else if (order == ORDER_HALT_BUILDING_2) {
@@ -1436,7 +1437,7 @@ void UnitInfo::RemoveInTransitUnitFromMapHash() {
 void UnitInfo::BuildOrder() {
     ORDER_LOG_BUILD_ORDER(this);
 
-    if (orders != ORDER_HALT_BUILDING && !IsBuildSuspended()) {
+    if (orders != ORDER_CANCEL_BUILD && !IsBuildSuspended()) {
         build_time = BuildMenu_GetTurnsToBuild(GetConstructedUnitType(), team);
     }
 
@@ -3403,7 +3404,7 @@ UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
         result = ORDER_DISABLE;
 
     } else if (IsBuildStopped()) {
-        result = ORDER_HALT_BUILDING;
+        result = ORDER_CANCEL_BUILD;
 
     } else if (IsBuildStarved()) {
         result = ORDER_HALT_BUILDING_2;

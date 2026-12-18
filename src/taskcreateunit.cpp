@@ -341,7 +341,7 @@ bool TaskCreateUnit::IsUnitStillNeeded() {
                       ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
                 if (op_state == CREATE_UNIT_STATE_BUILDING && builder) {
-                    UnitsManager_SetNewOrder(&*builder, ORDER_HALT_BUILDING, ORDER_STATE_BUILD_CANCEL);
+                    UnitsManager_SetNewOrder(&*builder, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
                 }
 
                 op_state = CREATE_UNIT_STATE_FINISHED;

@@ -1201,7 +1201,7 @@ void FactoryBuildMenu::Build() {
         unit->BuildOrder();
 
     } else {
-        UnitsManager_SetNewOrder(unit, ORDER_HALT_BUILDING, ORDER_STATE_BUILD_CANCEL);
+        UnitsManager_SetNewOrder(unit, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
 
         event_click_cancel = true;
     }

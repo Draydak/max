@@ -677,7 +677,7 @@ void Remote_Init() {
             case ORDER_TAKE_OFF:
             case ORDER_LOAD:
             case ORDER_IDLE:
-            case ORDER_HALT_BUILDING:
+            case ORDER_CANCEL_BUILD:
             case ORDER_AWAIT_SCALING:
             case ORDER_AWAIT_TAPE_POSITIONING:
             case ORDER_LAY_MINE: {
