@@ -2670,8 +2670,14 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
 
     UnitInfo_BuildList_FileLoad(&build_list, file);
 
-    if (state == ORDER_STATE_NEW_ORDER || state == ORDER_STATE_MOVE_GETTING_PATH || state == ORDER_STATE_ISSUING_PATH ||
-        state == ORDER_STATE_IN_TRANSITION || state == ORDER_STATE_IN_PROGRESS) {
+    if (orders == ORDER_CLEAR) {
+        if (state == ORDER_STATE_EXECUTING_ORDER) {
+            state = ORDER_STATE_IN_PROGRESS;
+        }
+
+    } else if (state == ORDER_STATE_NEW_ORDER || state == ORDER_STATE_MOVE_GETTING_PATH ||
+               state == ORDER_STATE_ISSUING_PATH || state == ORDER_STATE_IN_TRANSITION ||
+               state == ORDER_STATE_IN_PROGRESS) {
         state = ORDER_STATE_EXECUTING_ORDER;
     }
 
