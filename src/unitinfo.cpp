@@ -1937,7 +1937,14 @@ void UnitInfo::Move() {
 
 void UnitInfo::AllocateUnitList() { unit_list = new SmartList<UnitInfo>(); }
 
+/* Puts the unit into the group of the given unit. No group holds a disabled unit: the disable takes the unit out of its
+ * group, and a disabled unit joins none.
+ */
 void UnitInfo::AssignUnitList(UnitInfo* unit) {
+#if !defined(NDEBUG)
+    SDL_assert(!IsDisabled());
+#endif /* !defined(NDEBUG) */
+
     unit_list = unit->GetUnitList();
 
     if (!unit_list) {

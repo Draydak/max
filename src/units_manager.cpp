@@ -4906,6 +4906,7 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
     }
 
     parent->RemoveTasks();
+    parent->ClearUnitList();
     parent->disabled_turns_remaining = turns_disabled;
 
     Access_UpdateMapStatus(&*parent, true);
