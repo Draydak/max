@@ -124,8 +124,9 @@ void TaskActivate::Activate() {
                                 return;
                             }
 
-                            if (unit_to_activate->GetOrder() != ORDER_IDLE || unit_parent->GetOrder() == ORDER_BUILD ||
-                                unit_parent->GetOrder() == ORDER_AWAIT) {
+                            if (unit_to_activate->GetOrder() != ORDER_IDLE ||
+                                ((unit_parent->GetOrder() == ORDER_BUILD || unit_parent->GetOrder() == ORDER_AWAIT) &&
+                                 !unit_parent->IsDisabled())) {
                                 const std::vector<Point> cells = TaskActivate_GetExitCells(unit_parent.Get());
 
                                 for (Point position : cells) {

@@ -49,7 +49,7 @@ uint32_t TaskObtainUnits::CountInstancesOfUnitType(ResourceID unit_type) {
 bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode) {
     bool result;
 
-    if (team != unit->team || unit->hits <= 0) {
+    if (team != unit->team || unit->hits <= 0 || unit->IsDisabled()) {
         result = false;
 
     } else if (unit->GetOrder() != ORDER_AWAIT &&

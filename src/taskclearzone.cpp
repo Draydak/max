@@ -295,7 +295,7 @@ bool TaskClearZone::ExamineZones() {
                             return false;
                         }
 
-                        if (unit->GetOrder() == ORDER_AWAIT) {
+                        if (unit->GetOrder() == ORDER_AWAIT && !unit->IsDisabled()) {
                             ZoneSquare zone_square(site.x, site.y, unit);
 
                             zone_squares.Append(&zone_square);
@@ -387,7 +387,7 @@ void TaskClearZone::EvaluateSite(ZoneSquare* zone_square, Point site) {
             if (unit->shots > 0 && Task_ShouldReserveShot(unit, site)) {
                 points2.Append(&site);
 
-            } else if (unit->GetOrder() == ORDER_AWAIT) {
+            } else if (unit->GetOrder() == ORDER_AWAIT && !unit->IsDisabled()) {
                 ZoneSquare local(site.x, site.y, unit);
 
                 zone_squares.Append(&local);

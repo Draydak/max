@@ -1807,7 +1807,7 @@ void GameManager_AutoSelectNext(UnitInfo* unit) {
         GameManager_EnableMainMenu(unit);
 
     } else {
-        if (unit->GetOrder() == ORDER_AWAIT) {
+        if (unit->GetOrder() == ORDER_AWAIT && !unit->IsDisabled()) {
             unit->SetOrderState(ORDER_STATE_READY_TO_EXECUTE_ORDER);
         }
 
@@ -2078,7 +2078,7 @@ void GameManager_UpdateProductions(uint16_t team, SmartList<UnitInfo>* units) {
 
 void GameManager_ResupplyUnits(uint16_t team, SmartList<UnitInfo>* units) {
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-        if ((*it).team == team && (*it).GetOrder() != ORDER_DISABLE) {
+        if ((*it).team == team && !(*it).IsDisabled()) {
             (*it).Resupply();
         }
     }
@@ -2696,7 +2696,7 @@ bool GameManager_ProcessPopupMenuInput(int32_t key) {
         return false;
     }
 
-    if (GameManager_SelectedUnit->GetOrder() == ORDER_DISABLE ||
+    if (GameManager_SelectedUnit->IsDisabled() ||
         ((GameManager_SelectedUnit->flags & MOBILE_LAND_UNIT) &&
          GameManager_SelectedUnit->GetOrderState() == ORDER_STATE_UNIT_READY)) {
         return false;
@@ -3315,7 +3315,7 @@ bool GameManager_IsUnitNextToPosition(UnitInfo* unit, int32_t grid_x, int32_t gr
 bool GameManager_IsInteractable(UnitInfo* unit) {
     bool result;
 
-    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
+    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->IsDisabled() ||
         unit->GetOrder() == ORDER_EXPLODE || unit->GetOrderState() == ORDER_STATE_DESTROY ||
         unit->GetOrderState() == ORDER_STATE_READY_TO_EXECUTE_ORDER) {
         result = false;
@@ -3676,7 +3676,7 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
     main_map_window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
     popups_window = WindowManager_GetWindow(WINDOW_POPUP_BUTTONS);
 
-    if (unit->GetOrder() != ORDER_DISABLE && GameManager_IsInsideMapView(unit) &&
+    if (!unit->IsDisabled() && GameManager_IsInsideMapView(unit) &&
         (!(unit->flags & MOBILE_LAND_UNIT) || unit->GetOrderState() != ORDER_STATE_UNIT_READY)) {
         GameManager_PopupButtons.popup_count = 0;
         unit->popup->init(unit, &GameManager_PopupButtons);
@@ -4423,7 +4423,7 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
         uint8_t result;
 
         if (GameManager_SelectedUnit != nullptr && GameManager_SelectedUnit == team_unit &&
-            GameManager_SelectedUnit->GetOrder() != ORDER_DISABLE) {
+            !GameManager_SelectedUnit->IsDisabled()) {
             result = CURSOR_UNIT_NO_GO;
 
         } else if (GameManager_SelectedUnit != nullptr && team_unit && GameManager_SelectedUnit->GetUnitList() &&
@@ -4699,7 +4699,7 @@ void GameManager_PathBuild(UnitInfo* unit) {
 }
 
 void GameManager_ReloadUnit(UnitInfo* unit1, UnitInfo* unit2) {
-    if (unit2->GetOrder() == ORDER_DISABLE) {
+    if (unit2->IsDisabled()) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
         MessageManager_DrawMessage(_(d984), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
 
@@ -4719,7 +4719,7 @@ void GameManager_ReloadUnit(UnitInfo* unit1, UnitInfo* unit2) {
 }
 
 void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
-    if (unit2->GetOrder() == ORDER_DISABLE) {
+    if (unit2->IsDisabled()) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
         MessageManager_DrawMessage(_(7c90), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
 
@@ -4741,7 +4741,7 @@ void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
 void GameManager_TransferCargo(UnitInfo* unit1, UnitInfo* unit2) {
     UnitInfo* const partner = GameManager_GetTransferPartner(unit1, unit2);
 
-    if (unit2->GetOrder() == ORDER_DISABLE) {
+    if (unit2->IsDisabled()) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
         MessageManager_DrawMessage(_(42b7), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
 
@@ -7184,7 +7184,7 @@ void GameManager_AdvanceFlic() {
 }
 
 void GameManager_DrawCircle(UnitInfo* unit, WindowInfo* window, int32_t radius, int32_t color) {
-    if (radius > 0 && unit->GetOrder() != ORDER_DISABLE) {
+    if (radius > 0 && !unit->IsDisabled()) {
         Rect bounds;
         int32_t scaled_radius;
         int32_t unit_size;
@@ -7721,7 +7721,7 @@ SmartString GameManager_GetUnitStatusMessage(UnitInfo* unit) {
         _(0664), _(5ece), _(68b7), _(6553), _(dc38), _(ab01), _(e2c5), _(1469), _(a4b3), _(5e16), _(6172),
         _(7bcd), _(5f83), _(8115), _(e843), _(7508), _(d80d), _(85f8), _(1925), _(bc06), _(c331)};
 
-    if (unit->GetOrder() == ORDER_DISABLE && unit->team != PLAYER_TEAM_ALIEN) {
+    if (unit->IsDisabled() && unit->team != PLAYER_TEAM_ALIEN) {
         if (unit->disabled_turns_remaining == 1) {
             message = _(54ba);
 
@@ -8148,7 +8148,7 @@ void GameManager_PlayUnitStatusVoice(UnitInfo* unit) {
 void GameManager_DrawUnitStatusMessage(UnitInfo* unit) {
     const auto mission_category = ResourceManager_GetMissionManager()->GetMission()->GetCategory();
 
-    if (unit->GetOrder() == ORDER_DISABLE && unit->team != PLAYER_TEAM_ALIEN) {
+    if (unit->IsDisabled() && unit->team != PLAYER_TEAM_ALIEN) {
         GameManager_DrawDisabledUnitStatusMessage(unit);
     }
 

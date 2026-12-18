@@ -326,7 +326,7 @@ void AccessMap::ProcessDangers(UnitInfo* unit) {
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
         if ((*it).team != team && (*it).IsVisibleToTeam(team) &&
-            (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0 && (*it).GetOrder() != ORDER_DISABLE &&
+            (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0 && !(*it).IsDisabled() &&
             (*it).GetOrder() != ORDER_IDLE && (*it).hits > 0 &&
             Access_IsValidAttackTargetType((*it).GetUnitType(), unit->GetUnitType())) {
             ProcessSurface(it->Get());
@@ -336,7 +336,7 @@ void AccessMap::ProcessDangers(UnitInfo* unit) {
     for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
          it != it_end; ++it) {
         if ((*it).team != team && (*it).IsVisibleToTeam(team) &&
-            (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0 && (*it).GetOrder() != ORDER_DISABLE &&
+            (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0 && !(*it).IsDisabled() &&
             (*it).GetOrder() != ORDER_IDLE && (*it).hits > 0 &&
             Access_IsValidAttackTargetType((*it).GetUnitType(), unit->GetUnitType())) {
             ProcessSurface(it->Get());
@@ -346,7 +346,7 @@ void AccessMap::ProcessDangers(UnitInfo* unit) {
     for (auto it = UnitsManager_MobileAirUnits.Begin(), it_end = UnitsManager_MobileAirUnits.End(); it != it_end;
          ++it) {
         if ((*it).team != team && (*it).IsVisibleToTeam(team) &&
-            (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0 && (*it).GetOrder() != ORDER_DISABLE &&
+            (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0 && !(*it).IsDisabled() &&
             (*it).GetOrder() != ORDER_IDLE && (*it).hits > 0 &&
             Access_IsValidAttackTargetType((*it).GetUnitType(), unit->GetUnitType())) {
             ProcessSurface(it->Get());

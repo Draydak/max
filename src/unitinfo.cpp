@@ -2453,6 +2453,23 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
             prior_orders = ORDER_AWAIT;
             prior_state = ORDER_STATE_EXECUTING_ORDER;
         }
+
+        if (orders == ORDER_DISABLE) {
+            status_bits |= STATUS_DISABLED;
+
+            if (prior_orders == ORDER_DISABLE) {
+                prior_orders = ORDER_AWAIT;
+                prior_state = ORDER_STATE_EXECUTING_ORDER;
+            }
+
+            orders = prior_orders;
+            state = prior_state;
+
+        } else if (prior_orders == ORDER_DISABLE) {
+            status_bits |= STATUS_DISABLED;
+            prior_orders = ORDER_AWAIT;
+            prior_state = ORDER_STATE_EXECUTING_ORDER;
+        }
     }
 
 #if !defined(NDEBUG)
@@ -2546,7 +2563,7 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
 
         file.Read(recoil_delay);
 
-        if (orders == ORDER_DISABLE || prior_orders == ORDER_DISABLE) {
+        if (IsDisabled()) {
             disabled_turns_remaining = recoil_delay;
             firing_recoil_frames = 0;
 
@@ -3075,12 +3092,9 @@ void UnitInfo::UpdateProduction() {
             if (disabled_turns_remaining == 0) {
                 SmartPointer<UnitInfo> unit_copy = MakeCopy();
 
-                if (orders == ORDER_IDLE) {
-                    SetOrderBeneath(ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+                SetDisabled(false);
 
-                } else {
-                    RestoreOrders();
-
+                if (orders != ORDER_IDLE) {
                     Access_UpdateMapStatus(this, true);
                     Access_UpdateMapStatus(&*unit_copy, false);
 
@@ -3341,10 +3355,17 @@ void UnitInfo::SetLayingState(int32_t state) { laying_state = state; }
 uint8_t UnitInfo::GetStatusBits() const noexcept { return status_bits; }
 
 UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
-    UnitOrderType result = orders == ORDER_SENTRY ? prior_orders : orders;
+    UnitOrderType result;
 
-    if (result == ORDER_AWAIT && Cargo_IsPowerSwitched(unit_type)) {
-        result = IsPowered() ? ORDER_POWER_ON : ORDER_POWER_OFF;
+    if (IsHeldByDisable()) {
+        result = ORDER_DISABLE;
+
+    } else {
+        result = orders == ORDER_SENTRY ? prior_orders : orders;
+
+        if (result == ORDER_AWAIT && Cargo_IsPowerSwitched(unit_type)) {
+            result = IsPowered() ? ORDER_POWER_ON : ORDER_POWER_OFF;
+        }
     }
 
     return result;
@@ -3361,11 +3382,22 @@ void UnitInfo::SetSentry(bool sentry) noexcept {
     }
 }
 
+void UnitInfo::SetDisabled(bool disabled) noexcept {
+    if (disabled) {
+        status_bits |= STATUS_DISABLED;
+
+    } else {
+        status_bits &= ~STATUS_DISABLED;
+    }
+
+    ORDER_LOG_WRITE(this);
+}
+
 bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
     bool result;
 
-    // an engaged unit keeps its cell and its order, the mover has to treat it as a blocker
-    if ((orders == ORDER_AWAIT || orders == ORDER_MOVE) && !UnitsManager_IsEngaged(this)) {
+    // an engaged or disabled unit keeps its cell and its order, the mover has to treat it as a blocker
+    if ((orders == ORDER_AWAIT || orders == ORDER_MOVE) && !UnitsManager_IsEngaged(this) && !IsDisabled()) {
         if (speed > 0 || UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
             if (this->grid_x != grid_x || this->grid_y != grid_y) {
                 int32_t backup_grid_x = this->grid_x;
@@ -5098,8 +5130,8 @@ void UnitInfo::ChangeTeam(uint16_t target_team) {
     flags |= UnitsManager_TeamInfo[target_team].team_units->hash_team_id;
     color_cycling_lut = UnitsManager_TeamInfo[target_team].team_units->color_index_table;
 
-    if (orders == ORDER_DISABLE) {
-        RestoreOrders();
+    if (IsDisabled()) {
+        SetDisabled(false);
 
         disabled_turns_remaining = 0;
     }

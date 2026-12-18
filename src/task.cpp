@@ -127,7 +127,7 @@ void Task_RemindMoveFinished(UnitInfo* unit, bool priority) {
 bool Task_IsReadyToTakeOrders(UnitInfo* unit) {
     bool result;
 
-    if (unit->hits > 0 && GameManager_PlayMode != PLAY_MODE_UNKNOWN) {
+    if (unit->hits > 0 && GameManager_PlayMode != PLAY_MODE_UNKNOWN && !unit->IsDisabled()) {
         if (unit->GetOrder() == ORDER_AWAIT ||
             (unit->GetOrder() == ORDER_MOVE && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER) ||
             (unit->GetOrder() == ORDER_MOVE_TO_UNIT && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER)) {
@@ -329,13 +329,17 @@ bool Task_IsRepairDue(UnitInfo* unit, bool is_lead_unit) {
 }
 
 /* The one test by which a task takes a unit from the task that holds it: the holding task ranks below the taker, or
- * level with it when the taker wins ties, and agrees to give the unit away. A unit without a task is free.
+ * level with it when the taker wins ties, and agrees to give the unit away. A unit without a task is free, a disabled
+ * unit is free for no task.
  */
 bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, bool is_tie_won) {
     Task* task = unit->GetTask();
     bool result;
 
-    if (task) {
+    if (unit->IsDisabled()) {
+        result = false;
+
+    } else if (task) {
         const int16_t rank = task->ComparePriority(task_priority);
 
         result = (rank > 0 || (rank == 0 && is_tie_won)) && task->IsUnitTransferable(*unit);

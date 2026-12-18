@@ -1408,7 +1408,7 @@ bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t
                    target->storage);
 
     } else {
-        result = target_order != ORDER_DISABLE;
+        result = !target->IsDisabled();
     }
 
     return result;
@@ -2722,7 +2722,7 @@ SmartPointer<UnitInfo> UnitsManager_DeployUnit(ResourceID unit_type, uint16_t te
     }
 
     if (team == PLAYER_TEAM_ALIEN && (unit->flags & REGENERATING_UNIT)) {
-        unit->SetOrder(ORDER_DISABLE);
+        unit->SetDisabled(true);
     }
 
     if (unit->flags & (TURRET_SPRITE | SPINNING_TURRET)) {
@@ -3629,7 +3629,7 @@ void UnitsManager_ProcessOrder(UnitInfo* unit) {
         unit->FinishShakeSabotage();
     }
 
-    if ((unit->flags & SPINNING_TURRET) && unit->GetOrder() != ORDER_DISABLE &&
+    if ((unit->flags & SPINNING_TURRET) && !unit->IsDisabled() &&
         ResourceManager_GetSettings()->GetNumericValue("effects")) {
         unit->SpinningTurretAdvanceAnimation();
     }
@@ -3639,7 +3639,7 @@ void UnitsManager_ProcessOrder(UnitInfo* unit) {
         UnitsManager_CombatEffectsActive = true;
     }
 
-    switch (unit->GetOrder()) {
+    switch (unit->IsHeldByDisable() ? ORDER_DISABLE : unit->GetOrder()) {
         case ORDER_AWAIT: {
             UnitsManager_ProcessOrderAwait(unit);
 
@@ -4281,7 +4281,7 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
 
             UnitsManager_UpdateMapHash(client.Get(), unit->move_to_grid_x, unit->move_to_grid_y);
 
-            client->SetOrder(client->IsDisabled() ? ORDER_DISABLE : ORDER_AWAIT);
+            client->SetOrder(ORDER_AWAIT);
             client->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
 
             client->SetSpriteFrameForTerrain(unit->move_to_grid_x, unit->move_to_grid_y);
@@ -4623,7 +4623,7 @@ void UnitsManager_BuildingReady(UnitInfo* unit) {
                 // a builder whose way off a 2x2 site failed waits on one of its squares, where the building blocks
                 // every square around it but the five next to the builder, so it goes back to the middle first
                 if (!is_found && (unit->flags & BUILDING) && parent->GetOrder() == ORDER_AWAIT &&
-                    parent->GetOrderState() == ORDER_STATE_EXECUTING_ORDER) {
+                    parent->GetOrderState() == ORDER_STATE_EXECUTING_ORDER && !parent->IsDisabled()) {
                     parent->ReturnToConstructionSite(unit);
                 }
             }
@@ -4695,7 +4695,7 @@ bool UnitsManager_AttemptStealthAction(UnitInfo* unit) {
         }
 
         if (unit->stealth_dice_roll <= stealth_chance) {
-            if (parent->GetOrder() != ORDER_DISABLE) {
+            if (!parent->IsDisabled()) {
                 ++unit->experience;
             }
 
@@ -4706,7 +4706,7 @@ bool UnitsManager_AttemptStealthAction(UnitInfo* unit) {
             result = true;
 
         } else {
-            if (parent->GetOrder() == ORDER_DISABLE) {
+            if (parent->IsDisabled()) {
                 if (GameManager_PlayerTeam == unit->team) {
                     if (unit->GetOrder() == ORDER_AWAIT_STEAL_UNIT) {
                         MessageManager_DrawMessage(_(1141), MESSAGE_BOX_NOTICE, unit,
@@ -4892,7 +4892,11 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
 
     parent->path = nullptr;
 
-    UnitsManager_SetNewOrderInt(&*parent, ORDER_DISABLE, ORDER_STATE_EXECUTING_ORDER);
+    parent->SetDisabled(true);
+
+    if (UnitsManager_Units[parent->team] == parent) {
+        UnitsManager_Units[parent->team] = nullptr;
+    }
 
     parent->RemoveTasks();
     parent->disabled_turns_remaining = turns_disabled;
@@ -5427,8 +5431,7 @@ int32_t UnitsManager_GetReactionDamage(UnitInfo* reactor, UnitInfo* target) {
         return 0;
     }
 
-    if (reactor->GetOrder() == ORDER_IDLE || reactor->GetOrder() == ORDER_DISABLE ||
-        reactor->GetOrderState() == ORDER_STATE_EXPLODE ||
+    if (reactor->GetOrder() == ORDER_IDLE || reactor->IsDisabled() || reactor->GetOrderState() == ORDER_STATE_EXPLODE ||
         (reactor->HasMoveOrder() && reactor->GetOrderState() != ORDER_STATE_EXECUTING_ORDER)) {
         return 0;
     }

@@ -89,7 +89,7 @@ void Complex::GetCargoMinable(Cargo& capacity) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == this && !(*it).IsSwitchedOff() && (*it).GetOrder() != ORDER_DISABLE &&
+        if ((*it).GetComplex() == this && !(*it).IsSwitchedOff() && !(*it).IsDisabled() &&
             (*it).GetOrder() != ORDER_IDLE) {
             Cargo cargo = Cargo_GetNetProduction(it->Get());
 
@@ -117,7 +117,7 @@ void Complex::GetCargoMining(Cargo& materials, Cargo& capacity) {
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
         if ((*it).GetComplex() == this && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOff() &&
-            (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE) {
+            !(*it).IsDisabled() && (*it).GetOrder() != ORDER_IDLE) {
             materials.gold += (*it).gold_mining;
             materials.raw += (*it).raw_mining;
             materials.fuel += (*it).fuel_mining;

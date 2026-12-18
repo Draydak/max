@@ -661,7 +661,8 @@ void Remote_Init() {
 
     for (int32_t i = 0; i < ORDER_COUNT_MAX; ++i) {
         switch (i) {
-            case ORDER_17: {
+            case ORDER_17:
+            case ORDER_DISABLE: {
                 // unused order slots
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor0_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor0_Read;
@@ -686,8 +687,7 @@ void Remote_Init() {
 
             case ORDER_TRANSFORM:
             case ORDER_BUILD:
-            case ORDER_CLEAR:
-            case ORDER_DISABLE: {
+            case ORDER_CLEAR: {
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor4_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor4_Read;
             } break;
@@ -2205,7 +2205,7 @@ void Remote_SendNetPacket_11(int32_t team, Complex* complex) {
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
         if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOff() &&
-            (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE) {
+            !(*it).IsDisabled() && (*it).GetOrder() != ORDER_IDLE) {
             UnitsManager_SetNewOrder(it->Get(), ORDER_NEW_ALLOCATE, ORDER_STATE_INIT);
         }
     }

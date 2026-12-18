@@ -117,6 +117,7 @@ public:
 
     static constexpr uint8_t STATUS_SENTRY = 0x01;
     static constexpr uint8_t STATUS_POWER = 0x02;
+    static constexpr uint8_t STATUS_DISABLED = 0x04;
 
     // id of units that are not in the unit hash
     static constexpr uint32_t NO_ID = UINT32_MAX;
@@ -272,15 +273,16 @@ public:
         return orders == ORDER_MOVE || orders == ORDER_MOVE_TO_UNIT || orders == ORDER_MOVE_TO_ATTACK;
     }
 
-    // the order has to finish before the turn can end
+    // the order has to finish before the turn can end, which an order that the disable holds cannot
     [[nodiscard]] bool IsBlockingEndTurn() const noexcept {
-        return orders == ORDER_FIRE || orders == ORDER_EXPLODE || orders == ORDER_ACTIVATE ||
-               orders == ORDER_AWAIT_TAPE_POSITIONING || orders == ORDER_AWAIT_DISABLE_UNIT ||
-               orders == ORDER_AWAIT_STEAL_UNIT || orders == ORDER_AWAIT_SCALING || state == ORDER_STATE_DESTROY ||
-               (HasMoveOrder() && state != ORDER_STATE_EXECUTING_ORDER) ||
-               (orders == ORDER_BUILD && (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION ||
-                                          state == ORDER_STATE_BUILD_CANCEL || state == ORDER_STATE_BUILD_ABORT)) ||
-               state == ORDER_STATE_INIT;
+        return !IsHeldByDisable() &&
+               (orders == ORDER_FIRE || orders == ORDER_EXPLODE || orders == ORDER_ACTIVATE ||
+                orders == ORDER_AWAIT_TAPE_POSITIONING || orders == ORDER_AWAIT_DISABLE_UNIT ||
+                orders == ORDER_AWAIT_STEAL_UNIT || orders == ORDER_AWAIT_SCALING || state == ORDER_STATE_DESTROY ||
+                (HasMoveOrder() && state != ORDER_STATE_EXECUTING_ORDER) ||
+                (orders == ORDER_BUILD && (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION ||
+                                           state == ORDER_STATE_BUILD_CANCEL || state == ORDER_STATE_BUILD_ABORT)) ||
+                state == ORDER_STATE_INIT);
     }
 
     // a sequence that has to run to its end
@@ -306,9 +308,14 @@ public:
                (unit->state == ORDER_STATE_STORE || unit->state == ORDER_STATE_BUILDING_READY);
     }
 
-    // disabled on the map or stored while disabled
-    [[nodiscard]] bool IsDisabled() const noexcept {
-        return orders == ORDER_DISABLE || (orders == ORDER_IDLE && prior_orders == ORDER_DISABLE);
+    // disabled by an infiltrator or a derelict, on the map or in a holder
+    [[nodiscard]] bool IsDisabled() const noexcept { return (status_bits & STATUS_DISABLED) != 0; }
+
+    // the disable holds the order on top until it ends; an explosion, the expand out of a holder and the stay in a
+    // holder go on
+    [[nodiscard]] bool IsHeldByDisable() const noexcept {
+        return (status_bits & STATUS_DISABLED) && orders != ORDER_EXPLODE && orders != ORDER_AWAIT_SCALING &&
+               orders != ORDER_IDLE;
     }
 
     // shrinks to enter a container
@@ -328,9 +335,9 @@ public:
         return orders == ORDER_EXPLODE && prior_orders == ORDER_FIRE;
     }
 
-    // a disable or a hit's animation holds an unload
+    // a hit's animation holds an unload
     [[nodiscard]] bool IsUnloadSuspended() const noexcept {
-        return (orders == ORDER_DISABLE || orders == ORDER_EXPLODE) && prior_orders == ORDER_UNLOAD &&
+        return orders == ORDER_EXPLODE && prior_orders == ORDER_UNLOAD &&
                (prior_state == ORDER_STATE_INIT || prior_state == ORDER_STATE_UNLOADING_IN_PROGRESS);
     }
 
@@ -344,8 +351,8 @@ public:
         return (orders == ORDER_UPGRADE && state == ORDER_STATE_EXECUTING_ORDER) ? prior_orders : GetProductionOrder();
     }
 
-    // the order as the status line shows it, a sentry switch by the order that it goes back to, a building with a
-    // power switch at rest by its power
+    // the order as the status line shows it: an order that the disable holds as the disable, a sentry switch by the
+    // order that it goes back to, a building with a power switch at rest by its power
     [[nodiscard]] UnitOrderType GetDisplayedOrder() const noexcept;
 
     // switched on, its production goes into the complex
@@ -385,6 +392,7 @@ public:
     void SetLayingState(int32_t state);
     [[nodiscard]] uint8_t GetStatusBits() const noexcept;
     void SetSentry(bool sentry) noexcept;
+    void SetDisabled(bool disabled) noexcept;
     void SetBuildRate(int32_t value);
     int32_t GetBuildRate() const;
     void SetRepeatBuildState(bool value);

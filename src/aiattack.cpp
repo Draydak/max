@@ -398,7 +398,7 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
                 if (attacker->GetUnitType() == COMMANDO && attack_range == 1) {
                     UnitOrderType order;
 
-                    if (target->GetOrder() == ORDER_DISABLE) {
+                    if (target->IsDisabled()) {
                         order = ORDER_AWAIT_STEAL_UNIT;
 
                     } else {

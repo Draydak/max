@@ -500,7 +500,7 @@ bool Access_FindReachableSpot(ResourceID unit_type, UnitInfo* unit, int16_t* gri
 uint32_t Access_GetAttackTargetGroup(UnitInfo* unit) {
     uint32_t result{TARGET_CLASS_NONE};
 
-    if (unit->GetBaseValues()->GetAttribute(ATTRIB_ATTACK) == 0 || unit->GetOrder() == ORDER_DISABLE) {
+    if (unit->GetBaseValues()->GetAttribute(ATTRIB_ATTACK) == 0 || unit->IsDisabled()) {
         result = TARGET_CLASS_NONE;
 
     } else {
@@ -892,7 +892,7 @@ void Access_HaltOnEnemySight(UnitInfo* unit) {
 }
 
 void Access_UpdateMapStatus(UnitInfo* unit, bool mode) {
-    if (unit->GetOrder() != ORDER_DISABLE) {
+    if (!unit->IsDisabled()) {
         if ((unit->GetUnitType() == SURVEYOR || unit->GetUnitType() == MINELAYR || unit->GetUnitType() == SEAMNLYR ||
              unit->GetUnitType() == COMMANDO) &&
             mode) {
@@ -921,7 +921,7 @@ void Access_UpdateMapStatus(UnitInfo* unit, bool mode) {
                 int32_t scan = unit->GetBaseValues()->GetAttribute(ATTRIB_SCAN);
                 Rect zone;
 
-                if (unit->GetOrder() == ORDER_DISABLE) {
+                if (unit->IsDisabled()) {
                     scan = 0;
                 }
 
@@ -1411,7 +1411,7 @@ void Access_RenewAttackOrders(SmartList<UnitInfo>& units, uint16_t team) {
             }
 
         } else {
-            if ((*it).HasMoveOrder() && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER) {
+            if ((*it).HasMoveOrder() && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER && !(*it).IsDisabled()) {
                 if ((*it).team == team && (*it).speed > 0 && (*it).engine == 2) {
                     UnitsManager_SetNewOrder(it->Get(), (*it).GetOrder(), ORDER_STATE_INIT);
                 }
@@ -1459,7 +1459,7 @@ void Access_GroupAttackOrder(UnitInfo* unit, bool mode) {
         for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
             friendly = it->Get();
 
-            if ((mode || (friendly->group_speed - 1) != 0) &&
+            if ((mode || (friendly->group_speed - 1) != 0) && !friendly->IsDisabled() &&
                 (friendly->GetOrder() == ORDER_MOVE || friendly->GetOrder() == ORDER_MOVE_TO_ATTACK ||
                  friendly->GetOrder() == ORDER_AWAIT)) {
                 if (unit->GetOrder() == ORDER_MOVE_TO_ATTACK) {
@@ -1608,7 +1608,7 @@ bool Access_IsValidNextUnit(UnitInfo* unit) {
     int16_t grid_y = unit->grid_y;
     bool result;
 
-    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
+    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->IsDisabled() ||
         unit->GetOrder() == ORDER_EXPLODE || unit->GetOrderState() == ORDER_STATE_DESTROY ||
         unit->GetOrderState() == ORDER_STATE_READY_TO_EXECUTE_ORDER ||
         (unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_UNIT_READY)) {

@@ -55,8 +55,8 @@
  * E tick turn                          the game ended or a loaded save replaced it
  * T tick turn active_team units        the turn or the active team changed
  * X tick id type team order0 state0 order1 state1 prior_order prior_state parent hits writer depth status
- *                                      order or order state changed between two ticks, movement steps excluded,
- *                                      at most 64 per unit and turn
+ *                                      order, order state or status changed between two ticks, movement steps
+ *                                      excluded, at most 64 per unit and turn
  * H turn order0 state0 order1 state1 writer count
  *                                      transitions since the previous H block, movement steps included
  * C tick id type team0 team1           the unit changed teams between two ticks, a steal or a capture
@@ -79,8 +79,8 @@
  * address of the outermost order API call or order setter that wrote the unit last in the tick, 0 when the write
  * bypassed the hooked functions. The anchor comment gives the runtime address of OrderLog_GameStart() to relocate
  * writer addresses for addr2line. flags and status are hexadecimal, status holds the status bits of the unit (1
- * sentry, 2 power). parent is -1 without a parent. The unit lists of the LISTED_TWICE kind are 0 mobile land and sea,
- * 1 mobile air, 2 stationary, 3 ground cover, 4 particles.
+ * sentry, 2 power, 4 disabled). parent is -1 without a parent. The unit lists of the LISTED_TWICE kind are 0 mobile
+ * land and sea, 1 mobile air, 2 stationary, 3 ground cover, 4 particles.
  *
  * ai_log.txt starts the entries of each tick with a "# tick N" line, N matching the records of that tick here.
  */
@@ -262,6 +262,7 @@ struct OrderLogShadow {
     uint16_t team;
     uint8_t order;
     uint8_t state;
+    uint8_t status;
     uint8_t list_index;
     uint32_t changed_tick;
     uint32_t seen_tick;
@@ -610,6 +611,7 @@ static OrderLogShadow& OrderLog_Track(const UnitInfo* unit, bool* is_new) noexce
         shadow.team = unit->team;
         shadow.order = unit->GetOrder();
         shadow.state = unit->GetOrderState();
+        shadow.status = unit->GetStatusBits();
         shadow.changed_tick = OrderLog_Tick;
         shadow.grid_x = unit->grid_x;
         shadow.grid_y = unit->grid_y;
@@ -658,6 +660,7 @@ static void OrderLog_RecordTransition(const UnitInfo* unit, OrderLogShadow& shad
 
     shadow.order = order;
     shadow.state = state;
+    shadow.status = unit->GetStatusBits();
     shadow.changed_tick = OrderLog_Tick;
 }
 
@@ -834,7 +837,8 @@ static void OrderLog_Scan(bool is_baseline) noexcept {
                 shadow.team = unit->team;
             }
 
-            if (!is_new && (shadow.order != unit->GetOrder() || shadow.state != unit->GetOrderState())) {
+            if (!is_new && (shadow.order != unit->GetOrder() || shadow.state != unit->GetOrderState() ||
+                            shadow.status != unit->GetStatusBits())) {
                 OrderLog_RecordTransition(unit, shadow);
             }
 

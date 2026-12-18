@@ -522,7 +522,7 @@ void ThreatModel::UpdateSupporters(const SmartList<UnitInfo>& units, uint8_t sup
 ThreatModel::SupportKey ThreatModel::MakeSupportKey(const UnitInfo& unit, uint8_t support) {
     SupportKey key;
 
-    if (unit.shots > 0 && unit.GetOrder() != ORDER_IDLE && unit.GetOrder() != ORDER_DISABLE) {
+    if (unit.shots > 0 && unit.GetOrder() != ORDER_IDLE && !unit.IsDisabled()) {
         UnitValues* const values = unit.GetBaseValues();
         int32_t radius = values->GetAttribute(ATTRIB_RANGE);
 

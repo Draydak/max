@@ -444,7 +444,7 @@ void DrawMap_RenderBarDisplay(WindowInfo* window, int32_t ulx, int32_t uly, int3
 void DrawMap_RenderStatusDisplay(UnitInfo* unit, int32_t ulx, int32_t uly, int32_t width, int32_t height) {
     WindowInfo* window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
 
-    if (unit->GetOrder() == ORDER_DISABLE) {
+    if (unit->IsDisabled()) {
         struct ImageSimpleHeader* image;
 
         image = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(IL_DSBLD));

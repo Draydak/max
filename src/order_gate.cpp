@@ -31,14 +31,13 @@ static bool OrderGate_IsBusyForPlayer(const UnitInfo* unit) noexcept {
     if (unit->HasMoveOrder() && unit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
         result = true;
 
-    } else if (unit->GetOrderState() == ORDER_STATE_DESTROY) {
+    } else if (unit->GetOrderState() == ORDER_STATE_DESTROY || unit->IsDisabled()) {
         result = true;
 
     } else {
         switch (unit->GetOrder()) {
             case ORDER_FIRE:
             case ORDER_EXPLODE:
-            case ORDER_DISABLE:
             case ORDER_AWAIT_DISABLE_UNIT:
             case ORDER_AWAIT_STEAL_UNIT:
             case ORDER_LOAD:
@@ -60,7 +59,7 @@ static bool OrderGate_IsBusyForPlayer(const UnitInfo* unit) noexcept {
 static bool OrderGate_IsBusyForReactionFire(const UnitInfo* unit) noexcept {
     bool result;
 
-    if (unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE) {
+    if (unit->GetOrder() == ORDER_IDLE || unit->IsDisabled()) {
         result = true;
 
     } else if (unit->HasMoveOrder() && unit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
