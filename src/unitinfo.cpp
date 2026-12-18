@@ -57,6 +57,13 @@ const uint8_t UnitInfo::ExpResearchTopics[] = {RESEARCH_TOPIC_ATTACK, RESEARCH_T
 
 static void UnitInfo_BuildList_FileLoad(SmartObjectArray<ResourceID>* build_list, SmartFileReader& file);
 static void UnitInfo_BuildList_FileSave(SmartObjectArray<ResourceID>* build_list, SmartFileWriter& file);
+static bool UnitInfo_IsPowerOrderAtRest(UnitOrderType order, UnitOrderStateType state);
+
+/* A V70 power order that holds the building's power instead of switching it.
+ */
+bool UnitInfo_IsPowerOrderAtRest(UnitOrderType order, UnitOrderStateType state) {
+    return (order == ORDER_POWER_ON || order == ORDER_POWER_OFF) && state != ORDER_STATE_INIT;
+}
 
 void UnitInfo_BuildList_FileLoad(SmartObjectArray<ResourceID>* build_list, SmartFileReader& file) {
     ResourceID unit_type;
@@ -2428,6 +2435,24 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
             prior_orders = ORDER_AWAIT;
             status_bits |= STATUS_SENTRY;
         }
+
+        const bool is_power_at_rest = UnitInfo_IsPowerOrderAtRest(orders, state);
+        const bool is_prior_power_at_rest = UnitInfo_IsPowerOrderAtRest(prior_orders, prior_state);
+
+        if ((is_power_at_rest && orders == ORDER_POWER_ON) ||
+            (!is_power_at_rest && is_prior_power_at_rest && prior_orders == ORDER_POWER_ON)) {
+            status_bits |= STATUS_POWER;
+        }
+
+        if (is_power_at_rest) {
+            orders = ORDER_AWAIT;
+            state = ORDER_STATE_EXECUTING_ORDER;
+        }
+
+        if (is_prior_power_at_rest) {
+            prior_orders = ORDER_AWAIT;
+            prior_state = ORDER_STATE_EXECUTING_ORDER;
+        }
     }
 
 #if !defined(NDEBUG)
@@ -2994,7 +3019,7 @@ void UnitInfo::UpdateProduction() {
         }
     }
 
-    if (unit_type == COMMTWR && orders == ORDER_POWER_ON) {
+    if (unit_type == COMMTWR && IsPowered()) {
         TeamUnits* team_units = UnitsManager_TeamInfo[team].team_units;
         uint32_t gold_reserves = team_units->GetGold();
 
@@ -3005,7 +3030,7 @@ void UnitInfo::UpdateProduction() {
         }
     }
 
-    if (unit_type == GREENHSE && orders == ORDER_POWER_ON) {
+    if (unit_type == GREENHSE && IsPowered()) {
         ++storage;
         ++UnitsManager_TeamInfo[team].team_points;
 
@@ -3055,14 +3080,6 @@ void UnitInfo::UpdateProduction() {
 
                 } else {
                     RestoreOrders();
-
-                    // a hit during the disable left DISABLE as the order to go back to, which RestoreOrders() keeps
-                    // for the power switched building types
-                    if (orders == ORDER_DISABLE) {
-                        SetOrderBeneath(ORDER_POWER_OFF, ORDER_STATE_EXECUTING_ORDER);
-
-                        RestoreOrders();
-                    }
 
                     Access_UpdateMapStatus(this, true);
                     Access_UpdateMapStatus(&*unit_copy, false);
@@ -3322,6 +3339,18 @@ int32_t UnitInfo::GetLayingState() const { return laying_state; }
 void UnitInfo::SetLayingState(int32_t state) { laying_state = state; }
 
 uint8_t UnitInfo::GetStatusBits() const noexcept { return status_bits; }
+
+UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
+    UnitOrderType result = orders == ORDER_SENTRY ? prior_orders : orders;
+
+    if (result == ORDER_AWAIT && Cargo_IsPowerSwitched(unit_type)) {
+        result = IsPowered() ? ORDER_POWER_ON : ORDER_POWER_OFF;
+    }
+
+    return result;
+}
+
+bool UnitInfo::IsSwitchedOff() const noexcept { return Cargo_IsPowerSwitched(unit_type) && !IsSwitchedOn(); }
 
 void UnitInfo::SetSentry(bool sentry) noexcept {
     if (sentry) {
@@ -3869,8 +3898,7 @@ bool UnitInfo::IsReadyForOrders(Task* task) {
 }
 
 void UnitInfo::RestoreOrders() {
-    if (prior_orders == orders && unit_type != COMMTWR && unit_type != MININGST && unit_type != HABITAT &&
-        unit_type != POWGEN && unit_type != POWERSTN && unit_type != RESEARCH) {
+    if (prior_orders == orders) {
         prior_orders = ORDER_AWAIT;
         prior_state = ORDER_STATE_EXECUTING_ORDER;
     }
@@ -5250,10 +5278,11 @@ void UnitInfo::Animate() {
     }
 }
 
-void UnitInfo::PowerUp(int32_t factor) {
+/* Moves the building's use of the complex by the factor, -1 switched on and 1 switched off, and lets the economy
+ * and the display follow.
+ */
+void UnitInfo::UpdatePowerUse(int32_t factor) {
     Cargo_UpdateResourceLevels(this, factor);
-
-    SetOrderState(ORDER_STATE_EXECUTING_ORDER);
 
     if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
         GameManager_OptimizeProduction(team, GetComplex(), false, true);
@@ -5279,6 +5308,24 @@ void UnitInfo::PowerUp(int32_t factor) {
     }
 }
 
+void UnitInfo::PowerUp() {
+    Ai_SetTasksPendingFlag("Power up");
+
+    if (GameManager_SelectedUnit == this) {
+        ResourceManager_GetSoundManager().PlaySfx(this, Unit::SFX_TYPE_POWER_CONSUMPTION_START);
+    }
+
+    status_bits |= STATUS_POWER;
+
+    UpdatePowerUse(-1);
+
+    DrawSpriteFrame(image_base + 1);
+
+    if (GetUnitType() == RESEARCH) {
+        ResearchMenu_UpdateResearchProgress(team, research_topic, 1);
+    }
+}
+
 void UnitInfo::PowerDown() {
     Ai_SetTasksPendingFlag("Power Down");
 
@@ -5286,7 +5333,9 @@ void UnitInfo::PowerDown() {
         ResourceManager_GetSoundManager().PlaySfx(this, Unit::SFX_TYPE_POWER_CONSUMPTION_END);
     }
 
-    PowerUp(1);
+    status_bits &= ~STATUS_POWER;
+
+    UpdatePowerUse(1);
 
     DrawSpriteFrame(image_base);
 

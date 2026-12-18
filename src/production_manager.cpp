@@ -129,7 +129,7 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
             }
 
             if ((*it).GetUnitType() == POWGEN && (*it).GetOrder() != ORDER_DISABLE) {
-                if ((*it).GetOrder() == ORDER_POWER_ON) {
+                if ((*it).IsSwitchedOn()) {
                     ++power_generator_active;
                 }
 
@@ -137,15 +137,14 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
             }
 
             if ((*it).GetUnitType() == POWERSTN && (*it).GetOrder() != ORDER_DISABLE) {
-                if ((*it).GetOrder() == ORDER_POWER_ON) {
+                if ((*it).IsSwitchedOn()) {
                     ++power_station_active;
                 }
 
                 ++power_station_count;
             }
 
-            if ((*it).GetUnitType() == MININGST &&
-                ((*it).GetOrder() == ORDER_POWER_ON || (*it).GetOrder() == ORDER_NEW_ALLOCATE)) {
+            if ((*it).GetUnitType() == MININGST && ((*it).IsSwitchedOn() || (*it).GetOrder() == ORDER_NEW_ALLOCATE)) {
                 production_capacity.raw += std::min(static_cast<int32_t>((*it).raw_mining_max), 16);
                 production_capacity.fuel += std::min(static_cast<int32_t>((*it).fuel_mining_max), 16);
                 production_capacity.gold += std::min(static_cast<int32_t>((*it).gold_mining_max), 16);
@@ -164,7 +163,7 @@ ProductionManager::~ProductionManager() {}
 void ProductionManager::UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* generator_count,
                                                    uint16_t* generator_active) {
     if (unit->GetOrder() != ORDER_DISABLE) {
-        if (unit->GetOrder() == ORDER_POWER_ON) {
+        if (unit->IsSwitchedOn()) {
             if (*generator_active > 0) {
                 --*generator_active;
 
@@ -365,8 +364,7 @@ void ProductionManager::SatisfyPowerDemand(int32_t amount) {
 
 void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
     if (complex == unit->GetComplex() && Cargo_GetLifeConsumptionRate(unit->GetUnitType()) < 0 &&
-        unit->GetOrder() != ORDER_DISABLE && unit->GetOrder() != ORDER_POWER_ON &&
-        unit->GetOrderState() != ORDER_STATE_INIT &&
+        unit->GetOrder() != ORDER_DISABLE && !unit->IsSwitchedOn() && unit->GetOrderState() != ORDER_STATE_INIT &&
         CheckPowerNeed(Cargo_GetPowerConsumptionRate(unit->GetUnitType()))) {
         int32_t life_consumption_rate = Cargo_GetLifeConsumptionRate(unit->GetUnitType());
 
@@ -382,7 +380,7 @@ void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
 bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const bool forceful_shutoff) {
     bool result;
 
-    if (complex == unit->GetComplex() && unit->GetOrder() != ORDER_POWER_OFF && unit->GetOrder() != ORDER_DISABLE &&
+    if (complex == unit->GetComplex() && !unit->IsSwitchedOff() && unit->GetOrder() != ORDER_DISABLE &&
         unit->GetOrder() != ORDER_IDLE) {
         Cargo production;
 
@@ -436,12 +434,7 @@ bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const boo
                     SatisfyPowerDemand(-production.power);
                 }
 
-                if (unit->IsPowerOnPending()) {
-                    UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_EXECUTING_ORDER);
-
-                } else {
-                    UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
-                }
+                UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                 result = true;
 
@@ -729,7 +722,7 @@ bool ProductionManager::OptimizeMiningIndustry() {
     Cargo minimum_demand;
     bool result;
 
-    if (selected_unit && selected_unit->GetOrder() != ORDER_POWER_OFF && selected_unit->GetOrder() != ORDER_DISABLE &&
+    if (selected_unit && !selected_unit->IsSwitchedOff() && selected_unit->GetOrder() != ORDER_DISABLE &&
         selected_unit->GetOrder() != ORDER_IDLE && selected_unit->GetUnitType() == MININGST) {
         mine = selected_unit;
 
@@ -738,9 +731,8 @@ bool ProductionManager::OptimizeMiningIndustry() {
     } else {
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if (complex == (*it).GetComplex() && (*it).GetOrder() != ORDER_POWER_OFF &&
-                (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE &&
-                (*it).GetUnitType() == MININGST) {
+            if (complex == (*it).GetComplex() && !(*it).IsSwitchedOff() && (*it).GetOrder() != ORDER_DISABLE &&
+                (*it).GetOrder() != ORDER_IDLE && (*it).GetUnitType() == MININGST) {
                 Cargo demand = Cargo_GetNetProduction(it->Get(), true);
 
                 if (!mine || demand.fuel < minimum_demand.fuel) {

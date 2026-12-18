@@ -750,7 +750,7 @@ void DrawMap_RenderNamesDisplay(UnitInfo* unit) {
                                                     _(07f9), _(5857), _(920c), _(dbae)};
     const char* const DrawMap_UnitCompletionLabels[] = {_(d7d0), _(2ec0), _(7c23)};
 
-    if (unit->GetUnitType() == RESEARCH && unit->GetOrder() == ORDER_POWER_ON &&
+    if (unit->GetUnitType() == RESEARCH && unit->IsSwitchedOn() &&
         UnitsManager_TeamInfo[unit->team].research_topics[unit->research_topic].turns_to_complete == 0) {
         sprintf(text, _(e3a4), ResearchMenu_TopicLabels[unit->research_topic]);
         DrawMap_RenderTextBox(unit, text, GNW_TEXT_OUTLINE | 0x1F);

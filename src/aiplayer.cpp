@@ -346,8 +346,8 @@ void AiPlayer::DetermineResearchProjects() {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == player_team && (*it).GetUnitType() == RESEARCH && (*it).GetOrder() == ORDER_POWER_ON &&
-            (*it).GetOrderState() != ORDER_STATE_INIT && (*it).research_topic != best_research_topic) {
+        if ((*it).team == player_team && (*it).GetUnitType() == RESEARCH && (*it).IsPowered() &&
+            (*it).research_topic != best_research_topic) {
             ResearchMenu_UpdateResearchProgress(player_team, (*it).research_topic, -1);
             (*it).research_topic = best_research_topic;
             ResearchMenu_UpdateResearchProgress(player_team, (*it).research_topic, 1);
@@ -2123,7 +2123,7 @@ void AiPlayer::BeginTurn() {
 
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if ((*it).team == player_team && (*it).GetUnitType() == MININGST && (*it).GetOrder() != ORDER_POWER_ON &&
+            if ((*it).team == player_team && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOn() &&
                 (*it).GetOrder() != ORDER_IDLE) {
                 UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_ON, ORDER_STATE_INIT);
             }
@@ -2135,7 +2135,7 @@ void AiPlayer::BeginTurn() {
                 if ((*it).team == player_team &&
                     ((*it).GetUnitType() == COMMTWR || (*it).GetUnitType() == GREENHSE ||
                      (*it).GetUnitType() == RESEARCH) &&
-                    (*it).GetOrder() != ORDER_POWER_ON && (*it).GetOrder() != ORDER_IDLE) {
+                    !(*it).IsSwitchedOn() && (*it).GetOrder() != ORDER_IDLE) {
                     UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_ON, ORDER_STATE_INIT);
                 }
             }
@@ -4531,7 +4531,7 @@ int32_t AiPlayer::GetGoldIncome() const {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == player_team && (*it).GetUnitType() == COMMTWR && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == player_team && (*it).GetUnitType() == COMMTWR && (*it).IsSwitchedOn()) {
             result += Cargo_GetGoldConsumptionRate(COMMTWR);
         }
     }

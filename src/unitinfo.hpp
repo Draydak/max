@@ -79,6 +79,7 @@ private:
     int32_t GetTargetUnitAngle();
     void UpdateInfoDisplay();
     void ClearInTransitFlag();
+    void UpdatePowerUse(int32_t factor);
 
 #if !defined(NDEBUG)
     void PopOrderStack(const void* writer) noexcept;
@@ -115,6 +116,7 @@ public:
     static constexpr uint32_t AI_STATE_RETREAT_REMINDER = 0x00000200;
 
     static constexpr uint8_t STATUS_SENTRY = 0x01;
+    static constexpr uint8_t STATUS_POWER = 0x02;
 
     // id of units that are not in the unit hash
     static constexpr uint32_t NO_ID = UINT32_MAX;
@@ -342,16 +344,20 @@ public:
         return (orders == ORDER_UPGRADE && state == ORDER_STATE_EXECUTING_ORDER) ? prior_orders : GetProductionOrder();
     }
 
-    // the order as the status line shows it, a sentry switch by the order that it goes back to
-    [[nodiscard]] UnitOrderType GetDisplayedOrder() const noexcept {
-        return orders == ORDER_SENTRY ? prior_orders : orders;
+    // the order as the status line shows it, a sentry switch by the order that it goes back to, a building with a
+    // power switch at rest by its power
+    [[nodiscard]] UnitOrderType GetDisplayedOrder() const noexcept;
+
+    // switched on, its production goes into the complex
+    [[nodiscard]] bool IsPowered() const noexcept { return (status_bits & STATUS_POWER) != 0; }
+
+    // switched on as the economy plans it: a power switch that has not run decides, the power flag otherwise
+    [[nodiscard]] bool IsSwitchedOn() const noexcept {
+        return orders == ORDER_POWER_ON || (orders != ORDER_POWER_OFF && (status_bits & STATUS_POWER));
     }
 
-    // switched on from a rest switched off, and the switch has not started
-    [[nodiscard]] bool IsPowerOnPending() const noexcept {
-        return orders == ORDER_POWER_ON && state == ORDER_STATE_INIT && prior_orders == ORDER_POWER_OFF &&
-               prior_state == ORDER_STATE_EXECUTING_ORDER;
-    }
+    // a building with a power switch that is not switched on
+    [[nodiscard]] bool IsSwitchedOff() const noexcept;
 
     // at rest with the sentry flag, or switched on sentry and the switch has not run
     [[nodiscard]] bool IsOnSentry() const noexcept {
@@ -504,7 +510,7 @@ public:
     void CheckIfDestroyed();
     void UpdateGridPosition(int32_t grid_x, int32_t grid_y);
     void Animate();
-    void PowerUp(int32_t factor);
+    void PowerUp();
     void PowerDown();
     void ProcessLanding();
     void ProcessLoading();

@@ -135,7 +135,7 @@ static const char* TaskManageBuildings_ConnectionStrings[] = {"empty square",   
  */
 bool TaskManageBuildings_IsMining(UnitInfo& unit, Complex* complex) {
     return unit.GetComplex() == complex && unit.GetUnitType() == MININGST &&
-           (unit.GetOrder() == ORDER_POWER_ON || unit.GetOrder() == ORDER_NEW_ALLOCATE);
+           (unit.IsSwitchedOn() || unit.GetOrder() == ORDER_NEW_ALLOCATE);
 }
 
 /* What the station is set to mine of the cargo type.

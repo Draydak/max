@@ -460,7 +460,7 @@ static void CountTotalMining(const lua_Integer team, lua_Integer* const raw_mini
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == team && (*it).GetUnitType() == MININGST && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == team && (*it).GetUnitType() == MININGST && (*it).IsSwitchedOn()) {
             raw_mining_max[0] += (*it).raw_mining_max;
             fuel_mining_max[0] += (*it).fuel_mining_max;
             gold_mining_max[0] += (*it).gold_mining_max;
@@ -551,7 +551,7 @@ static lua_Integer GetTotalPowerConsumption(const lua_Integer team, const lua_In
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
         if ((*it).team == team && (*it).GetUnitType() == unit_type &&
-            ((*it).GetOrder() == ORDER_POWER_ON || (*it).GetOrder() == ORDER_BUILD)) {
+            ((*it).IsSwitchedOn() || (*it).GetOrder() == ORDER_BUILD)) {
             ++result;
         }
     }
@@ -591,7 +591,7 @@ static lua_Integer GetTotalMining(const lua_Integer team, const lua_Integer carg
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == team && (*it).GetUnitType() == MININGST && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == team && (*it).GetUnitType() == MININGST && (*it).IsSwitchedOn()) {
             switch (cargo_type) {
                 case Unit::CargoType::CARGO_TYPE_RAW: {
                     result += (*it).raw_mining;

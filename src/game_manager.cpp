@@ -7359,7 +7359,7 @@ void GameManager_MenuUnitSelect(UnitInfo* unit) {
             } else if (unit->GetOrder() == ORDER_CLEAR && unit->GetOrderState() == ORDER_STATE_IN_PROGRESS) {
                 sound = Unit::SFX_TYPE_BUILDING;
 
-            } else if (unit->GetOrder() == ORDER_POWER_ON && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER) {
+            } else if (unit->IsPowered()) {
                 sound = Unit::SFX_TYPE_BUILDING;
             }
 
@@ -7601,7 +7601,8 @@ void GameManager_DrawInfoDisplayType2(UnitInfo* unit) {
                     power_need -= cargo.power;
                 }
 
-                cargo = Cargo_GetNetProductionByOrder(it->Get(), (*it).GetDisplayedProductionOrder());
+                cargo =
+                    Cargo_GetNetProductionByOrder(it->Get(), (*it).GetDisplayedProductionOrder(), (*it).IsPowered());
 
                 if (cargo.power >= 0) {
                     current_power_need += cargo.power;
@@ -7662,7 +7663,8 @@ void GameManager_DrawInfoDisplayType1(UnitInfo* unit) {
                     life_need -= cargo.life;
                 }
 
-                cargo = Cargo_GetNetProductionByOrder(it->Get(), (*it).GetDisplayedProductionOrder());
+                cargo =
+                    Cargo_GetNetProductionByOrder(it->Get(), (*it).GetDisplayedProductionOrder(), (*it).IsPowered());
 
                 if (cargo.life >= 0) {
                     current_life_need += cargo.life;
@@ -8133,7 +8135,7 @@ void GameManager_PlayUnitStatusVoice(UnitInfo* unit) {
                 ResourceManager_GetSoundManager().PlayVoice(V_M284, V_F284);
             }
 
-        } else if (unit->GetUnitType() == RESEARCH && unit->GetOrder() == ORDER_POWER_ON &&
+        } else if (unit->GetUnitType() == RESEARCH && unit->IsSwitchedOn() &&
                    UnitsManager_TeamInfo[unit->team].research_topics[unit->research_topic].turns_to_complete == 0) {
             ResourceManager_GetSoundManager().PlayVoice(V_M093, V_F093);
 

@@ -1091,7 +1091,7 @@ int64_t ReportMenu::GetWorkingEcoSphereCount(uint16_t team) {
     if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_ELIMINATED) {
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if ((*it).team == team && (*it).GetUnitType() == GREENHSE && (*it).GetOrder() == ORDER_POWER_ON) {
+            if ((*it).team == team && (*it).GetUnitType() == GREENHSE && (*it).IsSwitchedOn()) {
                 ++result;
             }
         }

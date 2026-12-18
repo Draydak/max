@@ -2204,7 +2204,7 @@ void Remote_ReceiveNetPacket_10(NetPacket& packet) {
 void Remote_SendNetPacket_11(int32_t team, Complex* complex) {
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && (*it).GetOrder() != ORDER_POWER_OFF &&
+        if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOff() &&
             (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE) {
             UnitsManager_SetNewOrder(it->Get(), ORDER_NEW_ALLOCATE, ORDER_STATE_INIT);
         }

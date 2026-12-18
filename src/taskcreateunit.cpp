@@ -248,8 +248,7 @@ void TaskCreateUnit::WaitForMaterials() {
                                   it_end = UnitsManager_StationaryUnits.End();
                              it != it_end; ++it) {
                             if (buildings_to_shut_down > 0) {
-                                if ((*it).team == m_team && (*it).GetUnitType() == GREENHSE &&
-                                    (*it).GetOrder() == ORDER_POWER_ON) {
+                                if ((*it).team == m_team && (*it).GetUnitType() == GREENHSE && (*it).IsSwitchedOn()) {
                                     UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                                     --buildings_to_shut_down;
@@ -264,8 +263,7 @@ void TaskCreateUnit::WaitForMaterials() {
                                   it_end = UnitsManager_StationaryUnits.End();
                              it != it_end; ++it) {
                             if (buildings_to_shut_down > 0) {
-                                if ((*it).team == m_team && (*it).GetUnitType() == COMMTWR &&
-                                    (*it).GetOrder() == ORDER_POWER_ON) {
+                                if ((*it).team == m_team && (*it).GetUnitType() == COMMTWR && (*it).IsSwitchedOn()) {
                                     UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                                     --buildings_to_shut_down;

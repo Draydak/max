@@ -950,7 +950,7 @@ void UnitsManager_Popup_OnClick_Research(ButtonID bid, UnitInfo* unit) {
 }
 
 void UnitsManager_Popup_InitResearch(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_ON) {
+    if (unit->IsSwitchedOn()) {
         UnitsManager_RegisterButton(buttons, false, _(2e00), '1', &UnitsManager_Popup_OnClick_Research);
         UnitsManager_RegisterButton(buttons, false, _(6889), '7', &UnitsManager_Popup_OnClick_PowerOff);
 
@@ -967,7 +967,7 @@ void UnitsManager_Popup_OnClick_BuyUpgrade(ButtonID bid, UnitInfo* unit) {
 }
 
 void UnitsManager_Popup_InitGoldRefinery(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_RegisterButton(buttons, false, _(53c3), '2', &UnitsManager_Popup_OnClick_PowerOn);
 
     } else {
@@ -980,7 +980,7 @@ void UnitsManager_Popup_InitGoldRefinery(UnitInfo* unit, struct PopupButtons* bu
 }
 
 void UnitsManager_Popup_InitRecreationCenter(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_RegisterButton(buttons, false, _(bd97), '2', &UnitsManager_Popup_OnClick_PowerOn);
     }
 
@@ -1004,7 +1004,7 @@ void UnitsManager_Popup_OnClick_ActivateAirUnit(ButtonID bid, UnitInfo* unit) {
 void UnitsManager_Popup_OnClick_Activate(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
 
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_Popup_OnClick_PowerOn(0, unit);
 
     } else if (unit->flags & MOBILE_AIR_UNIT) {
@@ -1027,7 +1027,7 @@ void UnitsManager_Popup_OnClick_Load(ButtonID bid, UnitInfo* unit) {
 }
 
 void UnitsManager_Popup_InitRepairShops(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_RegisterButton(buttons, false, _(cec1), '1', &UnitsManager_Popup_OnClick_Activate);
 
     } else {
@@ -1042,7 +1042,7 @@ void UnitsManager_Popup_InitRepairShops(UnitInfo* unit, struct PopupButtons* but
 void UnitsManager_Popup_OnClick_PowerOnAllocate(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
 
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_Popup_OnClick_PowerOn(0, unit);
 
     } else {
@@ -1053,7 +1053,7 @@ void UnitsManager_Popup_OnClick_PowerOnAllocate(ButtonID bid, UnitInfo* unit) {
 }
 
 void UnitsManager_Popup_InitMiningStation(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_RegisterButton(buttons, false, _(98c9), '2', &UnitsManager_Popup_OnClick_PowerOnAllocate);
 
     } else {
@@ -1065,7 +1065,7 @@ void UnitsManager_Popup_InitMiningStation(UnitInfo* unit, struct PopupButtons* b
 }
 
 void UnitsManager_Popup_InitEcoSphere(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_ON) {
+    if (unit->IsSwitchedOn()) {
         UnitsManager_RegisterButton(buttons, false, _(df26), '7', &UnitsManager_Popup_OnClick_PowerOff);
 
     } else {
@@ -1076,7 +1076,7 @@ void UnitsManager_Popup_InitEcoSphere(UnitInfo* unit, struct PopupButtons* butto
 }
 
 void UnitsManager_Popup_InitPowerGenerators(UnitInfo* unit, struct PopupButtons* buttons) {
-    if (unit->GetOrder() == ORDER_POWER_OFF) {
+    if (unit->IsSwitchedOff()) {
         UnitsManager_RegisterButton(buttons, false, _(e7b6), '2', &UnitsManager_Popup_OnClick_PowerOn);
 
     } else {
@@ -2119,6 +2119,12 @@ void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, cons
         }
 
         if (order == ORDER_EXPLODE || unit->GetOrder() != ORDER_FIRE) {
+            // a power switch that has not run gives way to a newer one
+            if ((order == ORDER_POWER_ON || order == ORDER_POWER_OFF) &&
+                (unit->GetOrder() == ORDER_POWER_ON || unit->GetOrder() == ORDER_POWER_OFF)) {
+                unit->RestoreOrders();
+            }
+
             if (unit->GetOrder() != ORDER_NEW_ALLOCATE) {
                 unit->PushOrder();
             }
@@ -2702,7 +2708,7 @@ SmartPointer<UnitInfo> UnitsManager_DeployUnit(ResourceID unit_type, uint16_t te
             case POWERSTN:
             case POWGEN:
             case RESEARCH: {
-                unit->SetOrder(ORDER_POWER_OFF);
+                unit->SetOrder(ORDER_AWAIT);
                 unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
             } break;
 
@@ -2954,6 +2960,7 @@ void UnitsManager_ProcessOrderTransform(UnitInfo* unit) {
         case ORDER_STATE_FINISH_TRANSFORMING: {
             unit->SetOrder(ORDER_POWER_ON);
             unit->SetOrderState(ORDER_STATE_INIT);
+            unit->SetOrderBeneath(ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
 
             if (UnitsManager_TeamInfo[unit->team].team_type == TEAM_TYPE_PLAYER) {
                 GameManager_OptimizeProduction(unit->team, unit->GetComplex(), true, true);
@@ -3274,30 +3281,19 @@ void UnitsManager_ProcessOrderNewAllocate(UnitInfo* unit) {
 }
 
 void UnitsManager_ProcessOrderPowerOn(UnitInfo* unit) {
-    if (unit->GetOrderState() == ORDER_STATE_INIT) {
-        Ai_SetTasksPendingFlag("Power up");
+    unit->RestoreOrders();
 
-        if (GameManager_SelectedUnit == unit) {
-            ResourceManager_GetSoundManager().PlaySfx(unit, Unit::SFX_TYPE_POWER_CONSUMPTION_START);
-        }
-
-        unit->PowerUp(-1);
-        unit->DrawSpriteFrame(unit->image_base + 1);
-
-        if (unit->GetUnitType() == RESEARCH) {
-            ResearchMenu_UpdateResearchProgress(unit->team, unit->research_topic, 1);
-        }
+    if (!unit->IsPowered()) {
+        unit->PowerUp();
     }
-
-    unit->Animate();
 }
 
 void UnitsManager_ProcessOrderPowerOff(UnitInfo* unit) {
-    if (unit->GetOrderState() == ORDER_STATE_INIT) {
+    unit->RestoreOrders();
+
+    if (unit->IsPowered()) {
         unit->PowerDown();
     }
-
-    unit->Animate();
 }
 
 void UnitsManager_ProcessOrderExplode(UnitInfo* unit) {
@@ -4061,7 +4057,7 @@ void UnitsManager_BuildClearing(UnitInfo* unit, bool mode) {
         UnitsManager_RemoveConnections(unit);
 
         if (unit->GetUnitType() == RESEARCH) {
-            if (unit->GetOrder() == ORDER_POWER_ON && unit->GetOrderState() != ORDER_STATE_INIT) {
+            if (unit->IsPowered()) {
                 ResearchMenu_UpdateResearchProgress(unit->team, unit->research_topic, -1);
             }
         }
@@ -4879,12 +4875,17 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
             }
         } break;
 
-        case ORDER_POWER_ON: {
-            UnitsManager_SetNewOrderInt(&*parent, ORDER_POWER_OFF, ORDER_STATE_EXECUTING_ORDER);
-            parent->PowerDown();
-
-            is_found = true;
+        case ORDER_POWER_ON:
+        case ORDER_POWER_OFF: {
+            // a power switch that has not run ends with the disable
+            parent->RestoreOrders();
         } break;
+    }
+
+    if (parent->IsPowered()) {
+        parent->PowerDown();
+
+        is_found = true;
     }
 
     SmartPointer<UnitInfo> unit_copy(parent->MakeCopy());

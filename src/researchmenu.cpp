@@ -244,8 +244,8 @@ void ResearchMenu_NewTurn(uint16_t team) {
                     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
                          it != it_end; ++it) {
                         UnitInfo* unit = it->Get();
-                        if (unit->team == team && unit->GetUnitType() == RESEARCH &&
-                            unit->GetOrder() == ORDER_POWER_ON && unit->research_topic == i) {
+                        if (unit->team == team && unit->GetUnitType() == RESEARCH && unit->IsSwitchedOn() &&
+                            unit->research_topic == i) {
                             unit->RefreshScreen();
                         }
                     }
@@ -529,7 +529,7 @@ void ResearchMenu_OnClick_Done(ButtonID bid, intptr_t value) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == control->team && (*it).GetUnitType() == RESEARCH && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == control->team && (*it).GetUnitType() == RESEARCH && (*it).IsSwitchedOn()) {
             if (research_topics[(*it).research_topic] > 0) {
                 --research_topics[(*it).research_topic];
 
@@ -617,7 +617,7 @@ ResearchMenu::ResearchMenu(uint16_t team) : Window(RSRCHPIC, GameManager_GetDial
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == team && (*it).GetUnitType() == RESEARCH && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == team && (*it).GetUnitType() == RESEARCH && (*it).IsSwitchedOn()) {
             ++active_research_centers;
             ++research_topics[(*it).research_topic];
         }

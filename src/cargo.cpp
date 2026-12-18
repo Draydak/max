@@ -88,12 +88,45 @@ int32_t Cargo_GetMiningFactor(const uint16_t team) {
 }
 
 Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order) {
-    return Cargo_GetNetProductionByOrder(unit, current_order ? unit->GetOrder() : unit->GetProductionOrder());
+    Cargo result;
+
+    if (current_order) {
+        result = Cargo_GetNetProductionByOrder(unit, unit->GetOrder(), unit->IsSwitchedOn());
+
+    } else {
+        result = Cargo_GetNetProductionByOrder(unit, unit->GetProductionOrder(), unit->IsPowered());
+    }
+
+    return result;
 }
 
-/* The net production of the unit as it would be under the order.
+/* Whether the unit type produces and consumes only while its power is switched on.
  */
-Cargo Cargo_GetNetProductionByOrder(UnitInfo* const unit, const UnitOrderType order) {
+bool Cargo_IsPowerSwitched(const ResourceID unit_type) {
+    bool result;
+
+    switch (unit_type) {
+        case COMMTWR:
+        case POWERSTN:
+        case POWGEN:
+        case HABITAT:
+        case RESEARCH:
+        case GREENHSE:
+        case MININGST: {
+            result = true;
+        } break;
+
+        default: {
+            result = false;
+        } break;
+    }
+
+    return result;
+}
+
+/* The net production of the unit as it would be under the order and the power.
+ */
+Cargo Cargo_GetNetProductionByOrder(UnitInfo* const unit, const UnitOrderType order, const bool is_switched_on) {
     int32_t difficulty_factor;
     Cargo cargo;
 
@@ -114,14 +147,14 @@ Cargo Cargo_GetNetProductionByOrder(UnitInfo* const unit, const UnitOrderType or
         case HABITAT:
         case RESEARCH:
         case GREENHSE: {
-            if (order == ORDER_POWER_ON) {
+            if (is_switched_on) {
                 Cargo_ApplyUnitConsumption(unit->GetUnitType(), 1, cargo);
             }
 
         } break;
 
         case MININGST: {
-            if (order == ORDER_POWER_ON || order == ORDER_NEW_ALLOCATE) {
+            if (is_switched_on || order == ORDER_NEW_ALLOCATE) {
                 difficulty_factor = Cargo_GetMiningFactor(unit->team);
 
                 cargo.gold += (unit->gold_mining * difficulty_factor) / 4;
