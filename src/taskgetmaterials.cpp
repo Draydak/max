@@ -199,7 +199,7 @@ UnitInfo* TaskGetMaterials::FindBuilding() {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == m_team && (*it).storage > 0 && (*it).hits > 0 &&
+        if ((*it).team == m_team && (*it).storage > 0 && (*it).hits > 0 && !(*it).IsDisabled() &&
             ResourceManager_GetUnit((*it).GetUnitType()).GetCargoType() == Unit::CargoType::CARGO_TYPE_RAW) {
             UnitInfo* candidate_building = FindClosestBuilding((*it).GetComplex());
 

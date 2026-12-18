@@ -1484,11 +1484,10 @@ static bool UnitsManager_IsHeldBy(const UnitInfo* partner, const UnitInfo* unit)
     return partner->GetOrder() == ORDER_IDLE && partner->GetParent() == unit;
 }
 
-/* The one rule for the partner of a repair, reload, upgrade or transfer. The cursor, the menus and the computers
- * offer the order by it and the order resolves by it, so a partner that died, changed sides, moved away or no longer
- * needs the action is refused.
+/* The partner rule without its disable test. The cursor offers the action by it, so that the click can name a
+ * disabled partner.
  */
-bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t order) {
+bool UnitsManager_IsOfferedPartner(UnitInfo* unit, UnitInfo* partner, int32_t order) {
     bool result;
 
     if (partner == nullptr || partner->team != unit->team || !UnitsManager_IsLiving(unit) ||
@@ -1522,6 +1521,14 @@ bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t orde
     }
 
     return result;
+}
+
+/* The one rule for the partner of a repair, reload, upgrade or transfer. The menus, the clicks and the computers give
+ * the order by it and the order resolves by it, so a partner that died, changed sides, moved away or no longer needs
+ * the action is refused. A disabled unit takes part in none of them.
+ */
+bool UnitsManager_IsValidPartner(UnitInfo* unit, UnitInfo* partner, int32_t order) {
+    return UnitsManager_IsOfferedPartner(unit, partner, order) && !unit->IsDisabled() && !partner->IsDisabled();
 }
 
 static bool UnitsManager_IsStealthActionInProgress(UnitInfo* unit) {

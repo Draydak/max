@@ -292,8 +292,7 @@ void TransferMenu::Run() {
     while (!event_click_done) {
         int32_t key = get_input();
 
-        if (GameManager_RequestMenuExit || source_unit->IsDisabled() || target_unit->IsDisabled() ||
-            source_unit->team != GameManager_PlayerTeam ||
+        if (GameManager_RequestMenuExit || source_unit->team != GameManager_PlayerTeam ||
             !UnitsManager_IsValidPartner(source_unit, target_unit, ORDER_TRANSFER)) {
             key = GNW_KB_KEY_ESCAPE;
         }

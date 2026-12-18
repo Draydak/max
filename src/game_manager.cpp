@@ -4632,15 +4632,15 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
                         GameManager_IsValidTransferTarget(GameManager_Unit, &*GameManager_SelectedUnit)) {
                         switch (GameManager_SelectedUnit->cursor) {
                             case CURSOR_ARROW_NE: {
-                                if (UnitsManager_IsValidPartner(&*GameManager_SelectedUnit, GameManager_Unit,
-                                                                ORDER_TRANSFER)) {
+                                if (UnitsManager_IsOfferedPartner(&*GameManager_SelectedUnit, GameManager_Unit,
+                                                                  ORDER_TRANSFER)) {
                                     return CURSOR_TRANSFER;
                                 }
                             } break;
 
                             case CURSOR_ARROW_S: {
-                                if (UnitsManager_IsValidPartner(&*GameManager_SelectedUnit, GameManager_Unit,
-                                                                ORDER_RELOAD)) {
+                                if (UnitsManager_IsOfferedPartner(&*GameManager_SelectedUnit, GameManager_Unit,
+                                                                  ORDER_RELOAD)) {
                                     return CURSOR_RELOAD;
                                 }
                             } break;
@@ -6172,7 +6172,8 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
             if (GameManager_Unit && GameManager_IsUnitNextToPosition(unit1, grid_x, grid_y)) {
                 switch (unit1->cursor) {
                     case CURSOR_ARROW_NE: {
-                        if (GameManager_GetTransferPartner(unit1, GameManager_Unit)) {
+                        if (GameManager_GetTransferPartner(unit1, GameManager_Unit) ||
+                            UnitsManager_IsOfferedPartner(unit1, GameManager_Unit, ORDER_TRANSFER)) {
                             result = CURSOR_TRANSFER;
 
                         } else {
@@ -6181,7 +6182,7 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
                     } break;
 
                     case CURSOR_ARROW_E: {
-                        if (UnitsManager_IsValidPartner(unit1, GameManager_Unit, ORDER_REPAIR)) {
+                        if (UnitsManager_IsOfferedPartner(unit1, GameManager_Unit, ORDER_REPAIR)) {
                             result = CURSOR_REPAIR;
 
                         } else {
@@ -6190,7 +6191,7 @@ int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t
                     } break;
 
                     case CURSOR_ARROW_S: {
-                        if (UnitsManager_IsValidPartner(unit1, GameManager_Unit, ORDER_RELOAD)) {
+                        if (UnitsManager_IsOfferedPartner(unit1, GameManager_Unit, ORDER_RELOAD)) {
                             result = CURSOR_RELOAD;
 
                         } else {
