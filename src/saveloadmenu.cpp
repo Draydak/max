@@ -69,6 +69,7 @@ public:
     char save_name[30];
     char in_use;
     uint32_t save_file_type;
+    int32_t slot_number;
     TextEdit* text_edit;
 
     SaveSlot();
@@ -82,7 +83,7 @@ public:
     void EnterTextEditField();
     void LeaveTextEditField();
     void AcceptEditedText();
-    void DrawSaveSlot(int32_t game_file_type);
+    void DrawSaveSlot(int32_t game_file_type, WinID overlay_win_id = 0);
 };
 
 static int32_t SaveLoadMenu_FirstSaveSlotOnPage = SaveLoadMenu_FirstSaveSlot;
@@ -92,8 +93,27 @@ uint16_t SaveLoadMenu_TurnTimer;
 
 static char SaveLoadMenu_SaveSlotTextEditBuffer[30];
 
+static bool SaveLoadMenu_DrawSlotNumberOverlay(WinID win_id, const SaveSlot& slot, int32_t slot_number,
+                                             bool selected) {
+    if (win_id <= 0 || !Svga_IsZoomedWindow(win_id)) {
+        return false;
+    }
+    Rect wr = {0, 0, 0, 0};
+    if (win_get_rect(win_id, &wr) != 0) {
+        return false;
+    }
+    char text_slot_index[8];
+    snprintf(text_slot_index, sizeof(text_slot_index), "%d", slot_number);
+    Text_SetFont(GNW_TEXT_FONT_1);
+    const int32_t num_y = std::max<int32_t>(0, ((70 + 1) - Text_GetHeight()) / 2 - 1);
+    return Text_SetNativeOverlayLine(win_id, GNW_TEXT_FONT_1, text_slot_index, wr.ulx + slot.ulx,
+                                     wr.uly + slot.uly + num_y, 40, Text_GetHeight() + 2, true,
+                                     selected ? FontColor(5, 58, 199) : FontColor(165, 177, 199), true);
+}
+
 static void SaveLoadMenu_DrawSaveSlotResource(uint8_t* image, int32_t width, ResourceID id, const char* title,
-                                              int32_t font_num);
+                                              int32_t font_num, WinID overlay_win_id = 0, int32_t slot_ulx = 0,
+                                              int32_t slot_uly = 0, bool draw_overlay = true);
 static Button* SaveLoadMenu_CreateButton(WinID wid, ResourceID up, ResourceID down, int32_t ulx, int32_t uly,
                                          const char* caption, int32_t r_value);
 static void SaveLoadMenu_Init(const MissionCategory mission_category, SaveSlot* slots, int32_t num_buttons,
@@ -122,13 +142,23 @@ Button* SaveLoadMenu_CreateButton(WinID wid, ResourceID up, ResourceID down, int
 }
 
 void SaveLoadMenu_DrawSaveSlotResource(uint8_t* image, int32_t width, ResourceID id, const char* title,
-                                       int32_t font_num) {
+                                       int32_t font_num, WinID overlay_win_id, int32_t slot_ulx, int32_t slot_uly,
+                                       bool draw_overlay) {
     struct ImageSimpleHeader* image_header;
     int32_t buffer_position;
 
     Text_SetFont(font_num);
 
     image_header = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_ReadResource(id));
+
+    const int32_t base_y = image_header->uly + ((image_header->height - Text_GetHeight()) / 2);
+    int32_t text_x = image_header->ulx + 5;
+    if (font_num == GNW_TEXT_FONT_2) {
+        int32_t offset = (image_header->width - Text_GetWidth(title)) / 2;
+        if (offset > 5) {
+            text_x = image_header->ulx + offset;
+        }
+    }
 
     buffer_position = image_header->uly * width + image_header->ulx;
 
@@ -137,20 +167,26 @@ void SaveLoadMenu_DrawSaveSlotResource(uint8_t* image, int32_t width, ResourceID
                    &image[buffer_position], width);
     }
 
-    buffer_position += ((image_header->height - Text_GetHeight()) / 2) * width;
+    buffer_position = base_y * width + text_x;
 
-    if (font_num == GNW_TEXT_FONT_2) {
-        int32_t offset = (image_header->width - Text_GetWidth(title)) / 2;
-        if (offset > 5) {
-            buffer_position += offset;
-        } else {
-            buffer_position += 5;
+    bool drew_native = false;
+    if (overlay_win_id > 0 && Svga_IsZoomedWindow(overlay_win_id)) {
+        Rect wr = {0, 0, 0, 0};
+        if (win_get_rect(overlay_win_id, &wr) == 0) {
+            if (!draw_overlay || !title || title[0] == '\0') {
+                drew_native = true;
+            } else {
+                drew_native = Text_SetNativeOverlayLine(
+                    overlay_win_id, font_num, title, wr.ulx + slot_ulx + text_x, wr.uly + slot_uly + base_y,
+                    image_header->width - 10, Text_GetHeight() + 2, false,
+                    FontColor(COLOR_GREEN, COLOR_BLACK, COLOR_BLACK), false);
+            }
         }
-    } else {
-        buffer_position += 5;
     }
 
-    Text_Blit(&image[buffer_position], title, image_header->width - 10, width, COLOR_GREEN);
+    if (!drew_native) {
+        Text_Blit(&image[buffer_position], title, image_header->width - 10, width, COLOR_GREEN);
+    }
 
     delete[] image_header;
 }
@@ -168,6 +204,7 @@ void SaveLoadMenu_Init(const MissionCategory mission_category, SaveSlot* slots, 
     std::vector<ButtonID> button_list(num_buttons);
 
     mouse_hide();
+    Svga_ClearTextOverlaysForWindow(window->id);
 
     if (mode || CustomAssets_GetRgbaSurface(LOADPIC)) {
         WindowManager_LoadBigImage(LOADPIC, window, window->width, mode, false, -1, -1, true);
@@ -228,19 +265,24 @@ void SaveLoadMenu_Init(const MissionCategory mission_category, SaveSlot* slots, 
 
         Text_SetFont(GNW_TEXT_FONT_1);
 
-        snprintf(text_slot_index, sizeof(text_slot_index), "%d", first_slot_on_page + i);
+        slots[i].slot_number = first_slot_on_page + i;
+        snprintf(text_slot_index, sizeof(text_slot_index), "%d", slots[i].slot_number);
 
-        slot_window.buffer = slots[i].image_up;
-        slot_window.width = image_up->width;
-        Text_TextBox(&slot_window, text_slot_index, 0, 0, 40, 70, true, true, FontColor(165, 177, 199));
+        bool drew_slot_num = SaveLoadMenu_DrawSlotNumberOverlay(window->id, slots[i], slots[i].slot_number, false);
 
-        slot_window.buffer = slots[i].image_down;
-        slot_window.width = image_down->width;
-        Text_TextBox(&slot_window, text_slot_index, 0, 0, 40, 70, true, true, FontColor(5, 58, 199));
+        if (!drew_slot_num) {
+            slot_window.buffer = slots[i].image_up;
+            slot_window.width = image_up->width;
+            Text_TextBox(&slot_window, text_slot_index, 0, 0, 40, 70, true, true, FontColor(165, 177, 199));
+
+            slot_window.buffer = slots[i].image_down;
+            slot_window.width = image_down->width;
+            Text_TextBox(&slot_window, text_slot_index, 0, 0, 40, 70, true, true, FontColor(5, 58, 199));
+        }
 
         Text_SetFont(GNW_TEXT_FONT_5);
 
-        slots[i].DrawSaveSlot(slots[i].save_file_type);
+        slots[i].DrawSaveSlot(slots[i].save_file_type, window->id);
 
         slots[i].bid =
             win_register_button(window->id, slots[i].ulx, slots[i].uly, image_up->width, image_up->height, -1, -1,
@@ -716,9 +758,15 @@ void SaveSlot::UpdateTextEdit(uint8_t* image) {
     text_edit->DrawFullText();
 }
 
-void SaveSlot::SetImageDownForTextEdit() { UpdateTextEdit(image_down); }
+void SaveSlot::SetImageDownForTextEdit() {
+    UpdateTextEdit(image_down);
+    SaveLoadMenu_DrawSlotNumberOverlay(wid, *this, slot_number, true);
+}
 
-void SaveSlot::SetImageUpForTextEdit() { UpdateTextEdit(image_up); }
+void SaveSlot::SetImageUpForTextEdit() {
+    UpdateTextEdit(image_up);
+    SaveLoadMenu_DrawSlotNumberOverlay(wid, *this, slot_number, false);
+}
 
 void SaveSlot::EnterTextEditField() { text_edit->EnterTextEditField(); }
 
@@ -726,7 +774,7 @@ void SaveSlot::LeaveTextEditField() { text_edit->LeaveTextEditField(); }
 
 void SaveSlot::AcceptEditedText() { text_edit->AcceptEditedText(); }
 
-void SaveSlot::DrawSaveSlot(int32_t game_file_type) {
+void SaveSlot::DrawSaveSlot(int32_t game_file_type, WinID overlay_win_id) {
     const char* filename;
     const char* filetype;
 
@@ -738,12 +786,13 @@ void SaveSlot::DrawSaveSlot(int32_t game_file_type) {
         filetype = "";
     }
 
-    SaveLoadMenu_DrawSaveSlotResource(image_up, width, FNAME_UP, filename, GNW_TEXT_FONT_5);
-    SaveLoadMenu_DrawSaveSlotResource(image_up, width, FTYPE_UP, filetype, GNW_TEXT_FONT_2);
+    SaveLoadMenu_DrawSaveSlotResource(image_up, width, FNAME_UP, filename, GNW_TEXT_FONT_5, overlay_win_id, ulx, uly);
+    SaveLoadMenu_DrawSaveSlotResource(image_up, width, FTYPE_UP, filetype, GNW_TEXT_FONT_2, overlay_win_id, ulx, uly);
 
-    SaveLoadMenu_DrawSaveSlotResource(image_down, width, FNAME_DN, file_name, GNW_TEXT_FONT_5);
+    SaveLoadMenu_DrawSaveSlotResource(image_down, width, FNAME_DN, file_name, GNW_TEXT_FONT_5, overlay_win_id, ulx,
+                                      uly, false);
     SaveLoadMenu_DrawSaveSlotResource(image_down, width, FTYPE_DN, SaveLoadMenu_SaveTypeTitles[game_file_type],
-                                      GNW_TEXT_FONT_2);
+                                      GNW_TEXT_FONT_2, overlay_win_id, ulx, uly, false);
 }
 
 void SaveLoadMenu_CreateBackup(const char* file_name) {

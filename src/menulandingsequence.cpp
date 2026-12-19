@@ -118,7 +118,7 @@ void MenuLandingSequence::Init(bool enable_controls) {
     SDL_Texture* const tex_btm = CustomAssets_GetTexture(PANELBTM);
 
     if (tex_top || tex_btm) {
-        UpdateTrueColorPanelOverlays(tex_top, panel_top, tex_btm, panel_bottom, 1.0f, false);
+        UpdateTrueColorPanelOverlays(tex_top, panel_top, tex_btm, panel_bottom, 1.0f, true);
     }
     if (!tex_top) {
         WindowManager_LoadSimpleImage(PANELTOP, panel_top->window.ulx, panel_top->window.uly, true);

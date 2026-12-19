@@ -35,6 +35,7 @@
 #include "settings.hpp"
 #include "sound_manager.hpp"
 #include "svga.h"
+#include "thememenu.hpp"
 #include "text.hpp"
 #include "window_manager.hpp"
 
@@ -59,25 +60,32 @@ OptionsMenu::OptionsMenu(uint16_t team, ResourceID variant)
     Add();
     FillWindowInfo(&window);
 
-    button_done = new (std::nothrow) Button(PRFDNE_U, PRFDNE_D, 215, uly);
+    button_done = new (std::nothrow) Button(PRFDNE_U, PRFDNE_D, 180, uly);
     button_done->SetCaption(_(6907));
     button_done->SetRValue(1000);
     button_done->SetPValue(GNW_INPUT_PRESS + 1000);
     button_done->SetSfx(NDONE0);
     button_done->RegisterButton(window.id);
 
-    button_cancel = new (std::nothrow) Button(PRFCAN_U, PRFCAN_D, 125, uly);
+    button_cancel = new (std::nothrow) Button(PRFCAN_U, PRFCAN_D, 80, uly);
     button_cancel->SetCaption(_(3fda));
     button_cancel->SetRValue(1001);
     button_cancel->SetPValue(GNW_INPUT_PRESS + 1001);
     button_cancel->SetSfx(NCANC0);
     button_cancel->RegisterButton(window.id);
 
-    button_help = new (std::nothrow) Button(PRFHLP_U, PRFHLP_D, 188, uly);
+    button_help = new (std::nothrow) Button(PRFHLP_U, PRFHLP_D, 150, uly);
     button_help->SetRValue(GNW_KB_KEY_SHIFT_DIVIDE);
     button_help->SetPValue(GNW_INPUT_PRESS + GNW_KB_KEY_SHIFT_DIVIDE);
     button_help->SetSfx(MBUTT0);
     button_help->RegisterButton(window.id);
+
+    button_theme = new (std::nothrow) Button(PRFDNE_U, PRFDNE_D, 265, uly);
+    button_theme->SetCaption("Theme");
+    button_theme->SetRValue(999);
+    button_theme->SetPValue(GNW_INPUT_PRESS + 999);
+    button_theme->SetSfx(MBUTT0);
+    button_theme->RegisterButton(window.id);
 
     Text_TextBox(window.buffer, window.width, variant == SETUPPIC ? _(7013) : _(f70f), 108, 12, 184, 17, COLOR_GREEN,
                  true, true);
@@ -97,6 +105,7 @@ OptionsMenu::~OptionsMenu() {
     delete button_done;
     delete button_cancel;
     delete button_help;
+    delete button_theme;
     delete text_edit;
 
     for (int32_t i = 0; i < button_count; ++i) {
@@ -208,7 +217,8 @@ void OptionsMenu::InitEditControl(int32_t id, int32_t ulx, int32_t uly) {
     image_ulx = resource_image->width;
     image_uly = resource_image->height;
 
-    image_pos_x = Text_GetWidth(options_menu_buttons[id].format) + ulx + 10;
+    image_pos_x = std::min<int32_t>(Text_GetWidth(options_menu_buttons[id].format) + ulx + 10,
+                                      std::max<int32_t>(0, window.width - image_ulx - 4));
     image_pos_y = uly + (20 - image_uly) / 2;
 
     WindowManager_LoadSimpleImage(resource_id, image_pos_x, image_pos_y, 1, &window);
@@ -292,6 +302,9 @@ void OptionsMenu::DrawSlider(int32_t id, int32_t value) {
     uly = button->image->GetULY();
 
     slider_slit_image = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(PRFSLIT));
+    if (CustomAssets_GetTexture(PRFSLIT)) {
+        WindowManager_LoadSimpleImage(PRFSLIT, ulx, uly + (20 - slider_slit_image->height) / 2, 1, &window);
+    }
 
     ulx += (value * slider_slit_image->width) / button->range_max;
 
@@ -420,7 +433,7 @@ void OptionsMenu::Init() {
     std::string setting_key;
 
     /* Both variants share the PREFSPIC panel, so both start below its title. */
-    window_uly = 20;
+    window_uly = 10;
 
 #if !defined(NDEBUG)
     /* Only the in game variant can grow by a whole debug section, so only it has to start higher.
@@ -524,6 +537,43 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
                 HelpMenu_Menu("PREFS_MENU_SETUP", WINDOW_MAIN_WINDOW, Remote_IsNetworkGame == false);
             }
 
+        } break;
+
+        case 999: {
+            ThemeMenu theme_menu(variant == PREFSPIC);
+            theme_menu.Run();
+            auto s = ResourceManager_GetSettings();
+            for (int32_t i = 0; i < button_count; ++i) {
+                if (!options_menu_buttons[i].button) {
+                    continue;
+                }
+                const std::string& sk = options_menu_buttons[i].setting_key;
+                if (sk == "main_map_fog") {
+                    const int32_t val = s->GetNumericValue("main_map_fog") != 0 ? 1 : 0;
+                    options_menu_buttons[i].rest_state = val;
+                    options_menu_buttons[i].last_rest_state = val;
+                    options_menu_buttons[i].button->SetRestState(val);
+                } else if (sk == "scale_quality") {
+                    static const char* const kScaleNames[] = {"Nearest", "Linear", "Pixel Art"};
+                    const int32_t q = std::clamp<int32_t>(s->GetNumericValue("scale_quality"), 0, 2);
+                    options_menu_buttons[i].rest_state = q;
+                    options_menu_buttons[i].ini_string_value = kScaleNames[q];
+                    options_menu_buttons[i].image->Write(&window);
+                    Text_SetFont(GNW_TEXT_FONT_5);
+                    Text_TextBox(window.buffer, window.width, kScaleNames[q], options_menu_buttons[i].image->GetULX(),
+                                 options_menu_buttons[i].image->GetULY(), options_menu_buttons[i].image->GetWidth(),
+                                 options_menu_buttons[i].image->GetHeight(), 0xA2, true, true);
+                } else if (sk == "ui_profile") {
+                    options_menu_buttons[i].ini_string_value = CustomAssets_GetProfile();
+                    options_menu_buttons[i].image->Write(&window);
+                    Text_SetFont(GNW_TEXT_FONT_5);
+                    Text_TextBox(window.buffer, window.width, options_menu_buttons[i].ini_string_value.c_str(),
+                                 options_menu_buttons[i].image->GetULX(), options_menu_buttons[i].image->GetULY(),
+                                 options_menu_buttons[i].image->GetWidth(), options_menu_buttons[i].image->GetHeight(),
+                                 0xA2, true, true);
+                }
+            }
+            win_draw_rect(window.id, &window.window);
         } break;
 
         case GNW_KB_KEY_RETURN:
@@ -778,6 +828,10 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
                 key -= GNW_INPUT_PRESS;
 
                 switch (key) {
+                    case 999: {
+                        button_theme->PlaySound();
+                    } break;
+
                     case 1000: {
                         button_done->PlaySound();
                     } break;

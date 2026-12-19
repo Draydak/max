@@ -22,6 +22,9 @@
 #ifndef TEXT_HPP
 #define TEXT_HPP
 
+#include <string>
+#include <vector>
+
 #include "fonts.hpp"
 #include "gnw.h"
 #include "smartstring.hpp"
@@ -63,5 +66,18 @@ void Text_AutofitTextBox(uint8_t* buffer, uint16_t pitch, const char* text, Rect
  * \return Length of the resulting string in bytes, not counting the terminator.
  */
 size_t Text_AppendUtf8(char* dst, const char* src, size_t dst_bytes) noexcept;
+
+bool Text_BlitNativeLineToSurface(SDL_Surface* surface, int32_t font_num, const char* str, float pixel_scale,
+                                  int32_t logical_ulx, int32_t logical_uly, int32_t logical_swidth,
+                                  bool horizontal_align, FontColor color, bool drop_shadow = true,
+                                  bool right_align = false);
+
+bool Text_SetNativeOverlayLine(int32_t win_id, int32_t font_num, const char* str, int32_t screen_x, int32_t screen_y,
+                               int32_t logical_w, int32_t logical_h, bool horizontal_align, FontColor color,
+                               bool drop_shadow = true, bool right_align = false);
+
+bool Text_UseNativeFonts(void);
+void Text_ReloadNativeFonts(void);
+std::vector<std::string> Text_ListAvailableNativeFonts(void);
 
 #endif /* TEXT_HPP */

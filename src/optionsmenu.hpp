@@ -94,7 +94,7 @@ class OptionsMenu : public Window {
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, _(f99e), "enemy_halt", 25, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, _(c8b2), "auto_select", 210, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_SLIDER, _(24e6), "quick_scroll", 25, 4, 128),
-        OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, "Map Fog", "main_map_fog", 25, 0, 1),
+        OPTIONS_BUTTON_DEF(OPTIONS_TYPE_CHECKBOX, "Map Fog", "main_map_fog", 210, 0, 1),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_SECTION, nullptr, "options", 0, 0, 0),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_INT, _(86df), "timer", 25, 0, 32767),
         OPTIONS_BUTTON_DEF(OPTIONS_TYPE_EDIT_INT, _(de3f), "endturn", 210, 0, 32767),
@@ -114,6 +114,7 @@ class OptionsMenu : public Window {
     Button* button_cancel;
     Button* button_done;
     Button* button_help;
+    Button* button_theme;
     uint16_t team;
     /* Selects which set of settings the menu offers, SETUPPIC for the main menu variant and PREFSPIC
      * for the in game one. Both variants render on the PREFSPIC panel, so this is no longer the

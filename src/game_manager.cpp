@@ -284,7 +284,7 @@ static struct MenuGuiItem GameManager_MenuItems[] = {
 
 static Point GameManager_MenuItemLabelOffsets[] = {
     {0, 2}, {0, 2}, {0, 0}, {0, 0}, {0, 0}, {-10, 2}, {0, 3}, {10, 2}, {0, 0}, {0, 3}, {0, 3}, {2, 2},
-    {2, 2}, {2, 4}, {2, 2}, {2, 2}, {2, 4}, {2, 2},   {2, 2}, {2, 4},  {0, 0}, {0, 0}, {0, 0}, {0, 0},
+    {2, 2}, {2, 4}, {2, 2}, {2, 2}, {2, 4}, {2, 2},   {2, 2}, {2, 4},  {0, 0}, {0, 0}, {0, 0}, {0, 4},
 };
 
 static struct MenuDisplayControl GameManager_MenuDisplayControls[] = {
@@ -2282,8 +2282,30 @@ void GameManager_DrawDisplayPanel(int32_t control_id, const char* text, int32_t 
 
         Text_SetFont(GNW_TEXT_FONT_8);
 
-        Text_TextBox(control->image->GetData(), image->width, text, scaled_ulx, 0, image->width - scaled_ulx,
-                     image->height, color, true);
+        bool drew_native = false;
+        WindowInfo* main_win = WindowManager_GetWindow(WINDOW_MAIN_WINDOW);
+        WindowInfo* ctrl_win = WindowManager_GetWindow(control->window_id);
+        if (main_win && ctrl_win && Svga_HasTrueColorLayer(main_win->id)) {
+            const int32_t btn_w = image->width;
+            const int32_t btn_h = image->height;
+            Svga_ClearTextOverlaysInRect(main_win->id, static_cast<float>(ctrl_win->window.ulx),
+                                         static_cast<float>(ctrl_win->window.uly), static_cast<float>(btn_w),
+                                         static_cast<float>(btn_h));
+            if (text && text[0] != '\0' && btn_w > scaled_ulx && btn_h > 0) {
+                const int32_t text_y = std::max<int32_t>(0, (btn_h - Text_GetHeight()) / 2 - 1);
+                drew_native = Text_SetNativeOverlayLine(
+                    main_win->id, GNW_TEXT_FONT_5, text, ctrl_win->window.ulx + scaled_ulx,
+                    ctrl_win->window.uly + text_y, btn_w - scaled_ulx, Text_GetHeight() + 2, true,
+                    FontColor(static_cast<uint8_t>(color & 0xFF), COLOR_BLACK, COLOR_BLACK), true);
+            } else if (!text || text[0] == '\0') {
+                drew_native = true;
+            }
+        }
+
+        if (!drew_native) {
+            Text_TextBox(control->image->GetData(), image->width, text, scaled_ulx, 0, image->width - scaled_ulx,
+                         image->height, color, true);
+        }
 
         control->button->CopyUp(control->image->GetData());
 
@@ -7494,6 +7516,10 @@ void GameManager_FillOrRestoreWindow(uint8_t id, int32_t color, bool redraw) {
                                      static_cast<float>(window->window.uly),
                                      static_cast<float>(window->window.lrx - window->window.ulx),
                                      static_cast<float>(window->window.lry - window->window.uly));
+        Svga_ClearTextOverlaysInRect(window->id, static_cast<float>(window->window.ulx),
+                                     static_cast<float>(window->window.uly),
+                                     static_cast<float>(window->window.lrx - window->window.ulx),
+                                     static_cast<float>(window->window.lry - window->window.uly));
     }
 
     if (image) {
@@ -7649,6 +7675,12 @@ void GameManager_DrawInfoDisplayRow(const char* label, int32_t window_id, Resour
     char text[50];
 
     window = WindowManager_GetWindow(window_id);
+    if (window && window->id > 0) {
+        Svga_ClearTextOverlaysInRect(window->id, static_cast<float>(window->window.ulx),
+                                     static_cast<float>(window->window.uly),
+                                     static_cast<float>(window->window.lrx - window->window.ulx),
+                                     static_cast<float>(window->window.lry - window->window.uly));
+    }
 
     width = window->window.lrx - window->window.ulx;
     height = window->window.lry - window->window.uly;
@@ -8159,7 +8191,9 @@ void GameManager_MenuInitButtons(bool mode) {
             color = i + 1;
         }
 
-        Text_TextBox(&wininfo, _(aeb0), 0, 0, image->width, image->height, true, true, FontColor(color, color, 0x3F));
+        if (!Text_UseNativeFonts()) {
+            Text_TextBox(&wininfo, _(aeb0), 0, 0, image->width, image->height, true, true, FontColor(color, color, 0x3F));
+        }
     }
 }
 

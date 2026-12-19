@@ -21,11 +21,13 @@
 
 #include "textedit.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <new>
 
 #include "input.h"
+#include "svga.h"
 #include "text.hpp"
 #include "utf8.hpp"
 
@@ -152,7 +154,30 @@ void TextEdit::DrawFullText(int32_t refresh_screen) {
         color = this->color;
     }
 
-    Text_Blit(window.buffer, edited_text, window.window.lrx - window.window.ulx, window.width, color);
+    bool drew_native = false;
+    if (window.id > 0 && Svga_UseNativeTextForWindow(window.id, nullptr)) {
+        Rect wr = {0, 0, 0, 0};
+        if (win_get_rect(window.id, &wr) == 0) {
+            const int32_t box_w = window.window.lrx - window.window.ulx;
+            const int32_t box_h = window.window.lry - window.window.uly;
+            Svga_ClearTextOverlaysInRect(window.id, static_cast<float>(wr.ulx + window.window.ulx),
+                                         static_cast<float>(wr.uly + window.window.uly), static_cast<float>(box_w),
+                                         static_cast<float>(box_h));
+            if (edited_text && edited_text[0] != '\0') {
+                const int32_t text_y = std::max<int32_t>(0, (box_h - Text_GetHeight()) / 2 - 1);
+                drew_native = Text_SetNativeOverlayLine(
+                    window.id, font_num, edited_text, wr.ulx + window.window.ulx,
+                    wr.uly + window.window.uly + text_y, box_w, Text_GetHeight() + 2, false,
+                    FontColor(static_cast<uint8_t>(color & 0xFF), COLOR_BLACK, COLOR_BLACK), false);
+            } else {
+                drew_native = true;
+            }
+        }
+    }
+
+    if (!drew_native) {
+        Text_Blit(window.buffer, edited_text, window.window.lrx - window.window.ulx, window.width, color);
+    }
 
     if (refresh_screen) {
         win_draw_rect(window.id, &window.window);

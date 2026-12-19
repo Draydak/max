@@ -27,6 +27,7 @@
 #include "dialogmenu.hpp"
 #include "game_manager.hpp"
 #include "resource_manager.hpp"
+#include "svga.h"
 #include "text.hpp"
 #include "window_manager.hpp"
 #include "world.hpp"
@@ -221,8 +222,34 @@ void MessageManager_DrawMessageBox() {
     }
 
     const int32_t pad = static_cast<int32_t>(10 * WindowManager_GetScale());
-    MessageManager_DrawMessageBoxText(window->buffer, window->width, pad, pad, MessageManager_MessageBuffer, 0xFF, false,
-                                      GNW_TEXT_FONT_8);
+    bool drew_native = false;
+    if (window->id > 0 && Svga_UseNativeTextForWindow(window->id, nullptr)) {
+        Svga_ClearTextOverlaysInRect(window->id, static_cast<float>(window->window.ulx),
+                                     static_cast<float>(window->window.uly),
+                                     static_cast<float>(MessageManager_MessageBox_Width),
+                                     static_cast<float>(MessageManager_MessageBox_Height));
+        Text_SetFont(GNW_TEXT_FONT_8);
+        const int32_t line_height = Text_GetHeight();
+        const int32_t box_w = std::max<int32_t>(1, MessageManager_MessageBox_Width - pad * 2);
+        int32_t offset = 0;
+        int32_t y_off = pad;
+        drew_native = true;
+        while (MessageManager_MessageBuffer[offset] != '\0') {
+            if (!Text_SetNativeOverlayLine(window->id, GNW_TEXT_FONT_8, &MessageManager_MessageBuffer[offset],
+                                           window->window.ulx + pad, window->window.uly + y_off, box_w,
+                                           line_height + 2, false, FontColor(0xFF, COLOR_BLACK, COLOR_BLACK), true)) {
+                drew_native = false;
+                break;
+            }
+            y_off += line_height;
+            offset += static_cast<int32_t>(strlen(&MessageManager_MessageBuffer[offset])) + 1;
+        }
+    }
+
+    if (!drew_native) {
+        MessageManager_DrawMessageBoxText(window->buffer, window->width, pad, pad, MessageManager_MessageBuffer, 0xFF,
+                                          false, GNW_TEXT_FONT_8);
+    }
 }
 
 void MessageManager_ClearMessageBox() {
@@ -233,6 +260,14 @@ void MessageManager_ClearMessageBox() {
     GameManager_AddDrawBounds(&bounds);
 
     window = WindowManager_GetWindow(WINDOW_MESSAGE_BOX);
+
+    if (window->id > 0 && window->window.ulx >= 0 && window->window.uly >= 0 &&
+        window->window.lrx > window->window.ulx && window->window.lry > window->window.uly) {
+        Svga_ClearTextOverlaysInRect(window->id, static_cast<float>(window->window.ulx),
+                                     static_cast<float>(window->window.uly),
+                                     static_cast<float>(window->window.lrx - window->window.ulx),
+                                     static_cast<float>(window->window.lry - window->window.uly));
+    }
 
     window->window.ulx = -1;
     window->window.uly = -1;

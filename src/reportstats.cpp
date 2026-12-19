@@ -547,6 +547,20 @@ void ReportStats_DrawNumber(uint8_t* buffer, int64_t number, int32_t width, int3
 }
 
 void ReportStats_DrawText(uint8_t* buffer, char* text, int32_t width, int32_t full, int32_t color) {
+    if (buffer && text && text[0] != '\0' && width > 0) {
+        int32_t win_id = 0;
+        int32_t sx = 0;
+        int32_t sy = 0;
+        if (Svga_FindWindowAtBuffer(buffer, full, &win_id, &sx, &sy) && Svga_UseNativeTextForWindow(win_id, nullptr)) {
+            const FontColor fc = {static_cast<uint8_t>(color & 0xFF), COLOR_BLACK, COLOR_BLACK};
+            const bool shadow = (color & GNW_TEXT_OUTLINE) != 0;
+            if (Text_SetNativeOverlayLine(win_id, Text_GetFont(), text, sx - width, sy, width, Text_GetHeight() + 2,
+                                          false, fc, shadow, true)) {
+                return;
+            }
+        }
+    }
+
     int32_t length;
 
     length = Text_GetWidth(text);

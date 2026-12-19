@@ -68,6 +68,9 @@ class Button {
     friend void Button_PFunc(ButtonID bid, Button* b);
     friend void Button_RFunc(ButtonID bid, Button* b);
 
+    SDL_Texture* CreateHiresCaptionTexture(WinID target_wid, bool use_down_color,
+                                           const FontColor* override_color = nullptr) const;
+
 public:
     Button(int32_t ulx, int32_t uly, int32_t width, int32_t height);
     Button(ResourceID up, ResourceID down, int32_t ulx, int32_t uly);

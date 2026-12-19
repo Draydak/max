@@ -950,8 +950,18 @@ void WindowManager_DecodeSimpleImage(struct ImageSimpleHeader* image, int32_t ul
 }
 
 void WindowManager_LoadSimpleImage(ResourceID id, int32_t ulx, int32_t uly, bool has_transparency, WindowInfo* w) {
-    WindowManager_DecodeSimpleImage(reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id)), ulx,
-                                    uly, has_transparency, w);
+    auto* image = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+    if (image && w && w->id > 0 && Svga_IsZoomedWindow(w->id)) {
+        if (SDL_Texture* tex = CustomAssets_GetTexture(id)) {
+            Rect wr = {0, 0, 0, 0};
+            if (win_get_rect(w->id, &wr) == 0) {
+                Svga_SetIconOverlay(w->id, tex, static_cast<float>(wr.ulx + ulx), static_cast<float>(wr.uly + uly),
+                                    static_cast<float>(image->width), static_cast<float>(image->height));
+                return;
+            }
+        }
+    }
+    WindowManager_DecodeSimpleImage(image, ulx, uly, has_transparency, w);
 }
 
 struct ImageSimpleHeader* WindowManager_RescaleSimpleImage(struct ImageSimpleHeader* image, int32_t scaling_factor) {

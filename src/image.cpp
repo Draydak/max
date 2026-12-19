@@ -137,26 +137,53 @@ void Image::Blend(const Image& other) {
     }
 }
 
+static void Image_GetWindowScreenOrigin(const WindowInfo* w, int32_t* out_x, int32_t* out_y) {
+    Rect wr = {0, 0, 0, 0};
+    if (!w || w->id <= 0 || win_get_rect(w->id, &wr) != 0) {
+        *out_x = 0;
+        *out_y = 0;
+        return;
+    }
+    int32_t base_x = wr.ulx;
+    int32_t base_y = wr.uly;
+    const uint8_t* wbuf = win_get_buf(w->id);
+    const int32_t ww = win_width(w->id);
+    const int32_t wh = win_height(w->id);
+    if (wbuf && ww > 0 && wh > 0 && w->width == ww && w->buffer >= wbuf) {
+        const ptrdiff_t diff = w->buffer - wbuf;
+        if (diff < static_cast<ptrdiff_t>(ww) * static_cast<ptrdiff_t>(wh)) {
+            base_x += static_cast<int32_t>(diff % ww);
+            base_y += static_cast<int32_t>(diff / ww);
+        }
+    }
+    *out_x = base_x;
+    *out_y = base_y;
+}
+
 void Image::Write(WindowInfo* w) const {
     if (w && w->id > 0) {
-        Rect wr = {0, 0, 0, 0};
-        if (win_get_rect(w->id, &wr) == 0) {
-            Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(wr.ulx + ulx), static_cast<float>(wr.uly + uly),
-                                         static_cast<float>(width), static_cast<float>(height));
-        }
+        int32_t ox = 0;
+        int32_t oy = 0;
+        Image_GetWindowScreenOrigin(w, &ox, &oy);
+        Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(ox + ulx), static_cast<float>(oy + uly),
+                                     static_cast<float>(width), static_cast<float>(height));
+        Svga_ClearTextOverlaysInRect(w->id, static_cast<float>(ox + ulx), static_cast<float>(oy + uly),
+                                     static_cast<float>(width), static_cast<float>(height));
     }
     buf_to_buf(data, width, height, width, &w->buffer[ulx + w->width * uly], w->width);
 }
 
 void Image::Write(WindowInfo* w, Rect* r) const {
     if (w && w->id > 0 && r) {
-        Rect wr = {0, 0, 0, 0};
-        if (win_get_rect(w->id, &wr) == 0) {
-            Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(wr.ulx + ulx + r->ulx),
-                                         static_cast<float>(wr.uly + uly + r->uly),
-                                         static_cast<float>(r->lrx - r->ulx),
-                                         static_cast<float>(r->lry - r->uly));
-        }
+        int32_t ox = 0;
+        int32_t oy = 0;
+        Image_GetWindowScreenOrigin(w, &ox, &oy);
+        Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(ox + ulx + r->ulx),
+                                     static_cast<float>(oy + uly + r->uly), static_cast<float>(r->lrx - r->ulx),
+                                     static_cast<float>(r->lry - r->uly));
+        Svga_ClearTextOverlaysInRect(w->id, static_cast<float>(ox + ulx + r->ulx),
+                                     static_cast<float>(oy + uly + r->uly), static_cast<float>(r->lrx - r->ulx),
+                                     static_cast<float>(r->lry - r->uly));
     }
     buf_to_buf(&data[r->ulx + r->uly * width], r->lrx - r->ulx, r->lry - r->uly, width,
                &w->buffer[ulx + r->ulx + w->width * (r->uly + uly)], w->width);
@@ -164,11 +191,13 @@ void Image::Write(WindowInfo* w, Rect* r) const {
 
 void Image::Write(WindowInfo* w, int32_t ulx, int32_t uly) const {
     if (w && w->id > 0) {
-        Rect wr = {0, 0, 0, 0};
-        if (win_get_rect(w->id, &wr) == 0) {
-            Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(wr.ulx + ulx), static_cast<float>(wr.uly + uly),
-                                         static_cast<float>(width), static_cast<float>(height));
-        }
+        int32_t ox = 0;
+        int32_t oy = 0;
+        Image_GetWindowScreenOrigin(w, &ox, &oy);
+        Svga_ClearIconOverlaysInRect(w->id, static_cast<float>(ox + ulx), static_cast<float>(oy + uly),
+                                     static_cast<float>(width), static_cast<float>(height));
+        Svga_ClearTextOverlaysInRect(w->id, static_cast<float>(ox + ulx), static_cast<float>(oy + uly),
+                                     static_cast<float>(width), static_cast<float>(height));
     }
     buf_to_buf(data, width, height, width, &w->buffer[ulx + w->width * uly], w->width);
 }

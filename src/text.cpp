@@ -23,16 +23,22 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_OUTLINE_H
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 
+#include "custom_assets.hpp"
 #include "point.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "sound_manager.hpp"
 #include "svga.h"
+#include "window_manager.hpp"
 
 #define TEXT_FONT_MANAGER_COUNT 10
 #define TEXT_FONT_META(id, height) {(id), (height)}
@@ -120,6 +126,19 @@ static int32_t Text_TotalManagers;
 static struct Font* Text_CurrentFont;
 static int32_t Text_CurrentFontIndex = -1;
 
+struct NativeFontFace {
+    FT_Face face;
+    uint8_t* buffer;
+    uint32_t size;
+    int32_t base_height;
+    bool bold;
+    bool file_is_bold;
+};
+static FT_Library Text_NativeLibrary = nullptr;
+static NativeFontFace Text_NativeFaces[3] = {};
+static SDL_iconv_t Text_NativeIconv = reinterpret_cast<SDL_iconv_t>(-1);
+static bool Text_NativeFontsEnabled = true;
+
 text_to_buf_func Text_Blit;
 text_height_func Text_GetHeight;
 text_width_func Text_GetWidth;
@@ -130,6 +149,154 @@ text_size_func Text_GetSize;
 
 uint32_t Text_TypeWriter_CharacterTimeMs = 50;
 uint32_t Text_TypeWriter_BeepTimeMs = 100;
+
+static bool Text_FilenameLooksBold(const std::string& name) {
+    std::string lower;
+    lower.reserve(name.size());
+    for (unsigned char c : name) {
+        lower.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return lower.find("bold") != std::string::npos || lower.find("bd.") != std::string::npos ||
+           lower == "georgiab.ttf" || lower == "verdanab.ttf";
+}
+
+static uint8_t* Text_ReadFontBuffer(ResourceID id, uint32_t* out_size, bool want_bold, bool* out_file_is_bold) {
+    if (out_size) {
+        *out_size = 0;
+    }
+    if (out_file_is_bold) {
+        *out_file_is_bold = false;
+    }
+
+    auto read_file_bytes = [&](const std::filesystem::path& path) -> uint8_t* {
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec) || !std::filesystem::is_regular_file(path, ec)) {
+            return nullptr;
+        }
+        std::ifstream f(path, std::ios::binary | std::ios::ate);
+        if (!f) {
+            return nullptr;
+        }
+        const std::streamsize sz = f.tellg();
+        if (sz <= 0 || sz > 64 * 1024 * 1024) {
+            return nullptr;
+        }
+        f.seekg(0, std::ios::beg);
+        uint8_t* buf = new (std::nothrow) uint8_t[static_cast<size_t>(sz)];
+        if (!buf || !f.read(reinterpret_cast<char*>(buf), sz)) {
+            delete[] buf;
+            return nullptr;
+        }
+        if (out_size) {
+            *out_size = static_cast<uint32_t>(sz);
+        }
+        if (out_file_is_bold) {
+            *out_file_is_bold = Text_FilenameLooksBold(path.filename().string());
+        }
+        return buf;
+    };
+
+    const std::string& profile = CustomAssets_GetProfile();
+    auto settings = ResourceManager_GetSettings();
+    const char* setting_key = nullptr;
+    if (id == FONT_1) {
+        setting_key = "native_font_1";
+    } else if (id == FONT_2) {
+        setting_key = "native_font_2";
+    } else if (id == FONT_5) {
+        setting_key = "native_font_5";
+    }
+
+    if (settings && setting_key) {
+        std::string chosen = settings->GetStringValue(setting_key);
+        if (!chosen.empty()) {
+            auto try_resolve = [&](const std::string& fname) -> uint8_t* {
+                if (!profile.empty() && profile != "original") {
+                    if (uint8_t* b = read_file_bytes(ResourceManager_FilePathGameBase / "custom" / profile / "fonts" / fname)) {
+                        return b;
+                    }
+                }
+                if (uint8_t* b = read_file_bytes(ResourceManager_FilePathGameBase / "fonts" / fname)) {
+                    return b;
+                }
+#ifdef _WIN32
+                if (uint8_t* b = read_file_bytes(std::filesystem::path("C:/Windows/Fonts") / fname)) {
+                    return b;
+                }
+#endif
+                return nullptr;
+            };
+            if (want_bold && !Text_FilenameLooksBold(chosen)) {
+                std::string bold_name = chosen;
+                const size_t dot = bold_name.rfind('.');
+                if (dot != std::string::npos) {
+                    const std::string stem = bold_name.substr(0, dot);
+                    const std::string ext = bold_name.substr(dot);
+                    for (const std::string& cand : {stem + "-Bold" + ext, stem + "bd" + ext, stem + "b" + ext}) {
+                        if (uint8_t* b = try_resolve(cand)) {
+                            return b;
+                        }
+                    }
+                    if (stem.size() > 8 && stem.substr(stem.size() - 8) == "-Regular") {
+                        if (uint8_t* b = try_resolve(stem.substr(0, stem.size() - 8) + "-Bold" + ext)) {
+                            return b;
+                        }
+                    }
+                }
+            }
+            if (uint8_t* b = try_resolve(chosen)) {
+                return b;
+            }
+        }
+    }
+
+    if (!profile.empty() && profile != "original") {
+        const char* custom_filename = nullptr;
+        const char* sys_font_path = nullptr;
+        if (id == FONT_1) {
+            custom_filename = "FONT1.ttf";
+            sys_font_path = "C:/Windows/Fonts/timesbd.ttf";
+        } else if (id == FONT_2) {
+            custom_filename = "FONT2.ttf";
+            sys_font_path = want_bold ? "C:/Windows/Fonts/arialbd.ttf" : "C:/Windows/Fonts/arial.ttf";
+        } else if (id == FONT_5) {
+            custom_filename = "FONT5.ttf";
+            sys_font_path = "C:/Windows/Fonts/timesbd.ttf";
+        }
+        if ((id == FONT_1 || id == FONT_5) && want_bold) {
+            if (uint8_t* buf = read_file_bytes(ResourceManager_FilePathGameBase / "fonts" / "RobotoSlab-Bold.ttf")) {
+                return buf;
+            }
+        }
+        if (custom_filename && !(id == FONT_2 && !want_bold)) {
+            const auto custom_path = ResourceManager_FilePathGameBase / "custom" / profile / "fonts" / custom_filename;
+            if (uint8_t* buf = read_file_bytes(custom_path)) {
+                return buf;
+            }
+        }
+        if (id == FONT_1 || id == FONT_5) {
+            const auto bundled_slab = ResourceManager_FilePathGameBase / "fonts" /
+                                      (want_bold ? "RobotoSlab-Bold.ttf" : "RobotoSlab-Regular.ttf");
+            if (uint8_t* buf = read_file_bytes(bundled_slab)) {
+                return buf;
+            }
+        }
+#ifdef _WIN32
+        if (sys_font_path) {
+            if (uint8_t* buf = read_file_bytes(sys_font_path)) {
+                return buf;
+            }
+        }
+#endif
+    }
+
+    uint32_t res_size = ResourceManager_GetResourceSize(id);
+    uint8_t* res_buf = ResourceManager_ReadResource(id);
+    if (res_buf && out_size) {
+        *out_size = res_size;
+    }
+    return res_buf;
+}
 
 int32_t Text_Init(void) {
     FT_Library Text_Library;
@@ -174,12 +341,127 @@ int32_t Text_Init(void) {
         result = -1;
     }
 
-    FT_Done_FreeType(Text_Library);
+    Text_NativeLibrary = Text_Library;
+    Text_NativeIconv = SDL_iconv_open("UCS-4LE", "UTF-8");
+    Text_ReloadNativeFonts();
 
     return result;
 }
 
+bool Text_UseNativeFonts(void) { return Text_NativeFontsEnabled; }
+
+void Text_ReloadNativeFonts(void) {
+    auto settings = ResourceManager_GetSettings();
+    Text_NativeFontsEnabled = settings ? (settings->GetNumericValue("native_fonts") != 0) : true;
+
+    for (int32_t i = 0; i < 3; ++i) {
+        if (Text_NativeFaces[i].face) {
+            FT_Done_Face(Text_NativeFaces[i].face);
+            Text_NativeFaces[i].face = nullptr;
+        }
+        delete[] Text_NativeFaces[i].buffer;
+        Text_NativeFaces[i].buffer = nullptr;
+        Text_NativeFaces[i].size = 0;
+        Text_NativeFaces[i].bold = false;
+        Text_NativeFaces[i].file_is_bold = false;
+    }
+
+    if (!Text_NativeLibrary || !Text_NativeFontsEnabled) {
+        return;
+    }
+
+    const struct {
+        ResourceID id;
+        int32_t base_height;
+        const char* size_key;
+        const char* bold_key;
+    } native_defs[3] = {
+        {FONT_1, 16, "native_font_1_size", "native_font_1_bold"},
+        {FONT_2, 8, "native_font_2_size", "native_font_2_bold"},
+        {FONT_5, 12, "native_font_5_size", "native_font_5_bold"},
+    };
+    for (int32_t i = 0; i < 3; ++i) {
+        const int32_t size_off = settings ? std::clamp<int32_t>(settings->GetNumericValue(native_defs[i].size_key), -4, 6) : 0;
+        const bool want_bold = settings ? (settings->GetNumericValue(native_defs[i].bold_key) != 0) : (i == 1);
+        Text_NativeFaces[i].base_height = std::max<int32_t>(6, native_defs[i].base_height + size_off);
+        Text_NativeFaces[i].bold = want_bold;
+        Text_NativeFaces[i].buffer = Text_ReadFontBuffer(native_defs[i].id, &Text_NativeFaces[i].size, want_bold,
+                                                         &Text_NativeFaces[i].file_is_bold);
+        if (Text_NativeFaces[i].buffer &&
+            FT_New_Memory_Face(Text_NativeLibrary, Text_NativeFaces[i].buffer, Text_NativeFaces[i].size, 0,
+                               &Text_NativeFaces[i].face) == FT_Err_Ok) {
+            FT_Select_Charmap(Text_NativeFaces[i].face, FT_ENCODING_UNICODE);
+        } else {
+            Text_NativeFaces[i].face = nullptr;
+        }
+    }
+}
+
+std::vector<std::string> Text_ListAvailableNativeFonts(void) {
+    std::vector<std::string> fonts;
+    fonts.push_back("");
+    auto add_unique = [&](const std::string& name) {
+        if (!name.empty() && std::find(fonts.begin(), fonts.end(), name) == fonts.end()) {
+            fonts.push_back(name);
+        }
+    };
+    auto scan_dir = [&](const std::filesystem::path& dir) {
+        std::error_code ec;
+        if (!std::filesystem::exists(dir, ec) || !std::filesystem::is_directory(dir, ec)) {
+            return;
+        }
+        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+            if (!entry.is_regular_file(ec)) {
+                continue;
+            }
+            const auto ext = entry.path().extension().string();
+            if (ext == ".ttf" || ext == ".TTF" || ext == ".otf" || ext == ".OTF") {
+                const std::string fname = entry.path().filename().string();
+                if (fname == "FONT1.ttf" || fname == "FONT2.ttf" || fname == "FONT5.ttf") {
+                    continue;
+                }
+                add_unique(fname);
+            }
+        }
+    };
+    const std::string& profile = CustomAssets_GetProfile();
+    if (!profile.empty() && profile != "original") {
+        scan_dir(ResourceManager_FilePathGameBase / "custom" / profile / "fonts");
+    }
+    scan_dir(ResourceManager_FilePathGameBase / "fonts");
+#ifdef _WIN32
+    static const char* const kCuratedWinFonts[] = {
+        "arial.ttf", "arialbd.ttf", "times.ttf", "timesbd.ttf", "georgia.ttf",
+        "tahoma.ttf", "verdana.ttf", "consola.ttf",
+    };
+    std::error_code ec;
+    for (const char* wf : kCuratedWinFonts) {
+        if (std::filesystem::exists(std::filesystem::path("C:/Windows/Fonts") / wf, ec)) {
+            add_unique(wf);
+        }
+    }
+#endif
+    return fonts;
+}
+
 void Text_Exit(void) {
+    for (int32_t i = 0; i < 3; ++i) {
+        if (Text_NativeFaces[i].face) {
+            FT_Done_Face(Text_NativeFaces[i].face);
+            Text_NativeFaces[i].face = nullptr;
+        }
+        delete[] Text_NativeFaces[i].buffer;
+        Text_NativeFaces[i].buffer = nullptr;
+        Text_NativeFaces[i].size = 0;
+    }
+    if (Text_NativeIconv != reinterpret_cast<SDL_iconv_t>(-1)) {
+        SDL_iconv_close(Text_NativeIconv);
+        Text_NativeIconv = reinterpret_cast<SDL_iconv_t>(-1);
+    }
+    if (Text_NativeLibrary) {
+        FT_Done_FreeType(Text_NativeLibrary);
+        Text_NativeLibrary = nullptr;
+    }
     for (int32_t i = GNW_TEXT_FONT_0; i < GNW_TEXT_FONT_COUNT; ++i) {
         if (Text_Fonts[i].cd != reinterpret_cast<SDL_iconv_t>(-1)) {
             SDL_iconv_close(Text_Fonts[i].cd);
@@ -518,6 +800,22 @@ void Text_BlitTTF(uint8_t* buf, const char* str, int32_t swidth, int32_t fullw, 
     uint8_t* bstart;
     uint8_t* bnext;
 
+    if (buf && str && str[0] != '\0' && swidth > 0 && !(color & GNW_TEXT_UNDERLINE)) {
+        int32_t win_id = 0;
+        int32_t sx = 0;
+        int32_t sy = 0;
+        if (Svga_FindWindowAtBuffer(buf, fullw, &win_id, &sx, &sy) && Svga_UseNativeTextForWindow(win_id, nullptr) &&
+            (Svga_IsZoomedWindow(win_id) || !Svga_IsInMainMapRect(sx, sy))) {
+            const int32_t box_w = std::max<int32_t>(swidth, std::min<int32_t>(swidth + 4, Text_GetWidth(str) + 2));
+            const int32_t box_h = Text_GetHeight() + 2;
+            const FontColor fc = {static_cast<uint8_t>(color & 0xFF), COLOR_BLACK, COLOR_BLACK};
+            const bool shadow = (color & GNW_TEXT_OUTLINE) != 0;
+            if (Text_SetNativeOverlayLine(win_id, Text_GetFont(), str, sx, sy, box_w, box_h, false, fc, shadow)) {
+                return;
+            }
+        }
+    }
+
     bstart = buf;
 
     if (color & GNW_TEXT_OUTLINE) {
@@ -744,11 +1042,55 @@ void Text_TextBox(uint8_t* buffer, uint16_t length, const char* text, int32_t ul
     if (max_row_count && text) {
         string_array = Text_SplitText(text, max_row_count, width, &row_count);
 
+        const int32_t box_rel_uly = uly;
+        const int32_t vcenter_offset = vertical_align ? (((height + 1) - (font_height * row_count)) / 2) : 0;
         if (vertical_align) {
-            uly += ((height + 1) - (font_height * row_count)) / 2;
+            uly += vcenter_offset;
         }
 
         max_row_count = row_count;
+
+        int32_t win_id = 0;
+        int32_t sx = 0;
+        int32_t sy = 0;
+        float scale = 1.0f;
+        if (Svga_FindWindowAtBuffer(buffer, length, &win_id, &sx, &sy) && Svga_UseNativeTextForWindow(win_id, &scale) &&
+            (Svga_IsZoomedWindow(win_id) || !Svga_IsInMainMapRect(sx, sy))) {
+            const bool zoomed = Svga_IsZoomedWindow(win_id);
+            const float font_scale = zoomed ? scale : static_cast<float>(WindowManager_GetScale());
+            const float inv_font_scale = zoomed ? 1.0f : (1.0f / std::max(0.1f, font_scale));
+            const int32_t native_uly =
+                vertical_align
+                    ? (box_rel_uly + (zoomed ? std::max<int32_t>(0, vcenter_offset - 1) : (vcenter_offset + 2)))
+                    : uly;
+            const int32_t box_w =
+                (!horizontal_align && max_row_count == 1)
+                    ? std::max<int32_t>(1, std::min<int32_t>(width, Text_GetWidth(string_array[0].GetCStr()) + 4))
+                    : width;
+            const int32_t pix_w = std::max<int32_t>(1, static_cast<int32_t>(std::lround(box_w * scale)));
+            const int32_t pix_h = std::max<int32_t>(1, static_cast<int32_t>(std::lround(height * scale)));
+            SDL_Surface* surf = SDL_CreateSurface(pix_w, pix_h, SDL_PIXELFORMAT_RGBA32);
+            if (surf) {
+                SDL_ClearSurface(surf, 0.0f, 0.0f, 0.0f, 0.0f);
+                FontColor fc = {static_cast<uint8_t>(color & 0xFF), COLOR_BLACK, COLOR_BLACK};
+                const bool shadow = (color & GNW_TEXT_OUTLINE) != 0;
+                for (int32_t r = 0; r < max_row_count; ++r) {
+                    const int32_t row_y = std::max<int32_t>(
+                        0, static_cast<int32_t>(std::lround((r * font_height + (native_uly - box_rel_uly)) * inv_font_scale)));
+                    const int32_t row_w = std::max<int32_t>(1, static_cast<int32_t>(std::lround(box_w * inv_font_scale)));
+                    Text_BlitNativeLineToSurface(surf, Text_GetFont(), string_array[r].GetCStr(), font_scale, 0, row_y,
+                                                 row_w, horizontal_align, fc, shadow);
+                }
+                SDL_Texture* tex = Svga_CreateRgbaTextureFromSurface(surf);
+                SDL_DestroySurface(surf);
+                if (tex) {
+                    Svga_SetTextOverlay(win_id, tex, static_cast<float>(sx + ulx), static_cast<float>(sy + box_rel_uly),
+                                        static_cast<float>(box_w), static_cast<float>(height));
+                    delete[] string_array;
+                    return;
+                }
+            }
+        }
 
         for (row_count = 0; row_count < max_row_count; ++row_count) {
             int32_t string_width;
@@ -785,11 +1127,43 @@ void Text_TextBox(WindowInfo* window, const char* text, int32_t ulx, int32_t uly
     if (max_row_count && text) {
         string_array = Text_SplitText(text, max_row_count, width, &row_count);
 
+        const int32_t box_rel_uly = uly;
         if (vertical_align) {
             uly += ((height + 1) - (font_height * row_count)) / 2;
         }
 
         max_row_count = row_count;
+
+        int32_t win_id = 0;
+        int32_t sx = 0;
+        int32_t sy = 0;
+        float scale = 1.0f;
+        if (window && window->id > 0 && Svga_FindWindowAtBuffer(window->buffer, window->width, &win_id, &sx, &sy) &&
+            win_id == window->id && Svga_UseNativeTextForWindow(win_id, &scale)) {
+            const int32_t box_w =
+                (!horizontal_align && max_row_count == 1)
+                    ? std::max<int32_t>(1, std::min<int32_t>(width, Text_GetWidth(string_array[0].GetCStr()) + 4))
+                    : width;
+            const int32_t pix_w = std::max<int32_t>(1, static_cast<int32_t>(std::lround(box_w * scale)));
+            const int32_t pix_h = std::max<int32_t>(1, static_cast<int32_t>(std::lround(height * scale)));
+            SDL_Surface* surf = SDL_CreateSurface(pix_w, pix_h, SDL_PIXELFORMAT_RGBA32);
+            if (surf) {
+                SDL_ClearSurface(surf, 0.0f, 0.0f, 0.0f, 0.0f);
+                for (int32_t r = 0; r < max_row_count; ++r) {
+                    Text_BlitNativeLineToSurface(surf, Text_GetFont(), string_array[r].GetCStr(), scale, 0,
+                                                 r * font_height + (uly - box_rel_uly), box_w, horizontal_align, color,
+                                                 true);
+                }
+                SDL_Texture* tex = Svga_CreateRgbaTextureFromSurface(surf);
+                SDL_DestroySurface(surf);
+                if (tex) {
+                    Svga_SetTextOverlay(win_id, tex, static_cast<float>(sx + ulx), static_cast<float>(sy + box_rel_uly),
+                                        static_cast<float>(box_w), static_cast<float>(height));
+                    delete[] string_array;
+                    return;
+                }
+            }
+        }
 
         for (row_count = 0; row_count < max_row_count; ++row_count) {
             Text_TextLine(window, string_array[row_count].GetCStr(), ulx, row_count * font_height + uly, width,
@@ -802,6 +1176,20 @@ void Text_TextBox(WindowInfo* window, const char* text, int32_t ulx, int32_t uly
 
 void Text_TextLine(WindowInfo* window, const char* str, int32_t ulx, int32_t uly, int32_t swidth, bool horizontal_align,
                    FontColor color) {
+    if (window && window->id > 0 && Svga_UseNativeTextForWindow(window->id, nullptr) && str && str[0] != '\0') {
+        int32_t win_id = 0;
+        int32_t sx = 0;
+        int32_t sy = 0;
+        if (Svga_FindWindowAtBuffer(window->buffer, window->width, &win_id, &sx, &sy) && win_id == window->id) {
+            const int32_t text_height = Text_GetHeight() + 2;
+            const int32_t box_w = std::max<int32_t>(swidth, Text_GetWidth(str) + 2);
+            if (Text_SetNativeOverlayLine(win_id, Text_GetFont(), str, sx + ulx, sy + uly, box_w, text_height,
+                                          horizontal_align, color, true)) {
+                return;
+            }
+        }
+    }
+
     const int32_t text_width = Text_GetWidth(str) + 1;
     const int32_t text_height = Text_GetHeight() + 1;
 
@@ -1014,4 +1402,180 @@ size_t Text_AppendUtf8(char* const dst, const char* const src, const size_t dst_
     }
 
     return length + SDL_utf8strlcpy(&dst[length], src, dst_bytes - length);
+}
+
+bool Text_BlitNativeLineToSurface(SDL_Surface* surface, int32_t font_num, const char* str, float pixel_scale,
+                                  int32_t logical_ulx, int32_t logical_uly, int32_t logical_swidth,
+                                  bool horizontal_align, FontColor color, bool drop_shadow, bool right_align) {
+    if (!surface || !str || str[0] == '\0' || pixel_scale <= 0.0f) {
+        return false;
+    }
+
+    int32_t face_idx = 2;  // FONT_5 default
+    if (font_num == GNW_TEXT_FONT_1 || font_num == GNW_TEXT_FONT_9) {
+        face_idx = 0;  // FONT_1
+    } else if (font_num == GNW_TEXT_FONT_2 || font_num == GNW_TEXT_FONT_7) {
+        face_idx = 1;  // FONT_2
+    }
+
+    FT_Face face = Text_NativeFaces[face_idx].face;
+    if (!face || Text_NativeIconv == reinterpret_cast<SDL_iconv_t>(-1)) {
+        return false;
+    }
+
+    const uint32_t pixel_height =
+        std::max<uint32_t>(6u, static_cast<uint32_t>(std::lround(Text_NativeFaces[face_idx].base_height * pixel_scale)));
+    if (FT_Set_Pixel_Sizes(face, 0, pixel_height) != FT_Err_Ok) {
+        return false;
+    }
+
+    const size_t utf8_len = std::strlen(str);
+    std::vector<Uint32> ucs4(utf8_len + 1, 0);
+    {
+        const char* in_buf = str;
+        size_t in_bytes = utf8_len;
+        char* out_buf = reinterpret_cast<char*>(ucs4.data());
+        size_t out_bytes = utf8_len * sizeof(Uint32);
+        if (SDL_iconv(Text_NativeIconv, &in_buf, &in_bytes, &out_buf, &out_bytes) == static_cast<size_t>(-1)) {
+            return false;
+        }
+    }
+
+    // Measure total pixel advance
+    int32_t total_advance = 0;
+    for (size_t i = 0; ucs4[i] != 0; ++i) {
+        const FT_UInt gi = FT_Get_Char_Index(face, ucs4[i]);
+        if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_NO_BITMAP) == FT_Err_Ok) {
+            total_advance += static_cast<int32_t>(face->glyph->metrics.horiAdvance >> 6);
+        }
+    }
+
+    const FT_Size_Metrics* metrics = &face->size->metrics;
+    const int32_t ascender =
+        (metrics->y_ppem * metrics->ascender) / std::max<int32_t>(1, metrics->ascender + std::abs(metrics->descender));
+
+    int32_t pen_x = static_cast<int32_t>(std::lround(logical_ulx * pixel_scale));
+    const int32_t box_w_px = static_cast<int32_t>(std::lround(logical_swidth * pixel_scale));
+    if (right_align && box_w_px > total_advance) {
+        pen_x += (box_w_px - total_advance);
+    } else if (horizontal_align && box_w_px > total_advance) {
+        pen_x += (box_w_px - total_advance) / 2;
+    }
+    const int32_t base_y = static_cast<int32_t>(std::lround(logical_uly * pixel_scale)) + ascender;
+
+    uint8_t fg_r = 255, fg_g = 255, fg_b = 255;
+    Svga_GetPaletteColorRgb(color.base, &fg_r, &fg_g, &fg_b);
+    uint8_t sh_r = 0, sh_g = 0, sh_b = 0;
+    Svga_GetPaletteColorRgb(color.shadow, &sh_r, &sh_g, &sh_b);
+
+    const int32_t shadow_off = drop_shadow ? std::max<int32_t>(1, static_cast<int32_t>(std::lround(pixel_scale))) : 0;
+
+    auto blend_pixel = [&](int32_t px, int32_t py, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+        if (a == 0 || px < 0 || py < 0 || px >= surface->w || py >= surface->h) {
+            return;
+        }
+        uint8_t* dst =
+            static_cast<uint8_t*>(surface->pixels) + static_cast<size_t>(py) * surface->pitch + static_cast<size_t>(px) * 4;
+        const float sa = static_cast<float>(a) / 255.0f;
+        const float da = static_cast<float>(dst[3]) / 255.0f;
+        const float out_a = sa + da * (1.0f - sa);
+        if (out_a > 0.0f) {
+            dst[0] = static_cast<uint8_t>(std::clamp((r * sa + dst[0] * da * (1.0f - sa)) / out_a, 0.0f, 255.0f));
+            dst[1] = static_cast<uint8_t>(std::clamp((g * sa + dst[1] * da * (1.0f - sa)) / out_a, 0.0f, 255.0f));
+            dst[2] = static_cast<uint8_t>(std::clamp((b * sa + dst[2] * da * (1.0f - sa)) / out_a, 0.0f, 255.0f));
+            dst[3] = static_cast<uint8_t>(std::clamp(out_a * 255.0f, 0.0f, 255.0f));
+        }
+    };
+
+    if (drop_shadow) {
+        int32_t sx = pen_x;
+        for (size_t i = 0; ucs4[i] != 0; ++i) {
+            const FT_UInt gi = FT_Get_Char_Index(face, ucs4[i]);
+            if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_NO_BITMAP) == FT_Err_Ok) {
+                if (Text_NativeFaces[face_idx].bold && !Text_NativeFaces[face_idx].file_is_bold &&
+                    face->glyph->format == FT_GLYPH_FORMAT_OUTLINE) {
+                    FT_Outline_Embolden(&face->glyph->outline, 32);
+                }
+                if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) == FT_Err_Ok) {
+                const FT_GlyphSlot slot = face->glyph;
+                const int32_t gx = sx + slot->bitmap_left + shadow_off;
+                const int32_t gy = base_y - slot->bitmap_top + shadow_off;
+                for (uint32_t row = 0; row < slot->bitmap.rows; ++row) {
+                    const uint8_t* src = slot->bitmap.buffer + row * slot->bitmap.pitch;
+                    for (uint32_t col = 0; col < slot->bitmap.width; ++col) {
+                        blend_pixel(gx + static_cast<int32_t>(col), gy + static_cast<int32_t>(row), sh_r, sh_g, sh_b,
+                                    src[col]);
+                    }
+                }
+                sx += static_cast<int32_t>(slot->metrics.horiAdvance >> 6);
+                }
+            }
+        }
+    }
+
+    int32_t fx = pen_x;
+    for (size_t i = 0; ucs4[i] != 0; ++i) {
+        const FT_UInt gi = FT_Get_Char_Index(face, ucs4[i]);
+        if (FT_Load_Glyph(face, gi, FT_LOAD_DEFAULT | FT_LOAD_NO_BITMAP) == FT_Err_Ok) {
+            if (Text_NativeFaces[face_idx].bold && !Text_NativeFaces[face_idx].file_is_bold &&
+                face->glyph->format == FT_GLYPH_FORMAT_OUTLINE) {
+                FT_Outline_Embolden(&face->glyph->outline, 32);
+            }
+            if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) == FT_Err_Ok) {
+                const FT_GlyphSlot slot = face->glyph;
+                const int32_t gx = fx + slot->bitmap_left;
+                const int32_t gy = base_y - slot->bitmap_top;
+                for (uint32_t row = 0; row < slot->bitmap.rows; ++row) {
+                    const uint8_t* src = slot->bitmap.buffer + row * slot->bitmap.pitch;
+                    for (uint32_t col = 0; col < slot->bitmap.width; ++col) {
+                        blend_pixel(gx + static_cast<int32_t>(col), gy + static_cast<int32_t>(row), fg_r, fg_g, fg_b,
+                                    src[col]);
+                    }
+                }
+                fx += static_cast<int32_t>(slot->metrics.horiAdvance >> 6);
+            }
+        }
+    }
+
+    return true;
+}
+
+bool Text_SetNativeOverlayLine(int32_t win_id, int32_t font_num, const char* str, int32_t screen_x, int32_t screen_y,
+                               int32_t logical_w, int32_t logical_h, bool horizontal_align, FontColor color,
+                               bool drop_shadow, bool right_align) {
+    if (win_id <= 0 || !str || str[0] == '\0' || logical_w <= 0 || logical_h <= 0) {
+        return false;
+    }
+
+    float scale = 1.0f;
+    if (!Svga_UseNativeTextForWindow(win_id, &scale)) {
+        return false;
+    }
+    const bool zoomed = Svga_IsZoomedWindow(win_id);
+    const float font_scale = zoomed ? scale : static_cast<float>(WindowManager_GetScale());
+    const float inv_font_scale = zoomed ? 1.0f : (1.0f / std::max(0.1f, font_scale));
+    const int32_t pix_w = std::max<int32_t>(1, static_cast<int32_t>(std::lround(logical_w * scale)));
+    const int32_t pix_h = std::max<int32_t>(1, static_cast<int32_t>(std::lround(logical_h * scale)));
+    SDL_Surface* surf = SDL_CreateSurface(pix_w, pix_h, SDL_PIXELFORMAT_RGBA32);
+    if (!surf) {
+        return false;
+    }
+
+    SDL_ClearSurface(surf, 0.0f, 0.0f, 0.0f, 0.0f);
+    const int32_t blit_w = std::max<int32_t>(1, static_cast<int32_t>(std::lround(logical_w * inv_font_scale)));
+    if (!Text_BlitNativeLineToSurface(surf, font_num, str, font_scale, 0, 0, blit_w, horizontal_align, color,
+                                      drop_shadow, right_align)) {
+        SDL_DestroySurface(surf);
+        return false;
+    }
+
+    SDL_Texture* tex = Svga_CreateRgbaTextureFromSurface(surf);
+    SDL_DestroySurface(surf);
+    if (!tex) {
+        return false;
+    }
+
+    Svga_SetTextOverlay(win_id, tex, static_cast<float>(screen_x), static_cast<float>(screen_y),
+                        static_cast<float>(logical_w), static_cast<float>(logical_h));
+    return true;
 }

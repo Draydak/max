@@ -94,9 +94,18 @@ void Svga_ClearModalOverlay(int32_t win_id);
 bool Svga_HasModalOverlay(int32_t win_id);
 void Svga_SetIconOverlay(int32_t win_id, SDL_Texture* texture, float dst_x, float dst_y, float dst_w, float dst_h);
 void Svga_ClearIconOverlaysInRect(int32_t win_id, float x, float y, float w, float h);
+void Svga_SetTextOverlay(int32_t win_id, SDL_Texture* texture, float dst_x, float dst_y, float dst_w, float dst_h);
+void Svga_ClearTextOverlaysInRect(int32_t win_id, float x, float y, float w, float h);
+void Svga_ClearTextOverlaysForWindow(int32_t win_id);
+SDL_Texture* Svga_CreateRgbaTextureFromSurface(SDL_Surface* surface);
+void Svga_GetPaletteColorRgb(uint8_t index, uint8_t* r, uint8_t* g, uint8_t* b);
 bool Svga_FindWindowAtBuffer(const uint8_t* ptr, int32_t pitch, int32_t* out_win_id, int32_t* out_screen_x,
                              int32_t* out_screen_y);
+bool Svga_UseNativeTextForWindow(int32_t win_id, float* out_scale);
+bool Svga_IsInMainMapRect(int32_t sx, int32_t sy);
 void Svga_SetMainMapFogEnabled(bool enabled);
+void Svga_SetMainMapFogAlpha(int32_t alpha);
+void Svga_SetWidescreenSidebarsEnabled(bool enabled);
 void Svga_SetPanelOverlay(int32_t slot, SDL_Texture* texture, float src_x, float src_y, float src_w, float src_h,
                           float dst_x, float dst_y, float dst_w, float dst_h, bool above_sdl_texture);
 void Svga_ClearPanelOverlays(void);
@@ -104,11 +113,14 @@ void Svga_SetButtonOverlay(int32_t bid, int32_t win_id, SDL_Texture* up_tex, SDL
                            int32_t dst_y, int32_t dst_w, int32_t dst_h, bool is_down);
 void Svga_SetButtonOverlayCaptions(int32_t bid, const uint8_t* cap_up_indices, const uint8_t* cap_down_indices,
                                    int32_t cap_w, int32_t cap_h);
+void Svga_SetButtonOverlayCaptionTextures(int32_t bid, SDL_Texture* up_tex, SDL_Texture* down_tex);
+void Svga_SetButtonOverlayDownCaptionTexture(int32_t bid, SDL_Texture* down_tex);
 SDL_Texture* Svga_CreateIndexedSpriteTexture(const uint8_t* indices, int32_t w, int32_t h, uint8_t transparent_color);
 void Svga_SetButtonOverlayIcon(int32_t bid, SDL_Texture* icon_tex, bool icon_owned, float dst_x, float dst_y,
                                float dst_w, float dst_h);
 void Svga_SetButtonOverlayDisabledTextures(int32_t bid, SDL_Texture* up_disabled_tex, bool up_owned,
                                            SDL_Texture* down_disabled_tex, bool down_owned);
+void Svga_SetButtonOverlayDownTexture(int32_t bid, SDL_Texture* down_tex, bool down_owned);
 void Svga_SetButtonOverlayDisabled(int32_t bid, bool is_disabled);
 bool Svga_HasButtonOverlay(int32_t bid);
 void Svga_SetButtonOverlayDown(int32_t bid, bool is_down);

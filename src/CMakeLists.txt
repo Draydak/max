@@ -64,6 +64,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/chooseplayermenu.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/gamesetupmenu.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/optionsmenu.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/thememenu.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/chatmenu.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/saveloadmenu.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/gfx.cpp

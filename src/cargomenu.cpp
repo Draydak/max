@@ -233,8 +233,21 @@ CargoMenu::CargoMenu(uint16_t team) : AbstractUpgradeMenu(team, CARGOPIC) {
 
     Text_TextBox(dialog_window.buffer, dialog_window.width, _(e674), 482, 57, 143, 10, 0xA2, false);
 
-    Text_TextBox(dialog_window.buffer, dialog_window.width, _(056f), 625 - Text_GetWidth(_(056f)), 57,
-                 Text_GetWidth(_(056f)), 10, COLOR_YELLOW, false);
+    {
+        bool drew_cost = false;
+        if (Svga_IsZoomedWindow(dialog_window.id)) {
+            Rect wr = {0, 0, 0, 0};
+            if (win_get_rect(dialog_window.id, &wr) == 0) {
+                drew_cost = Text_SetNativeOverlayLine(dialog_window.id, Text_GetFont(), _(056f), wr.ulx + 625 - 80,
+                                                      wr.uly + 57, 80, 12, false,
+                                                      FontColor(COLOR_YELLOW, COLOR_BLACK, COLOR_BLACK), false, true);
+            }
+        }
+        if (!drew_cost) {
+            Text_TextBox(dialog_window.buffer, dialog_window.width, _(056f), 625 - Text_GetWidth(_(056f)), 57,
+                         Text_GetWidth(_(056f)), 10, COLOR_YELLOW, false);
+        }
+    }
 
     draw_line(dialog_window.buffer, dialog_window.width, 482, 69, 625, 69, COLOR_CHROME_YELLOW);
 

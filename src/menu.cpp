@@ -2785,10 +2785,10 @@ void main_menu() {
                     } break;
 
                     case GNW_KB_KEY_SHIFT_S: {
-                        menu_disable_menu_buttons();
+                        menu_delete_menu_buttons();
                         menu_setup_window();
-                        menu_enable_menu_buttons();
-                        time_stamp = timer_get();
+                        palette_from_image = 1;
+                        exit_loop = true;
                     } break;
 
                     case GNW_KB_KEY_UP: {
