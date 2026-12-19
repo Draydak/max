@@ -360,6 +360,9 @@ static bool GameManager_InitGame();
 static void GameManager_UpdateHumanPlayerCount();
 static void GameManager_MenuAnimateDisplayControls();
 static bool GameManager_InitPopupButtons(UnitInfo* unit);
+static bool GameManager_IsPlayerTurn();
+static bool GameManager_IsPlayerOrderAdmitted(UnitInfo* unit);
+static bool GameManager_IsPopupAdmitted(UnitInfo* unit);
 static void GameManager_UpdateGridCenterOffset(bool minimap_zoom_state);
 static void GameManager_UpdatePanelButtons(uint16_t team);
 static int32_t GameManager_GetMapViewStartLimit(int32_t map_pixels, int32_t window_pixels, int32_t view_pixels);
@@ -2687,48 +2690,12 @@ void GameManager_ResetRenderState() {
 }
 
 bool GameManager_ProcessPopupMenuInput(int32_t key) {
+    // the keys of the popup work where the popup opens
     if (key > 255 || key < 0 || GameManager_SelectedUnit == nullptr ||
-        GameManager_SelectedUnit->team != GameManager_PlayerTeam ||
         UnitsManager_TeamInfo[GameManager_SelectedUnit->team].team_type != TEAM_TYPE_PLAYER ||
-        (GameManager_GameState == GAME_STATE_9_END_TURN && GameManager_PlayMode != PLAY_MODE_SIMULTANEOUS_MOVES) ||
-        UnitsManager_TeamInfo[GameManager_ActiveTurnTeam].team_type != TEAM_TYPE_PLAYER ||
-        GameManager_GameState == GAME_STATE_7_SITE_SELECT || QuickBuild_MenuActive) {
+        !GameManager_IsPopupAdmitted(&*GameManager_SelectedUnit) || GameManager_GameState == GAME_STATE_7_SITE_SELECT ||
+        QuickBuild_MenuActive) {
         return false;
-    }
-
-    if (GameManager_SelectedUnit->IsDisabled() ||
-        ((GameManager_SelectedUnit->flags & MOBILE_LAND_UNIT) &&
-         GameManager_SelectedUnit->GetOrderState() == ORDER_STATE_UNIT_READY)) {
-        return false;
-    }
-
-    switch (GameManager_SelectedUnit->GetOrder()) {
-        case ORDER_MOVE:
-        case ORDER_MOVE_TO_UNIT:
-        case ORDER_MOVE_TO_ATTACK: {
-            if (GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
-                return false;
-            }
-        } break;
-
-        case ORDER_BUILD: {
-            if (GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_BUILD_IN_PROGRESS) {
-                return false;
-            }
-        } break;
-
-        case ORDER_POWER_ON:
-        case ORDER_POWER_OFF: {
-            if (GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
-                return false;
-            }
-        } break;
-
-        case ORDER_CLEAR: {
-            if (GameManager_SelectedUnit->GetOrderState() != ORDER_STATE_IN_PROGRESS) {
-                return false;
-            }
-        } break;
     }
 
     {
@@ -3673,8 +3640,7 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
     main_map_window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
     popups_window = WindowManager_GetWindow(WINDOW_POPUP_BUTTONS);
 
-    if (!unit->IsDisabled() && GameManager_IsInsideMapView(unit) &&
-        (!(unit->flags & MOBILE_LAND_UNIT) || unit->GetOrderState() != ORDER_STATE_UNIT_READY)) {
+    if (GameManager_IsPopupAdmitted(unit) && GameManager_IsInsideMapView(unit)) {
         GameManager_PopupButtons.popup_count = 0;
         unit->popup->init(unit, &GameManager_PopupButtons);
 
@@ -4349,8 +4315,7 @@ uint8_t GameManager_GetWindowCursor(int32_t grid_x, int32_t grid_y) {
         return CURSOR_HAND;
     }
 
-    if ((GameManager_GameState == GAME_STATE_9_END_TURN && GameManager_PlayMode != PLAY_MODE_SIMULTANEOUS_MOVES) ||
-        UnitsManager_TeamInfo[GameManager_ActiveTurnTeam].team_type != TEAM_TYPE_PLAYER) {
+    if (!GameManager_IsPlayerTurn()) {
         uint8_t result;
 
         if (team_unit) {
@@ -6370,8 +6335,7 @@ void GameManager_UnitSelect(UnitInfo* unit) {
 
     if (unit->team == GameManager_ActiveTurnTeam &&
         UnitsManager_TeamInfo[GameManager_ActiveTurnTeam].team_type == TEAM_TYPE_PLAYER) {
-        if ((unit->flags & STATIONARY) &&
-            (GameManager_GameState != GAME_STATE_9_END_TURN || GameManager_PlayMode == PLAY_MODE_SIMULTANEOUS_MOVES)) {
+        if (unit->flags & STATIONARY) {
             GameManager_InitPopupButtons(unit);
         }
 
@@ -6398,9 +6362,7 @@ void GameManager_ClickUnit(UnitInfo* unit1, UnitInfo* unit2, int32_t grid_x, int
         if (GameManager_PopupButtons.popup_count) {
             GameManager_DeinitPopupButtons(false);
 
-        } else if ((GameManager_GameState != GAME_STATE_9_END_TURN ||
-                    GameManager_PlayMode == PLAY_MODE_SIMULTANEOUS_MOVES) &&
-                   GameManager_InitPopupButtons(unit1)) {
+        } else if (GameManager_InitPopupButtons(unit1)) {
             return;
         }
     }
@@ -6425,9 +6387,7 @@ bool GameManager_UpdateSelection(UnitInfo* unit1, UnitInfo* unit2, int32_t grid_
 
         result = false;
 
-    } else if ((GameManager_GameState != GAME_STATE_9_END_TURN ||
-                GameManager_PlayMode == PLAY_MODE_SIMULTANEOUS_MOVES) &&
-               UnitsManager_TeamInfo[GameManager_ActiveTurnTeam].team_type == TEAM_TYPE_PLAYER) {
+    } else if (GameManager_IsPlayerTurn()) {
         if (GameManager_IsShiftKeyPressed && unit1 && unit2) {
             if (unit2->team == GameManager_PlayerTeam && !unit2->IsDisabled() &&
                 unit1->team == GameManager_PlayerTeam && !unit1->IsDisabled()) {
@@ -8385,4 +8345,28 @@ Point GameManager_GetMinimapPosition() {
 
 bool GameManager_IsActiveTurn(uint16_t team) {
     return (GameManager_PlayMode != PLAY_MODE_TURN_BASED || GameManager_ActiveTurnTeam == team);
+}
+
+/* Whether the player at this computer gives orders now: the team whose turn it is plays here and its turn goes on; in
+ * simultaneous moves until every team has ended the turn.
+ */
+bool GameManager_IsPlayerTurn() {
+    return !(GameManager_GameState == GAME_STATE_9_END_TURN && GameManager_PlayMode != PLAY_MODE_SIMULTANEOUS_MOVES) &&
+           UnitsManager_TeamInfo[GameManager_ActiveTurnTeam].team_type == TEAM_TYPE_PLAYER;
+}
+
+/* Whether the player gives the unit an order now: in the player's turn, to a unit that takes the player's orders.
+ */
+bool GameManager_IsPlayerOrderAdmitted(UnitInfo* unit) {
+    return GameManager_IsPlayerTurn() && OrderGate_Admit(unit, ORDER_ISSUER_PLAYER, GameManager_PlayerTeam);
+}
+
+/* Whether the unit's popup opens, by the mouse or by its keys: for a unit that the player gives an order now, but not
+ * for a group on the move, nor for a builder that chooses a site or waits on the site of the building it finished. A
+ * click on such a unit does not reach its popup either.
+ */
+bool GameManager_IsPopupAdmitted(UnitInfo* unit) {
+    return GameManager_IsPlayerOrderAdmitted(unit) && !Access_IsGroupOrderInterrupted(unit) &&
+           (!(unit->flags & MOBILE_LAND_UNIT) ||
+            (unit->GetOrderState() != ORDER_STATE_UNIT_READY && unit->GetOrderState() != ORDER_STATE_SELECT_SITE));
 }
