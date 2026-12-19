@@ -363,6 +363,7 @@ static bool GameManager_InitPopupButtons(UnitInfo* unit);
 static bool GameManager_IsPlayerTurn();
 static bool GameManager_IsPlayerOrderAdmitted(UnitInfo* unit);
 static bool GameManager_IsPopupAdmitted(UnitInfo* unit);
+static bool GameManager_CanEndTurn(uint16_t team);
 static void GameManager_UpdateGridCenterOffset(bool minimap_zoom_state);
 static void GameManager_UpdatePanelButtons(uint16_t team);
 static int32_t GameManager_GetMapViewStartLimit(int32_t map_pixels, int32_t window_pixels, int32_t view_pixels);
@@ -5468,10 +5469,10 @@ void GameManager_ProcessKey() {
     GameManager_IsCtrlKeyPressed = input_is_ctrl_pressed();
 
     if (GameManager_RequestMenuExit) {
-        if (UnitsManager_TeamInfo[GameManager_PlayerTeam].finished_turn) {
+        // the timer ends only the turn of a team whose turn it is
+        if (!GameManager_CanEndTurn(GameManager_PlayerTeam)) {
             for (int32_t team = 0; team < PLAYER_TEAM_MAX - 1; ++team) {
-                if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER &&
-                    !UnitsManager_TeamInfo[team].finished_turn) {
+                if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER && GameManager_CanEndTurn(team)) {
                     GameManager_RefreshOrders(team, true);
                 }
             }
@@ -5517,9 +5518,7 @@ void GameManager_ProcessKey() {
                 return;
             }
 
-            if (GameManager_IsMainMenuEnabled && !UnitsManager_TeamInfo[GameManager_PlayerTeam].finished_turn &&
-                (GameManager_PlayMode != PLAY_MODE_TURN_BASED ||
-                 GameManager_ActiveTurnTeam == GameManager_PlayerTeam)) {
+            if (GameManager_IsMainMenuEnabled && GameManager_CanEndTurn(GameManager_PlayerTeam)) {
                 ResourceManager_GetSoundManager().PlaySfx(MBUTT0);
                 GameManager_ResetRenderState();
 
@@ -5770,7 +5769,8 @@ void GameManager_ProcessKey() {
             ResourceManager_GetSoundManager().PlaySfx(MBUTT0);
             GameManager_ResetRenderState();
 
-            if (!GameManager_RefreshOrders(GameManager_PlayerTeam, GameManager_RequestMenuExit)) {
+            if (GameManager_CanEndTurn(GameManager_PlayerTeam) &&
+                !GameManager_RefreshOrders(GameManager_PlayerTeam, GameManager_RequestMenuExit)) {
                 GameManager_MenuClickEndTurnButton(true);
             }
         } break;
@@ -8374,4 +8374,10 @@ bool GameManager_IsPopupAdmitted(UnitInfo* unit) {
     return GameManager_IsPlayerOrderAdmitted(unit) && !Access_IsGroupOrderInterrupted(unit) &&
            (!(unit->flags & MOBILE_LAND_UNIT) ||
             (unit->GetOrderState() != ORDER_STATE_UNIT_READY && unit->GetOrderState() != ORDER_STATE_SELECT_SITE));
+}
+
+/* Whether the team ends its turn now: it is the team's turn, and the team has not ended it yet.
+ */
+bool GameManager_CanEndTurn(uint16_t team) {
+    return !UnitsManager_TeamInfo[team].finished_turn && GameManager_IsActiveTurn(team);
 }
