@@ -1806,8 +1806,12 @@ void GameManager_UpdateMainMapView(int32_t mode, int32_t ulx, int32_t uly, bool 
     ResourceManager_GetSoundManager().UpdateSfxPosition();
 }
 
+/* With auto select, a unit of the player that can do nothing more this turn is done for the turn, and the next unit is
+ * selected. Another team's unit only stays selected.
+ */
 void GameManager_AutoSelectNext(UnitInfo* unit) {
-    if (!ResourceManager_GetSettings()->GetNumericValue("auto_select") || GameManager_IsInteractable(unit)) {
+    if (!ResourceManager_GetSettings()->GetNumericValue("auto_select") || unit->team != GameManager_PlayerTeam ||
+        GameManager_IsInteractable(unit)) {
         GameManager_EnableMainMenu(unit);
 
     } else {
