@@ -370,7 +370,7 @@ void TaskFindMines::Blast(UnitInfo& unit, Point site) {
 
     Ai_SetReactionState(AI_REACTION_STATE_ANIMATIONS_ACTIVE);
 
-    UnitsManager_SetNewOrder(&unit, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = site});
+    UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = site});
 
     do {
         const Point cell = *walker.GetCurrentLocation();

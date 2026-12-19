@@ -415,7 +415,7 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
 
                         attacker->stealth_dice_roll = Randomizer_Generate(101);
 
-                        UnitsManager_SetNewOrder(attacker, order, ORDER_STATE_INIT,
+                        UnitsManager_SetNewOrder(attacker, ORDER_REQUEST_COMMAND, order, ORDER_STATE_INIT,
                                                  {.parent = target, .move_to = target_cell});
 
                         result = true;
@@ -429,8 +429,8 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
                         Ai_SetReactionState(AI_REACTION_STATE_ANIMATIONS_ACTIVE);
                     }
 
-                    UnitsManager_SetNewOrder(attacker, ORDER_MOVE_TO_ATTACK, ORDER_STATE_EXECUTING_ORDER,
-                                             {.enemy = target, .move_to = target_cell});
+                    UnitsManager_SetNewOrder(attacker, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_ATTACK,
+                                             ORDER_STATE_EXECUTING_ORDER, {.enemy = target, .move_to = target_cell});
 
                     result = true;
                 }
@@ -768,7 +768,7 @@ bool AiAttack_EvaluateAttack(UnitInfo* unit, bool mode) {
                 } else {
                     if (unit->GetOrder() == ORDER_MOVE_TO_ATTACK &&
                         !Access_GetAttackTarget(unit, unit->move_to_grid_x, unit->move_to_grid_y)) {
-                        UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+                        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
                     }
 
                     if (Task_IsReadyToTakeOrders(unit)) {

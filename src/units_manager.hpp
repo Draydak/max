@@ -23,6 +23,7 @@
 #define UNITS_MANAGER_HPP
 
 #include "ctinfo.hpp"
+#include "order_gate.hpp"
 #include "teammissionsupplies.hpp"
 #include "teamunits.hpp"
 #include "unitinfo.hpp"
@@ -90,16 +91,17 @@ void UnitsManager_NewOrderWhileScaling(UnitInfo* unit);
  */
 void UnitsManager_StartHitEffect(UnitInfo* unit);
 
-/* Asks the unit for an order with its partners and cells. The unit decides from its current order whether the new
- * order goes on top, takes the current one's place or waits for the end of the step that the unit is taking.
+/* Asks the unit for an order with its partners and cells, as a request of its kind. The unit decides from its current
+ * order whether the new order goes on top, takes the current one's place or waits for the end of the step that the
+ * unit is taking.
  */
-void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state,
-                                 const UnitInfo::OrderContext& context = {});
+void UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+                                 const UnitOrderStateType state, const UnitInfo::OrderContext& context = {});
 
 /* Asks the unit for an order as UnitsManager_SetNewOrderInt() does, and reports it to the network peers.
  */
-void UnitsManager_SetNewOrder(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state,
-                              const UnitInfo::OrderContext& context = {});
+void UnitsManager_SetNewOrder(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+                              const UnitOrderStateType state, const UnitInfo::OrderContext& context = {});
 
 /* Whether the order works on the unit's parent: the container or the site that the unit waits in, its finished unit,
  * or the partner of a sequence that tests the parent when it resolves.
@@ -134,7 +136,7 @@ void UnitsManager_RemoveConnections(UnitInfo* unit);
 int32_t UnitsManager_GetTargetAngle(int32_t distance_x, int32_t distance_y);
 int32_t UnitsManager_GetFiringAngle(int32_t distance_x, int32_t distance_y);
 void UnitsManager_AddToDelayedReactionList(UnitInfo* unit);
-void UnitsManager_ScaleUnit(UnitInfo* unit, const UnitOrderStateType state);
+void UnitsManager_ScaleUnit(UnitInfo* unit, const OrderRequest request, const UnitOrderStateType state);
 void UnitsManager_RemoveUnitFromUnitLists(UnitInfo* unit);
 int32_t UnitsManager_GetAttackDamage(UnitInfo* attacker, UnitInfo* target, int32_t attack_potential);
 int32_t UnitsManager_GetAttackDamage(UnitInfo* attacker, ResourceID target_type, UnitValues* target_values,

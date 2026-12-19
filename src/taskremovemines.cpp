@@ -48,7 +48,7 @@ bool TaskRemoveMines::Execute(UnitInfo& unit_) {
 
     if (unit_.IsReadyForOrders(this)) {
         if (unit_.GetLayingState() == 1) {
-            UnitsManager_SetNewOrder(&unit_, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
+            UnitsManager_SetNewOrder(&unit_, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
 
             result = true;
 
@@ -59,7 +59,8 @@ bool TaskRemoveMines::Execute(UnitInfo& unit_) {
 
                 } else if (target->grid_x == unit_.grid_x && target->grid_y == unit_.grid_y) {
                     if (GameManager_IsActiveTurn(m_team)) {
-                        UnitsManager_SetNewOrder(&unit_, ORDER_LAY_MINE, ORDER_STATE_REMOVING_MINES);
+                        UnitsManager_SetNewOrder(&unit_, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE,
+                                                 ORDER_STATE_REMOVING_MINES);
                         target = nullptr;
                     }
 

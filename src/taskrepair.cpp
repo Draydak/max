@@ -519,11 +519,13 @@ void TaskRepair::IssueOrder() {
     AILOG(log, "Sending repair order.");
 
     if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_REPAIR)) {
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = &*target_unit});
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT,
+                                 {.parent = &*target_unit});
 
     } else if (target_unit->GetOrderState() == ORDER_STATE_STORE &&
                UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = &*target_unit});
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT,
+                                 {.parent = &*target_unit});
 
     } else {
         AILOG_LOG(log, "{} is no valid partner.",

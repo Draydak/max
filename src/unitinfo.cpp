@@ -1448,7 +1448,8 @@ void UnitInfo::RemoveInTransitUnitFromMapHash() {
 
 /* A mobile builder's site comes with the request.
  */
-void UnitInfo::BuildOrder(const OrderContext& context) {
+void UnitInfo::BuildOrder(const OrderRequest request, const OrderContext& context) {
+    ORDER_LOG_ISSUER();
     ORDER_LOG_BUILD_ORDER(this);
 
     if (orders != ORDER_CANCEL_BUILD && !IsBuildSuspended()) {
@@ -1456,7 +1457,7 @@ void UnitInfo::BuildOrder(const OrderContext& context) {
     }
 
     // a running build starts again with the new list, over any other order the build goes on top
-    UnitsManager_SetNewOrder(this, ORDER_BUILD, ORDER_STATE_INIT, context);
+    UnitsManager_SetNewOrder(this, request, ORDER_BUILD, ORDER_STATE_INIT, context);
 }
 
 void UnitInfo::GetBounds(Rect* bounds) {
@@ -1692,7 +1693,7 @@ void UnitInfo::AttackUnit(UnitInfo* enemy, uint16_t enemy_team, bool is_enemy_cr
         CheckIfDestroyed();
 
         if (hits == 0) {
-            UnitsManager_SetNewOrderInt(this, ORDER_EXPLODE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_INIT);
 
         } else {
             UnitsManager_StartHitEffect(this);
@@ -1723,7 +1724,7 @@ bool UnitInfo::ExecuteMove() {
     } else {
         if (path) {
             if ((flags & MOBILE_AIR_UNIT) && !(flags & HOVERING)) {
-                UnitsManager_SetNewOrderInt(this, ORDER_TAKE_OFF, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_STEP, ORDER_TAKE_OFF, ORDER_STATE_INIT);
                 Ai_SetTasksPendingFlag("plane takeoff");
 
                 result = false;
@@ -2995,7 +2996,8 @@ void UnitInfo::StartBuilding() {
         ORDER_LOG_WRITE_HERE(this);
 
         if (unit_type == CONSTRCT) {
-            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_INIT);
+            UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_STEP, ORDER_AWAIT_TAPE_POSITIONING,
+                                        ORDER_STATE_TAPE_POSITIONING_INIT);
 
         } else {
             PrepareConstructionSite(unit_to_build);
@@ -3620,7 +3622,7 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
                     ground_path->AddStep(best_site.x - this->grid_x, best_site.y - this->grid_y);
 
                     // the side step goes on top of a resting unit and takes the place of a move
-                    UnitsManager_SetNewOrderInt(this, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
+                    UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
                                                 {.move_to = best_site, .path = &*ground_path});
 
                     result = true;
@@ -3726,8 +3728,8 @@ void UnitInfo::SpawnNewUnit() {
         SetParent(nullptr);
 
         if (is_large_site) {
-            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT,
-                                        {.move_to = Point(grid_x, grid_y)});
+            UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_STEP, ORDER_AWAIT_TAPE_POSITIONING,
+                                        ORDER_STATE_TAPE_POSITIONING_DEINIT, {.move_to = Point(grid_x, grid_y)});
         }
 
         if (GameManager_SelectedUnit == this) {
@@ -3788,7 +3790,8 @@ void UnitInfo::SpawnNewUnit() {
 
             this->SetParent(&*utility_unit);
 
-            UnitsManager_SetNewOrderInt(&*utility_unit, ORDER_IDLE, ORDER_STATE_BUILDING_READY, {.parent = this});
+            UnitsManager_SetNewOrderInt(&*utility_unit, ORDER_REQUEST_HOLD, ORDER_IDLE, ORDER_STATE_BUILDING_READY,
+                                        {.parent = this});
 
             if (unit_type == ENGINEER) {
                 DrawSpriteFrame(image_index - 16);
@@ -4515,7 +4518,7 @@ void UnitInfo::PrepareConstructionSite(ResourceID unit_type) {
 
         unit->scaler_adjust = 4;
 
-        UnitsManager_ScaleUnit(&*unit, ORDER_STATE_EXPAND);
+        UnitsManager_ScaleUnit(&*unit, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
     }
 }
 
@@ -4667,8 +4670,8 @@ void UnitInfo::CancelBuilding() {
         }
 
         if (is_on_large_site) {
-            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT,
-                                        {.move_to = Point(grid_x, grid_y)});
+            UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_STEP, ORDER_AWAIT_TAPE_POSITIONING,
+                                        ORDER_STATE_TAPE_POSITIONING_DEINIT, {.move_to = Point(grid_x, grid_y)});
 
             DrawSpriteFrame(angle);
 
@@ -4832,7 +4835,7 @@ void UnitInfo::PositionInTape() {
 
         if (unit_type == MASTER) {
             PrepareConstructionSite(MININGST);
-            UnitsManager_ScaleUnit(this, ORDER_STATE_SHRINK);
+            UnitsManager_ScaleUnit(this, ORDER_REQUEST_STEP, ORDER_STATE_SHRINK);
 
         } else if (unit_type == CONSTRCT && old_state == ORDER_STATE_TAPE_POSITIONING_ENTER) {
             PrepareConstructionSite(GetConstructedUnitType());
@@ -4883,7 +4886,8 @@ void UnitInfo::ReturnToConstructionSite(UnitInfo* building) {
     SetOrder(ORDER_BUILD);
     SetOrderState(ORDER_STATE_UNIT_READY);
 
-    UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT);
+    UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_PARTNER, ORDER_AWAIT_TAPE_POSITIONING,
+                                ORDER_STATE_TAPE_POSITIONING_DEINIT);
 }
 
 void UnitInfo::PlaceMine() {
@@ -5566,7 +5570,7 @@ void UnitInfo::ProcessLanding() {
             SetOrder(ORDER_IDLE);
             SetOrderState(ORDER_STATE_STORE);
 
-            UnitsManager_ScaleUnit(this, ORDER_STATE_SHRINK);
+            UnitsManager_ScaleUnit(this, ORDER_REQUEST_STEP, ORDER_STATE_SHRINK);
 
         } else {
             UnitsManager_RemoveUnitFromUnitLists(this);

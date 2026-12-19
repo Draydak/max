@@ -48,7 +48,8 @@ static bool TaskAssistMove_IsWithinReach(UnitInfo& transporter, Point site) {
 void TaskAssistMove::RequestTransport(UnitInfo* transporter, UnitInfo* client) {
     if (GameManager_IsActiveTurn(m_team)) {
         if (transporter->GetUnitType() == AIRTRANS) {
-            UnitsManager_SetNewOrder(transporter, ORDER_LOAD, ORDER_STATE_INIT, {.parent = client});
+            UnitsManager_SetNewOrder(transporter, ORDER_REQUEST_COMMAND, ORDER_LOAD, ORDER_STATE_INIT,
+                                     {.parent = client});
 
         } else {
             if (client->speed < 2) {
@@ -61,7 +62,7 @@ void TaskAssistMove::RequestTransport(UnitInfo* transporter, UnitInfo* client) {
 
             client->Redraw();
 
-            UnitsManager_SetNewOrder(client, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS,
+            UnitsManager_SetNewOrder(client, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS,
                                      {.move_to = Point(transporter->grid_x, transporter->grid_y), .path = &*path});
 
             if (Remote_IsNetworkGame) {

@@ -46,14 +46,14 @@ void TaskClearZone::PathFindResultCallback(Task* task, PathRequest* request, Poi
         clear_zone->state = CLEARZONE_STATE_MOVING_UNIT;
 
         if (clear_zone->moving_unit->flags & MOBILE_AIR_UNIT) {
-            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_MOVE, ORDER_STATE_INIT,
+            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
                                      {.move_to = request->GetDestination()});
 
         } else {
             clear_zone->moving_unit->Redraw();
 
-            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
-                                     {.move_to = request->GetDestination(), .path = path});
+            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE,
+                                     ORDER_STATE_IN_PROGRESS, {.move_to = request->GetDestination(), .path = path});
 
             if (Remote_IsNetworkGame) {
                 Remote_SendNetPacket_38(&*clear_zone->moving_unit);
@@ -436,7 +436,8 @@ void TaskClearZone::EvaluateSite(ZoneSquare* zone_square, Point site) {
                         state = CLEARZONE_STATE_MOVING_UNIT;
 
                         if (moving_unit->flags & MOBILE_AIR_UNIT) {
-                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = site});
+                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                                     {.move_to = site});
 
                         } else {
                             SmartPointer<GroundPath> path = new (std::nothrow) GroundPath(site.x, site.y);
@@ -445,8 +446,8 @@ void TaskClearZone::EvaluateSite(ZoneSquare* zone_square, Point site) {
 
                             moving_unit->Redraw();
 
-                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
-                                                     {.move_to = site, .path = &*path});
+                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE,
+                                                     ORDER_STATE_IN_PROGRESS, {.move_to = site, .path = &*path});
 
                             if (Remote_IsNetworkGame) {
                                 Remote_SendNetPacket_38(&*moving_unit);

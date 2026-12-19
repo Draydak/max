@@ -540,7 +540,7 @@ void ResearchMenu_OnClick_Done(ButtonID bid, intptr_t value) {
                 }
 
                 if (index == RESEARCH_TOPIC_COUNT) {
-                    UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
+                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                 } else {
                     ResearchMenu_UpdateResearchProgress(control->team, (*it).research_topic, -1);

@@ -27,6 +27,7 @@
 
 #include "button.hpp"
 #include "complex.hpp"
+#include "order_gate.hpp"
 #include "paths.hpp"
 #include "point.hpp"
 #include "smartlist.hpp"
@@ -501,7 +502,7 @@ public:
     void WritePacket(NetPacket& packet);
     void Reload(UnitInfo* parent);
     bool Upgrade(UnitInfo* parent);
-    void BuildOrder(const OrderContext& context);
+    void BuildOrder(OrderRequest request, const OrderContext& context);
     void MoveInTransitUnitInMapHash(int32_t grid_x, int32_t grid_y);
     void RemoveInTransitUnitFromMapHash();
     void GetBounds(Rect* bounds);

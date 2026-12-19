@@ -410,11 +410,11 @@ void UnitsManager_Popup_OnClick_Sentry(ButtonID bid, UnitInfo* unit) {
     }
 
     if (unit->IsOnSentry()) {
-        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
         GameManager_UpdateInfoDisplay(unit);
 
     } else {
-        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_EXECUTING_ORDER);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_EXECUTING_ORDER);
         GameManager_UpdateInfoDisplay(unit);
         GameManager_AutoSelectNext(unit);
     }
@@ -424,7 +424,7 @@ void UnitsManager_Popup_OnClick_Upgrade(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
 
     if (UnitsManager_IsValidPartner(unit, unit, ORDER_UPGRADE)) {
-        UnitsManager_SetNewOrder(unit, ORDER_UPGRADE, ORDER_STATE_INIT, {.parent = unit});
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_INIT, {.parent = unit});
     }
 }
 
@@ -468,7 +468,8 @@ void UnitsManager_Popup_OnClick_UpgradeAll(ButtonID bid, UnitInfo* unit) {
             cost = (*it).GetUpgradeCost();
 
             if (*costs[index] >= cost) {
-                UnitsManager_SetNewOrder(it->Get(), ORDER_UPGRADE, ORDER_STATE_EXECUTING_ORDER, {.parent = it->Get()});
+                UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_EXECUTING_ORDER,
+                                         {.parent = it->Get()});
 
                 ++unit_count;
                 material_cost += cost;
@@ -523,13 +524,13 @@ void UnitsManager_Popup_OnClick_Enter(ButtonID bid, UnitInfo* unit) {
 void UnitsManager_Popup_OnClick_Remove(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
     if (UnitsManager_SelfDestructMenu()) {
-        UnitsManager_SetNewOrder(unit, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
     }
 }
 
 void UnitsManager_Popup_OnClick_Stop(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
-    UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
+    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
 }
 
 void UnitsManager_Popup_OnClick_Transfer(ButtonID bid, UnitInfo* unit) {
@@ -551,7 +552,7 @@ void UnitsManager_Popup_OnClick_Manual(ButtonID bid, UnitInfo* unit) {
     unit->disabled_reaction_fire = !unit->disabled_reaction_fire;
 
     if (unit->IsOnSentry()) {
-        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
     }
 
     GameManager_UpdateInfoDisplay(unit);
@@ -609,7 +610,7 @@ void UnitsManager_Popup_OnClick_Auto(ButtonID bid, UnitInfo* unit) {
     unit->auto_survey = !unit->auto_survey;
 
     if (unit->IsOnSentry()) {
-        UnitsManager_SetNewOrder(unit, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
     }
 
     if (unit->auto_survey) {
@@ -664,10 +665,10 @@ void UnitsManager_Popup_OnClick_PlaceMine(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
 
     if (unit->GetLayingState() == 2) {
-        UnitsManager_SetNewOrder(unit, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
 
     } else if (unit->storage > 0) {
-        UnitsManager_SetNewOrder(unit, ORDER_LAY_MINE, ORDER_STATE_PLACING_MINES);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_PLACING_MINES);
 
     } else {
         MessageManager_DrawMessage(_(78a0), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
@@ -678,10 +679,10 @@ void UnitsManager_Popup_OnClick_RemoveMine(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
 
     if (unit->GetLayingState() == 1) {
-        UnitsManager_SetNewOrder(unit, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
 
     } else if (unit->storage != unit->GetBaseValues()->GetAttribute(ATTRIB_STORAGE)) {
-        UnitsManager_SetNewOrder(unit, ORDER_LAY_MINE, ORDER_STATE_REMOVING_MINES);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_REMOVING_MINES);
 
     } else {
         MessageManager_DrawMessage(_(63d6), MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS);
@@ -798,10 +799,10 @@ void UnitsManager_PerformAction(UnitInfo* unit) {
         unit->GetOrder() != ORDER_BUILD && !unit->GetUnitList()) {
         // a stopped move goes on, a planned way starts a move
         if (unit->GetOrder() == ORDER_MOVE_TO_ATTACK) {
-            UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_ATTACK, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_ATTACK, ORDER_STATE_INIT);
 
         } else {
-            UnitsManager_SetNewOrder(unit, ORDER_MOVE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT);
         }
 
         GameManager_UpdateDrawBounds();
@@ -874,7 +875,7 @@ void UnitsManager_Popup_OnClick_StopBuild(ButtonID bid, UnitInfo* unit) {
 
 void UnitsManager_Popup_OnClick_StartBuild(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
-    unit->BuildOrder({});
+    unit->BuildOrder(ORDER_REQUEST_COMMAND, {});
     GameManager_EnableMainMenu(unit);
 }
 
@@ -901,7 +902,7 @@ void UnitsManager_Popup_OnClick_PowerOn(ButtonID bid, UnitInfo* unit) {
     char message[400];
 
     GameManager_DeinitPopupButtons(true);
-    UnitsManager_SetNewOrder(unit, ORDER_POWER_ON, ORDER_STATE_INIT);
+    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_POWER_ON, ORDER_STATE_INIT);
 
     sprintf(message, _(8576), ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), _(b8d3));
 
@@ -912,7 +913,7 @@ void UnitsManager_Popup_OnClick_PowerOff(ButtonID bid, UnitInfo* unit) {
     char message[400];
 
     GameManager_DeinitPopupButtons(true);
-    UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
+    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
     sprintf(message, _(d599), ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), _(b4dc));
 
@@ -1116,7 +1117,7 @@ void UnitsManager_Popup_OnClick_StopRemove(ButtonID bid, UnitInfo* unit) {
 
             unit->build_time = clearing_time;
 
-            UnitsManager_SetNewOrder(unit, ORDER_CLEAR, ORDER_STATE_INIT, {.parent = &*rubble});
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_CLEAR, ORDER_STATE_INIT, {.parent = &*rubble});
             GameManager_UpdateInfoDisplay(unit);
             GameManager_AutoSelectNext(unit);
 
@@ -1207,7 +1208,7 @@ void UnitsManager_Popup_OnClick_StartMasterBuilder(ButtonID bid, UnitInfo* unit)
     grid_y = unit->move_to_grid_y;
 
     if (UnitsManager_FindValidPowerGeneratorPosition(unit->team, &grid_x, &grid_y)) {
-        UnitsManager_SetNewOrderInt(unit, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
+        UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
         GameManager_TempTape =
             UnitsManager_SpawnUnit(LRGTAPE, GameManager_PlayerTeam, unit->move_to_grid_x, unit->move_to_grid_y, unit);
 
@@ -1683,7 +1684,7 @@ void UnitsManager_StartBuild(UnitInfo* unit) {
         context.move_to = Point(unit->grid_x, unit->grid_y);
     }
 
-    unit->BuildOrder(context);
+    unit->BuildOrder(ORDER_REQUEST_COMMAND, context);
 
     {
         const char* const UnitsManager_BuildTimeEstimates[] = {_(360a), _(16f4), _(7101)};
@@ -2006,7 +2007,7 @@ int32_t UnitsManager_GetFiringAngle(int32_t distance_x, int32_t distance_y) {
     return result;
 }
 
-void UnitsManager_ScaleUnit(UnitInfo* unit, const UnitOrderStateType state) {
+void UnitsManager_ScaleUnit(UnitInfo* unit, const OrderRequest request, const UnitOrderStateType state) {
     ORDER_LOG_ISSUER();
 
     if (GameManager_PlayerTeam == unit->team) {
@@ -2014,7 +2015,7 @@ void UnitsManager_ScaleUnit(UnitInfo* unit, const UnitOrderStateType state) {
             unit, state == ORDER_STATE_EXPAND ? Unit::SFX_TYPE_EXPAND : Unit::SFX_TYPE_SHRINK);
     }
 
-    UnitsManager_SetNewOrderInt(unit, ORDER_AWAIT_SCALING, state);
+    UnitsManager_SetNewOrderInt(unit, request, ORDER_AWAIT_SCALING, state);
     unit->UpdateUnitDrawZones();
     unit->RefreshScreen();
 }
@@ -2280,9 +2281,14 @@ void UnitsManager_RequestOverMove(UnitInfo* const unit, const UnitOrderType orde
     }
 }
 
-void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state,
-                                 const UnitInfo::OrderContext& context) {
+void UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+                                 const UnitOrderStateType state, const UnitInfo::OrderContext& context) {
     ORDER_LOG_ISSUER();
+
+    // the order log reports a request that the order model's table refuses, which is carried out all the same
+    if (!OrderGate_AdmitRequest(unit, request, order, state)) {
+        ORDER_LOG_REFUSED(unit, request, order, state);
+    }
 
     if (unit->GetOrder() != ORDER_EXPLODE && unit->GetOrderState() != ORDER_STATE_DESTROY) {
         const bool is_command =
@@ -2353,11 +2359,11 @@ void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, cons
     }
 }
 
-void UnitsManager_SetNewOrder(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state,
-                              const UnitInfo::OrderContext& context) {
+void UnitsManager_SetNewOrder(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+                              const UnitOrderStateType state, const UnitInfo::OrderContext& context) {
     ORDER_LOG_ISSUER();
 
-    UnitsManager_SetNewOrderInt(unit, order, state, context);
+    UnitsManager_SetNewOrderInt(unit, request, order, state, context);
 
     if (Remote_IsNetworkGame) {
         Remote_SendNetPacket_08(unit);
@@ -2997,10 +3003,10 @@ void UnitsManager_FinishUnitScaling(UnitInfo* unit) {
             unit->RestoreOrders();
 
             if (unit->flags & MOBILE_AIR_UNIT) {
-                UnitsManager_SetNewOrderInt(unit, ORDER_TAKE_OFF, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_TAKE_OFF, ORDER_STATE_INIT);
             }
 
-            UnitsManager_ScaleUnit(unit, ORDER_STATE_EXPAND);
+            UnitsManager_ScaleUnit(unit, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
         }
 
         if (GameManager_SelectedUnit == parent) {
@@ -3119,7 +3125,7 @@ void UnitsManager_ProcessOrderAwait(UnitInfo* unit) {
             case ORDER_STATE_EXECUTING_ORDER: {
                 if (unit->GetUnitType() == BRIDGE && unit->IsBridgeElevated()) {
                     if (!Access_GetActiveUnitWithFlags(unit->grid_x, unit->grid_y, MOBILE_SEA_UNIT)) {
-                        UnitsManager_SetNewOrderInt(unit, ORDER_MOVE, ORDER_STATE_LOWER);
+                        UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_MOVE, ORDER_STATE_LOWER);
                     }
                 }
 
@@ -3236,7 +3242,7 @@ void UnitsManager_ProcessOrderMove(UnitInfo* unit) {
 
         case ORDER_STATE_ELEVATE: {
             if (unit->GetImageIndex() == unit->image_index_max) {
-                UnitsManager_SetNewOrderInt(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+                UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
 
             } else {
                 if (!unit->IsBridgeElevated()) {
@@ -3252,7 +3258,7 @@ void UnitsManager_ProcessOrderMove(UnitInfo* unit) {
 
         case ORDER_STATE_LOWER: {
             if (Access_GetActiveUnitWithFlags(unit->grid_x, unit->grid_y, MOBILE_SEA_UNIT)) {
-                UnitsManager_SetNewOrderInt(unit, ORDER_MOVE, ORDER_STATE_ELEVATE);
+                UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_MOVE, ORDER_STATE_ELEVATE);
 
             } else {
                 if (unit->IsBridgeElevated()) {
@@ -3263,7 +3269,7 @@ void UnitsManager_ProcessOrderMove(UnitInfo* unit) {
                         unit->AddToDrawList();
                     }
 
-                    UnitsManager_SetNewOrderInt(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+                    UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
                 }
             }
         } break;
@@ -3460,7 +3466,8 @@ void UnitsManager_ProcessOrderActivate(UnitInfo* unit) {
             if (unit->GetUnitType() == CONSTRCT) {
                 unit->SetOrderState(ORDER_STATE_BUILD_IN_PROGRESS);
 
-                UnitsManager_SetNewOrderInt(unit, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT);
+                UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_AWAIT_TAPE_POSITIONING,
+                                            ORDER_STATE_TAPE_POSITIONING_DEINIT);
 
             } else {
                 UnitsManager_ActivateEngineer(unit);
@@ -3619,7 +3626,7 @@ void UnitsManager_ProcessOrderLoad(UnitInfo* unit) {
                 unit->moved = 0;
                 unit->SetOrderState(ORDER_STATE_LOADING_IN_PROGRESS);
 
-                UnitsManager_ScaleUnit(unit->GetParent(), ORDER_STATE_SHRINK);
+                UnitsManager_ScaleUnit(unit->GetParent(), ORDER_REQUEST_HOLD, ORDER_STATE_SHRINK);
 
                 UnitsManager_ProgressLoading(unit);
             }
@@ -3751,7 +3758,7 @@ void UnitsManager_ProcessOrderAwaitDisableStealUnit(UnitInfo* unit) {
         case ORDER_STATE_INIT: {
             unit->SetOrderState(ORDER_STATE_IN_PROGRESS);
 
-            UnitsManager_ScaleUnit(unit, ORDER_STATE_SHRINK);
+            UnitsManager_ScaleUnit(unit, ORDER_REQUEST_STEP, ORDER_STATE_SHRINK);
         } break;
 
         case ORDER_STATE_EXECUTING_ORDER: {
@@ -3776,7 +3783,7 @@ void UnitsManager_ProcessOrderAwaitDisableStealUnit(UnitInfo* unit) {
             if (unit->GetParent()->shake_effect_state == 0) {
                 unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
 
-                UnitsManager_ScaleUnit(unit, ORDER_STATE_EXPAND);
+                UnitsManager_ScaleUnit(unit, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
             }
         } break;
     }
@@ -4002,7 +4009,7 @@ void UnitsManager_ActivateEngineer(UnitInfo* unit) {
 
     unit->SetParent(nullptr);
 
-    UnitsManager_SetNewOrderInt(unit, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = exit_cell});
+    UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = exit_cell});
 
     building->SetParent(unit);
 
@@ -4017,7 +4024,8 @@ void UnitsManager_DeployMasterBuilderInit(UnitInfo* unit) {
     unit->DeployConstructionSiteUtilities(MININGST);
     unit->SetOrderState(ORDER_STATE_PROGRESS_TRANSFORMING);
 
-    UnitsManager_SetNewOrderInt(unit, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_INIT);
+    UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_AWAIT_TAPE_POSITIONING,
+                                ORDER_STATE_TAPE_POSITIONING_INIT);
 }
 
 bool UnitsManager_IsFactory(ResourceID unit_type) {
@@ -4095,9 +4103,9 @@ void UnitsManager_DeployMasterBuilder(UnitInfo* unit) {
     mining_station->SetOrder(ORDER_TRANSFORM);
     mining_station->SetOrderState(ORDER_STATE_FINISH_TRANSFORMING);
 
-    UnitsManager_ScaleUnit(&*mining_station, ORDER_STATE_EXPAND);
-    UnitsManager_ScaleUnit(&*small_slab, ORDER_STATE_EXPAND);
-    UnitsManager_ScaleUnit(&*power_generator, ORDER_STATE_EXPAND);
+    UnitsManager_ScaleUnit(&*mining_station, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
+    UnitsManager_ScaleUnit(&*small_slab, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
+    UnitsManager_ScaleUnit(&*power_generator, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
 
     if (unit_task) {
         mining_station->AddTask(&*unit_task);
@@ -4146,7 +4154,7 @@ bool UnitsManager_PursueEnemy(UnitInfo* unit) {
                     result = false;
 
                 } else {
-                    UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_ATTACK, ORDER_STATE_MOVE_INIT);
+                    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_STEP, ORDER_MOVE_TO_ATTACK, ORDER_STATE_MOVE_INIT);
 
                     result = true;
                 }
@@ -4173,7 +4181,7 @@ bool UnitsManager_PursueEnemy(UnitInfo* unit) {
             if (UnitsManager_TeamInfo[unit->team].team_type != TEAM_TYPE_REMOTE) {
                 unit->SetEnemy(nullptr);
 
-                UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_STEP, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
 
                 unit->ScheduleDelayedTasks(false);
 
@@ -4471,10 +4479,11 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
         if (client->flags & MOBILE_AIR_UNIT) {
             client->SetParent(nullptr);
 
-            UnitsManager_SetNewOrderInt(client.Get(), ORDER_MOVE, ORDER_STATE_INIT, {.move_to = exit_cell});
+            UnitsManager_SetNewOrderInt(client.Get(), ORDER_REQUEST_STEP, ORDER_MOVE, ORDER_STATE_INIT,
+                                        {.move_to = exit_cell});
 
             Access_UpdateMapStatus(client.Get(), true);
-            UnitsManager_ScaleUnit(client.Get(), ORDER_STATE_EXPAND);
+            UnitsManager_ScaleUnit(client.Get(), ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
 
         } else {
             // Check for enemy mines at the activation location BEFORE moving unit to that cell
@@ -4488,7 +4497,7 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
                 UnitInfo* bridge_unit = Access_GetBridge(exit_cell.x, exit_cell.y);
 
                 if (bridge_unit && !bridge_unit->IsBridgeHeightFixed()) {
-                    UnitsManager_SetNewOrderInt(bridge_unit, ORDER_MOVE, ORDER_STATE_ELEVATE);
+                    UnitsManager_SetNewOrderInt(bridge_unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_ELEVATE);
                 }
             }
 
@@ -4496,7 +4505,7 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
 
             Access_UpdateMapStatus(client.Get(), true);
 
-            UnitsManager_ScaleUnit(client.Get(), ORDER_STATE_EXPAND);
+            UnitsManager_ScaleUnit(client.Get(), ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
         }
 
         if (GameManager_SelectedUnit == client) {
@@ -4675,7 +4684,7 @@ void UnitsManager_ProgressUnloading(UnitInfo* unit) {
 
         Access_UpdateMapStatus(client.Get(), true);
 
-        UnitsManager_ScaleUnit(client.Get(), ORDER_STATE_EXPAND);
+        UnitsManager_ScaleUnit(client.Get(), ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
 
         if (UnitsManager_TeamInfo[client->team].team_type == TEAM_TYPE_PLAYER) {
             GameManager_RenderMinimapDisplay = true;
@@ -4743,7 +4752,8 @@ void UnitsManager_StartClearing(UnitInfo* unit) {
     unit->SetOrderState(ORDER_STATE_IN_PROGRESS);
 
     if (tape_type == LRGTAPE) {
-        UnitsManager_SetNewOrderInt(unit, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_INIT);
+        UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_STEP, ORDER_AWAIT_TAPE_POSITIONING,
+                                    ORDER_STATE_TAPE_POSITIONING_INIT);
     }
 
     unit->DrawSpriteFrame(unit->GetImageIndex() + 8);
@@ -4789,7 +4799,8 @@ void UnitsManager_ProgressLoading(UnitInfo* unit) {
 
             Access_UpdateMapStatus(&*parent, false);
 
-            UnitsManager_SetNewOrderInt(&*parent, ORDER_IDLE, ORDER_STATE_PREPARE_STORE, {.parent = unit});
+            UnitsManager_SetNewOrderInt(&*parent, ORDER_REQUEST_STEP, ORDER_IDLE, ORDER_STATE_PREPARE_STORE,
+                                        {.parent = unit});
 
             if (UnitsManager_TeamInfo[parent->team].team_type == TEAM_TYPE_PLAYER) {
                 GameManager_RenderMinimapDisplay = true;
@@ -4879,7 +4890,7 @@ void UnitsManager_BuildingReady(UnitInfo* unit) {
         unit->scaler_adjust = 4;
         unit->SetParent(nullptr);
 
-        UnitsManager_ScaleUnit(unit, ORDER_STATE_EXPAND);
+        UnitsManager_ScaleUnit(unit, ORDER_REQUEST_STEP, ORDER_STATE_EXPAND);
 
         Access_UpdateMapStatus(unit, true);
 
@@ -5367,7 +5378,8 @@ bool UnitsManager_CheckReaction(UnitInfo* unit1, UnitInfo* unit2) {
             MessageManager_DrawMessage(message.GetCStr(), MESSAGE_BOX_INFO, unit1, position);
         }
 
-        UnitsManager_SetNewOrder(unit1, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = Point(unit2->grid_x, unit2->grid_y)});
+        UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_REACTION, ORDER_FIRE, ORDER_STATE_INIT,
+                                 {.fire_on = Point(unit2->grid_x, unit2->grid_y)});
 
         if (GameManager_PlayerTeam == unit1->team && GameManager_SelectedUnit != unit1 &&
             !GameManager_IsInsideMapView(unit1)) {
@@ -5549,7 +5561,8 @@ bool UnitsManager_CheckDelayedReactions(uint16_t team) {
                 unit1->SetEnemy(nullptr);
             }
 
-            UnitsManager_SetNewOrder(unit1, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = position});
+            UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_REACTION, ORDER_FIRE, ORDER_STATE_INIT,
+                                     {.fire_on = position});
 
             if (GameManager_PlayerTeam == unit1->team && GameManager_SelectedUnit != unit1 &&
                 !GameManager_IsInsideMapView(unit1)) {

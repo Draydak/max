@@ -319,7 +319,8 @@ void Task_EnterShop(UnitInfo* unit, UnitInfo* shop) {
         ++destination.x;
     }
 
-    UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT, {.move_to = destination});
+    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT,
+                             {.move_to = destination});
 }
 
 bool Task_IsRepairDue(UnitInfo* unit, bool is_lead_unit) {

@@ -266,7 +266,8 @@ bool TaskPlaceMines::Execute(UnitInfo& unit) {
             if (info_map) {
                 if (info_map[unit.grid_x][unit.grid_y] & INFO_MAP_MINE_FIELD) {
                     if (GameManager_IsActiveTurn(m_team)) {
-                        UnitsManager_SetNewOrder(&unit, ORDER_LAY_MINE, ORDER_STATE_PLACING_MINES);
+                        UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE,
+                                                 ORDER_STATE_PLACING_MINES);
 
                         info_map[unit.grid_x][unit.grid_y] &= ~INFO_MAP_MINE_FIELD;
                     }
@@ -274,7 +275,7 @@ bool TaskPlaceMines::Execute(UnitInfo& unit) {
                     result = true;
 
                 } else if (unit.GetLayingState() == 2) {
-                    UnitsManager_SetNewOrder(&unit, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
+                    UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
 
                     result = true;
 

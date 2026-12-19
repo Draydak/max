@@ -2125,7 +2125,7 @@ void AiPlayer::BeginTurn() {
              ++it) {
             if ((*it).team == player_team && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOn() &&
                 (*it).GetOrder() != ORDER_IDLE) {
-                UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_ON, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_ON, ORDER_STATE_INIT);
             }
         }
 
@@ -2136,7 +2136,7 @@ void AiPlayer::BeginTurn() {
                     ((*it).GetUnitType() == COMMTWR || (*it).GetUnitType() == GREENHSE ||
                      (*it).GetUnitType() == RESEARCH) &&
                     !(*it).IsSwitchedOn() && (*it).GetOrder() != ORDER_IDLE) {
-                    UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_ON, ORDER_STATE_INIT);
+                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_ON, ORDER_STATE_INIT);
                 }
             }
         }
@@ -4572,7 +4572,8 @@ void AiPlayer_UpgradeStationaryUnit(UnitInfo* unit) {
                 if ((*it).GetComplex() == complex && (*it).GetUnitType() == ADUMP) {
                     if (Task_IsReadyToTakeOrders(it->Get()) &&
                         UnitsManager_IsValidPartner(it->Get(), unit, ORDER_UPGRADE)) {
-                        UnitsManager_SetNewOrder(it->Get(), ORDER_UPGRADE, ORDER_STATE_INIT, {.parent = unit});
+                        UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_INIT,
+                                                 {.parent = unit});
                         break;
                     }
                 }

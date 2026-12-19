@@ -245,7 +245,7 @@ void TaskObtainUnits::EndTurn() {
                     unit->RemoveTasks();
 
                     if (unit->GetOrder() != ORDER_AWAIT) {
-                        UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
+                        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
                     }
                 }
 

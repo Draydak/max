@@ -136,21 +136,23 @@ void TaskActivate::Activate() {
 
                                         switch (unit_to_activate->GetOrder()) {
                                             case ORDER_BUILD: {
-                                                UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_ACTIVATE,
-                                                                         ORDER_STATE_IN_TRANSITION,
+                                                UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_REQUEST_COMMAND,
+                                                                         ORDER_ACTIVATE, ORDER_STATE_IN_TRANSITION,
                                                                          {.move_to = position});
                                             } break;
 
                                             case ORDER_IDLE: {
                                                 UnitsManager_SetNewOrder(
-                                                    unit_parent.Get(), ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
+                                                    unit_parent.Get(), ORDER_REQUEST_COMMAND, ORDER_ACTIVATE,
+                                                    ORDER_STATE_EXECUTING_ORDER,
                                                     {.parent = unit_to_activate.Get(), .move_to = position});
 
                                             } break;
 
                                             case ORDER_AWAIT: {
-                                                UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_MOVE,
-                                                                         ORDER_STATE_INIT, {.move_to = position});
+                                                UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_REQUEST_COMMAND,
+                                                                         ORDER_MOVE, ORDER_STATE_INIT,
+                                                                         {.move_to = position});
                                             } break;
                                         }
 

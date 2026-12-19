@@ -328,7 +328,7 @@ bool GroundPath::Execute(UnitInfo* unit) {
 
                 unit->path = nullptr;
 
-                UnitsManager_ScaleUnit(unit, ORDER_STATE_SHRINK);
+                UnitsManager_ScaleUnit(unit, ORDER_REQUEST_STEP, ORDER_STATE_SHRINK);
 
                 if (GameManager_SelectedUnit == unit) {
                     GameManager_MenuUnitSelect(&*receiver);

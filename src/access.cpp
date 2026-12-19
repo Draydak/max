@@ -112,9 +112,9 @@ bool Access_SetUnitDestination(int32_t grid_x, int32_t grid_y, int32_t target_gr
     if (unit != nullptr && !unit->IsBridgeHeightFixed()) {
         if (unit->GetOrder() == ORDER_AWAIT) {
             if (mode) {
-                UnitsManager_SetNewOrderInt(&*unit, ORDER_MOVE, ORDER_STATE_LOWER);
+                UnitsManager_SetNewOrderInt(&*unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_LOWER);
             } else {
-                UnitsManager_SetNewOrderInt(&*unit, ORDER_MOVE, ORDER_STATE_ELEVATE);
+                UnitsManager_SetNewOrderInt(&*unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_ELEVATE);
             }
         }
 
@@ -1414,7 +1414,7 @@ void Access_RenewAttackOrders(SmartList<UnitInfo>& units, uint16_t team) {
         } else {
             if ((*it).HasMoveOrder() && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER && !(*it).IsDisabled()) {
                 if ((*it).team == team && (*it).speed > 0 && (*it).engine == 2) {
-                    UnitsManager_SetNewOrder(it->Get(), (*it).GetOrder(), ORDER_STATE_INIT);
+                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, (*it).GetOrder(), ORDER_STATE_INIT);
                 }
             }
         }
@@ -1471,7 +1471,7 @@ void Access_GroupAttackOrder(UnitInfo* unit, bool mode) {
                         SDL_assert(friendly->GetBaseValues()->GetAttribute(ATTRIB_SPEED) > 0);
 
                         UnitsManager_SetNewOrder(
-                            friendly, ORDER_MOVE_TO_ATTACK, ORDER_STATE_NEW_ORDER,
+                            friendly, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_ATTACK, ORDER_STATE_NEW_ORDER,
                             {.enemy = enemy, .move_to = Point(unit->move_to_grid_x, unit->move_to_grid_y)});
                         Paths_RequestPath(friendly, AccessModifier_SameClassBlocks);
                     }
@@ -1487,7 +1487,7 @@ void Access_GroupAttackOrder(UnitInfo* unit, bool mode) {
                         friendly->path = nullptr;
 
                         // the move takes the place of a chase, and asks for its path once it is the friendly's order
-                        UnitsManager_SetNewOrder(friendly, ORDER_MOVE, ORDER_STATE_NEW_ORDER,
+                        UnitsManager_SetNewOrder(friendly, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_NEW_ORDER,
                                                  {.enemy = nullptr, .move_to = destination});
 
                         if (friendly->flags & MOBILE_AIR_UNIT) {

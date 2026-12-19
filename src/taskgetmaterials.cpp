@@ -175,7 +175,8 @@ void TaskGetMaterials::DoTransfer() {
                       ResourceManager_GetUnit(requestor->GetUnitType()).GetSingularName().data(), requestor->grid_x + 1,
                       requestor->grid_y + 1, requestor->storage);
 
-            UnitsManager_SetNewOrder(source.Get(), ORDER_TRANSFER, ORDER_STATE_INIT, {.parent = requestor.Get()});
+            UnitsManager_SetNewOrder(source.Get(), ORDER_REQUEST_COMMAND, ORDER_TRANSFER, ORDER_STATE_INIT,
+                                     {.parent = requestor.Get()});
 
         } else {
             AILOG_LOG(log, "No materials to order from {} at [{},{}] for {} at [{},{}] holding {} materials.",

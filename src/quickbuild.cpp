@@ -569,7 +569,7 @@ void QuickBuild_ProcessClick(UnitInfo* unit, Point mouse_position, uint32_t mous
         }
 
         if (unit) {
-            UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_BUILD_CLEARING);
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_BUILD_CLEARING);
 
             if (QuickBuild_PreviewUnit) {
                 QuickBuild_PreviewUnit->RefreshScreen();

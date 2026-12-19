@@ -141,7 +141,7 @@ void TaskCreateBuilding::AbandonSite() {
         if (GameManager_IsActiveTurn(builder->team)) {
             op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
 
-            UnitsManager_SetNewOrder(&*builder, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
+            UnitsManager_SetNewOrder(&*builder, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
                                      {.move_to = Point(builder->grid_x, builder->grid_y)});
         }
     }
@@ -172,7 +172,7 @@ bool TaskCreateBuilding::BuildRoad() {
                         Remote_SendNetPacket_38(&*builder);
                     }
 
-                    builder->BuildOrder({.move_to = Point(builder->grid_x, builder->grid_y)});
+                    builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(builder->grid_x, builder->grid_y)});
 
                     result = true;
 
@@ -254,7 +254,7 @@ void TaskCreateBuilding::BeginBuilding() {
                                                         Remote_SendNetPacket_38(&*builder);
                                                     }
 
-                                                    builder->BuildOrder({.move_to = site});
+                                                    builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = site});
 
                                                     RemindTurnStart(true);
 

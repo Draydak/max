@@ -249,7 +249,8 @@ void TaskCreateUnit::WaitForMaterials() {
                              it != it_end; ++it) {
                             if (buildings_to_shut_down > 0) {
                                 if ((*it).team == m_team && (*it).GetUnitType() == GREENHSE && (*it).IsSwitchedOn()) {
-                                    UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
+                                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF,
+                                                             ORDER_STATE_INIT);
 
                                     --buildings_to_shut_down;
                                 }
@@ -264,7 +265,8 @@ void TaskCreateUnit::WaitForMaterials() {
                              it != it_end; ++it) {
                             if (buildings_to_shut_down > 0) {
                                 if ((*it).team == m_team && (*it).GetUnitType() == COMMTWR && (*it).IsSwitchedOn()) {
-                                    UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
+                                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF,
+                                                             ORDER_STATE_INIT);
 
                                     --buildings_to_shut_down;
                                 }
@@ -311,7 +313,7 @@ void TaskCreateUnit::WaitForMaterials() {
                 build_list.Clear();
                 build_list.PushBack(&unit_type);
 
-                builder->BuildOrder({.move_to = Point(0, 0)});
+                builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
             }
         }
     }
@@ -338,7 +340,8 @@ bool TaskCreateUnit::IsUnitStillNeeded() {
                       ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
                 if (op_state == CREATE_UNIT_STATE_BUILDING && builder) {
-                    UnitsManager_SetNewOrder(&*builder, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
+                    UnitsManager_SetNewOrder(&*builder, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD,
+                                             ORDER_STATE_BUILD_CANCEL);
                 }
 
                 op_state = CREATE_UNIT_STATE_FINISHED;

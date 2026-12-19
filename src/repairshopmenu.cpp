@@ -665,7 +665,8 @@ void RepairShopMenu::Activate(UnitInfo* target_unit) {
     if (repairshop->GetUnitType() == AIRTRANS) {
         if (Access_IsAccessible(target_unit->GetUnitType(), target_unit->team, repairshop->grid_x, repairshop->grid_y,
                                 AccessModifier_SameClassBlocks)) {
-            UnitsManager_SetNewOrder(&*repairshop, ORDER_UNLOAD, ORDER_STATE_INIT, {.parent = target_unit});
+            UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_UNLOAD, ORDER_STATE_INIT,
+                                     {.parent = target_unit});
             GameManager_EnableMainMenu(&*repairshop);
 
         } else {
@@ -692,7 +693,8 @@ void RepairShopMenu::Activate(UnitInfo* target_unit) {
 
 void RepairShopMenu::Reload(UnitInfo* target_unit) {
     if (IsReloadViable(target_unit)) {
-        UnitsManager_SetNewOrder(&*repairshop, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = target_unit});
+        UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT,
+                                 {.parent = target_unit});
 
         if (Remote_IsNetworkGame) {
             RepairShopMenu_ProcessOrders(&*repairshop, ORDER_RELOAD, false);
@@ -705,7 +707,8 @@ void RepairShopMenu::Reload(UnitInfo* target_unit) {
 
 void RepairShopMenu::Repair(UnitInfo* target_unit) {
     if (IsRepairViable(target_unit)) {
-        UnitsManager_SetNewOrder(&*repairshop, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = target_unit});
+        UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT,
+                                 {.parent = target_unit});
 
         if (Remote_IsNetworkGame) {
             RepairShopMenu_ProcessOrders(&*repairshop, ORDER_REPAIR, false);
@@ -718,7 +721,8 @@ void RepairShopMenu::Repair(UnitInfo* target_unit) {
 
 void RepairShopMenu::Upgrade(UnitInfo* target_unit) {
     if (IsUpgradeViable(target_unit)) {
-        UnitsManager_SetNewOrder(&*repairshop, ORDER_UPGRADE, ORDER_STATE_INIT, {.parent = target_unit});
+        UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_INIT,
+                                 {.parent = target_unit});
 
         if (Remote_IsNetworkGame) {
             RepairShopMenu_ProcessOrders(&*repairshop, ORDER_UPGRADE, false);
@@ -825,7 +829,7 @@ void RepairShopMenu_OnClick_ActivateAll(ButtonID bid, intptr_t value) {
                 }
 
                 if (it != it_end) {
-                    UnitsManager_SetNewOrder(&*unit, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
+                    UnitsManager_SetNewOrder(&*unit, ORDER_REQUEST_COMMAND, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
                                              {.parent = it->Get(), .move_to = point});
 
                     if (Remote_IsNetworkGame) {

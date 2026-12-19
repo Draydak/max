@@ -861,12 +861,12 @@ void TaskTransport_FinishTransport(Task* const task, UnitInfo* const transporter
         } else if (Access_IsAccessible(client->GetUnitType(), task->GetTeam(), site.x, site.y,
                                        AccessModifier_SameClassBlocks)) {
             if (transporter->GetUnitType() == AIRTRANS) {
-                UnitsManager_SetNewOrder(transporter, ORDER_UNLOAD, ORDER_STATE_INIT,
+                UnitsManager_SetNewOrder(transporter, ORDER_REQUEST_COMMAND, ORDER_UNLOAD, ORDER_STATE_INIT,
                                          {.parent = client, .move_to = site});
 
             } else {
-                UnitsManager_SetNewOrder(transporter, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
-                                         {.parent = client, .move_to = site});
+                UnitsManager_SetNewOrder(transporter, ORDER_REQUEST_COMMAND, ORDER_ACTIVATE,
+                                         ORDER_STATE_EXECUTING_ORDER, {.parent = client, .move_to = site});
             }
 
         } else {
@@ -901,7 +901,8 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
             } else if (unit_transporter->GetUnitType() == AIRTRANS) {
                 SDL_assert(GameManager_IsActiveTurn(m_team));
 
-                UnitsManager_SetNewOrder(&*unit_transporter, ORDER_LOAD, ORDER_STATE_INIT, {.parent = unit});
+                UnitsManager_SetNewOrder(&*unit_transporter, ORDER_REQUEST_COMMAND, ORDER_LOAD, ORDER_STATE_INIT,
+                                         {.parent = unit});
 
                 result = true;
 
@@ -916,7 +917,7 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
                 unit->Redraw();
 
                 UnitsManager_SetNewOrder(
-                    unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS,
+                    unit, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS,
                     {.move_to = Point(unit_transporter->grid_x, unit_transporter->grid_y), .path = &*path});
 
                 if (Remote_IsNetworkGame) {

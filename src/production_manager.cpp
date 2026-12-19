@@ -169,13 +169,13 @@ void ProductionManager::UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* gen
 
             } else {
                 ComposeIndustryMessage(unit, _(cdcc), _(b9d9), _(acbe));
-                UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_OFF, ORDER_STATE_INIT);
             }
 
         } else {
             if (*generator_active == *generator_count) {
                 ComposeIndustryMessage(unit, _(cfb8), _(d25b), _(07d7));
-                UnitsManager_SetNewOrder(unit, ORDER_POWER_ON, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_ON, ORDER_STATE_INIT);
                 --*generator_active;
             }
         }
@@ -373,7 +373,7 @@ void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
 
         ComposeIndustryMessage(unit, _(5fd6), _(0a4b), _(ed57));
 
-        UnitsManager_SetNewOrder(unit, ORDER_POWER_ON, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_ON, ORDER_STATE_INIT);
     }
 }
 
@@ -434,7 +434,7 @@ bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const boo
                     SatisfyPowerDemand(-production.power);
                 }
 
-                UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                 result = true;
 
@@ -690,7 +690,7 @@ bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) 
             SatisfyPowerDemand(Cargo_GetPowerConsumptionRate(unit->GetUnitType()));
         }
 
-        UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_BUILD_ABORT);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_BUILD, ORDER_STATE_BUILD_ABORT);
 
         result = true;
 
@@ -750,7 +750,7 @@ bool ProductionManager::OptimizeMiningIndustry() {
 
         total -= minimum_demand;
 
-        UnitsManager_SetNewOrder(mine.Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(mine.Get(), ORDER_REQUEST_ECONOMY, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
         ComposeIndustryMessage(mine.Get(), _(2ff7), _(b8fe), _(5f24));
 
@@ -806,7 +806,7 @@ bool ProductionManager_UpdateIndustryOrders(const uint16_t team, Complex* const 
             manager.total.raw -= Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate());
             manager.total.life -= Cargo_GetLifeConsumptionRate((*it).GetUnitType());
 
-            (*it).BuildOrder({});
+            (*it).BuildOrder(ORDER_REQUEST_ECONOMY, {});
 
             is_found = true;
         }

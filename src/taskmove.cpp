@@ -1275,7 +1275,8 @@ void TaskMove::MoveAirUnit() {
 
             passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RETREAT, false);
 
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = passenger_waypoint});
+            UnitsManager_SetNewOrder(&*passenger, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                     {.move_to = passenger_waypoint});
         }
     }
 }
@@ -1961,10 +1962,11 @@ void TaskMove::MoveUnit(GroundPath* path) {
         passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RETREAT, false);
 
         if (passenger->flags & MOBILE_AIR_UNIT) {
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = passenger_waypoint});
+            UnitsManager_SetNewOrder(&*passenger, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                     {.move_to = passenger_waypoint});
 
         } else {
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
+            UnitsManager_SetNewOrder(&*passenger, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
                                      {.move_to = passenger_waypoint, .path = path});
         }
     }

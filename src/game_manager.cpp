@@ -2804,7 +2804,7 @@ void GameManager_PunishCheater() {
          ++it) {
         if ((*it).team == GameManager_CheaterTeam) {
             (*it).FollowUnit();
-            UnitsManager_SetNewOrder(it->Get(), ORDER_EXPLODE, ORDER_STATE_EXPLODE);
+            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
             return;
         }
     }
@@ -2813,7 +2813,7 @@ void GameManager_PunishCheater() {
          it != it_end; ++it) {
         if ((*it).team == GameManager_CheaterTeam) {
             (*it).FollowUnit();
-            UnitsManager_SetNewOrder(it->Get(), ORDER_EXPLODE, ORDER_STATE_EXPLODE);
+            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
             return;
         }
     }
@@ -2822,7 +2822,7 @@ void GameManager_PunishCheater() {
          ++it) {
         if ((*it).team == GameManager_CheaterTeam) {
             (*it).FollowUnit();
-            UnitsManager_SetNewOrder(it->Get(), ORDER_EXPLODE, ORDER_STATE_EXPLODE);
+            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
             return;
         }
     }
@@ -3631,7 +3631,7 @@ void GameManager_SelectBuildSite(UnitInfo* unit) {
         unit->RestoreOrders();
 
     } else {
-        UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
                                  {.move_to = Point(unit->grid_x, unit->grid_y)});
 
         if (GameManager_SelectedUnit == unit) {
@@ -4276,7 +4276,8 @@ void GameManager_SetUnitOrder(const UnitOrderType order, const UnitOrderStateTyp
 
         } else {
             if (unit->shots > 0) {
-                UnitsManager_SetNewOrder(unit, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = Point(grid_x, grid_y)});
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_FIRE, ORDER_STATE_INIT,
+                                         {.fire_on = Point(grid_x, grid_y)});
             }
 
             return;
@@ -4291,7 +4292,7 @@ void GameManager_SetUnitOrder(const UnitOrderType order, const UnitOrderStateTyp
 
     unit->auto_survey = false;
     unit->RemoveTasks();
-    UnitsManager_SetNewOrder(unit, order, state, order_context);
+    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, order, state, order_context);
 
     if (GameManager_SelectedUnit == unit) {
         GameManager_UpdateInfoDisplay(&*GameManager_SelectedUnit);
@@ -4698,7 +4699,7 @@ void GameManager_ReloadUnit(UnitInfo* unit1, UnitInfo* unit2) {
 
     } else if (unit1->storage) {
         MessageManager_DrawMessage(_(1fd7), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
-        UnitsManager_SetNewOrder(unit1, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = unit2});
+        UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = unit2});
         ResourceManager_GetSoundManager().PlayVoice(V_M085, V_F085);
 
     } else {
@@ -4717,7 +4718,7 @@ void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
 
     } else if (unit1->storage) {
         MessageManager_DrawMessage(_(5ae3), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
-        UnitsManager_SetNewOrder(unit1, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = unit2});
+        UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = unit2});
         ResourceManager_GetSoundManager().PlayVoice(V_M210, V_F210);
 
     } else {
@@ -4746,7 +4747,8 @@ void GameManager_TransferCargo(UnitInfo* unit1, UnitInfo* unit2) {
 
             unit1->transfer_cargo = cargo_transferred;
 
-            UnitsManager_SetNewOrder(unit1, ORDER_TRANSFER, ORDER_STATE_INIT, {.parent = partner});
+            UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_TRANSFER, ORDER_STATE_INIT,
+                                     {.parent = partner});
 
             cargo_transferred = labs(cargo_transferred);
 
@@ -4778,7 +4780,8 @@ void GameManager_StealUnit(UnitInfo* unit1, UnitInfo* unit2) {
         if (unit1->shots > 0) {
             unit1->stealth_dice_roll = Randomizer_Generate(101);
 
-            UnitsManager_SetNewOrder(unit1, ORDER_AWAIT_STEAL_UNIT, ORDER_STATE_INIT, {.parent = unit2});
+            UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_AWAIT_STEAL_UNIT, ORDER_STATE_INIT,
+                                     {.parent = unit2});
 
         } else {
             MessageManager_DrawMessage(_(f37a), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -4793,7 +4796,8 @@ void GameManager_DisableUnit(UnitInfo* unit1, UnitInfo* unit2) {
         if (unit1->shots > 0) {
             unit1->stealth_dice_roll = Randomizer_Generate(101);
 
-            UnitsManager_SetNewOrder(unit1, ORDER_AWAIT_DISABLE_UNIT, ORDER_STATE_INIT, {.parent = unit2});
+            UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_AWAIT_DISABLE_UNIT, ORDER_STATE_INIT,
+                                     {.parent = unit2});
 
         } else {
             MessageManager_DrawMessage(_(3e56), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -5712,7 +5716,8 @@ void GameManager_ProcessKey() {
         case GNW_KB_KEY_LALT_D: {
 #if !defined(NDEBUG)
             if (GameManager_SelectedUnit) {
-                UnitsManager_SetNewOrder(GameManager_SelectedUnit.Get(), ORDER_EXPLODE, ORDER_STATE_EXPLODE);
+                UnitsManager_SetNewOrder(GameManager_SelectedUnit.Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE,
+                                         ORDER_STATE_EXPLODE);
                 GameManager_AutoSelectNext(GameManager_SelectedUnit.Get());
             }
 #endif /* !defined(NDEBUG) */
@@ -6940,8 +6945,8 @@ void GameManager_ProcessInput() {
                                                                GameManager_Unit->GetOrderState() ==
                                                                    ORDER_STATE_EXECUTING_ORDER) {
                                                         UnitsManager_SetNewOrder(
-                                                            GameManager_Unit, ORDER_LAND, ORDER_STATE_INIT,
-                                                            {.parent = &*GameManager_SelectedUnit});
+                                                            GameManager_Unit, ORDER_REQUEST_COMMAND, ORDER_LAND,
+                                                            ORDER_STATE_INIT, {.parent = &*GameManager_SelectedUnit});
 
                                                     } else {
                                                         GameManager_SetUnitOrder(ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT,
@@ -6990,7 +6995,8 @@ void GameManager_ProcessInput() {
                                                     GameManager_DeinitPopupButtons(false);
                                                     GameManager_UpdateDrawBounds();
 
-                                                    UnitsManager_SetNewOrder(&*GameManager_SelectedUnit, ORDER_ACTIVATE,
+                                                    UnitsManager_SetNewOrder(&*GameManager_SelectedUnit,
+                                                                             ORDER_REQUEST_COMMAND, ORDER_ACTIVATE,
                                                                              ORDER_STATE_IN_TRANSITION,
                                                                              {.move_to = GameManager_MousePosition});
 
@@ -7040,7 +7046,7 @@ void GameManager_ProcessInput() {
                                             if (GameManager_IsActivationAdmitted(&*GameManager_SelectedUnit)) {
                                                 UnitInfo* parent = GameManager_SelectedUnit->GetParent();
 
-                                                UnitsManager_SetNewOrder(parent, ORDER_ACTIVATE,
+                                                UnitsManager_SetNewOrder(parent, ORDER_REQUEST_COMMAND, ORDER_ACTIVATE,
                                                                          ORDER_STATE_EXECUTING_ORDER,
                                                                          {.parent = &*GameManager_SelectedUnit,
                                                                           .move_to = GameManager_MousePosition});

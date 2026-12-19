@@ -921,7 +921,7 @@ void MobileBuildMenu::Build() {
                 }
 
                 if ((base_unit.GetFlags() & BUILDING) || event_click_path_build) {
-                    UnitsManager_SetNewOrderInt(unit, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
+                    UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
 
                     GameManager_TempTape = UnitsManager_SpawnUnit((base_unit.GetFlags() & BUILDING) ? LRGTAPE : SMLTAPE,
                                                                   GameManager_PlayerTeam, grid_x, grid_y, unit);
@@ -936,7 +936,7 @@ void MobileBuildMenu::Build() {
                     SmartString string;
                     Point point;
 
-                    unit->BuildOrder({.move_to = Point(grid_x, grid_y)});
+                    unit->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(grid_x, grid_y)});
 
                     unit->GetTurnsToBuild(unit_type, build_rate, &turns_to_build);
 
@@ -1195,10 +1195,10 @@ void FactoryBuildMenu::Build() {
 
         MessageManager_DrawMessage(string.GetCStr(), MESSAGE_BOX_NOTICE, unit, Point(unit->grid_x, unit->grid_y));
 
-        unit->BuildOrder({});
+        unit->BuildOrder(ORDER_REQUEST_COMMAND, {});
 
     } else {
-        UnitsManager_SetNewOrder(unit, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
 
         event_click_cancel = true;
     }
