@@ -1816,7 +1816,7 @@ void GameManager_AutoSelectNext(UnitInfo* unit) {
 
     } else {
         if (unit->GetOrder() == ORDER_AWAIT && !unit->IsDisabled()) {
-            unit->SetOrderState(ORDER_STATE_READY_TO_EXECUTE_ORDER);
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_READY_TO_EXECUTE_ORDER);
         }
 
         GameManager_SelectNextUnit(1);

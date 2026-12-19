@@ -792,7 +792,7 @@ void UnitsManager_PerformAction(UnitInfo* unit) {
     }
 
     if (unit->GetOrder() == ORDER_AWAIT && (unit->flags & STATIONARY)) {
-        unit->SetOrderState(ORDER_STATE_READY_TO_EXECUTE_ORDER);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_READY_TO_EXECUTE_ORDER);
     }
 
     if (unit->path != nullptr && unit->speed > 0 && unit->GetOrder() != ORDER_CLEAR &&
