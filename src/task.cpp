@@ -28,6 +28,7 @@
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "game_manager.hpp"
+#include "order_gate.hpp"
 #include "reminders.hpp"
 #include "settings.hpp"
 #include "task_manager.hpp"
@@ -127,16 +128,10 @@ void Task_RemindMoveFinished(UnitInfo* unit, bool priority) {
 bool Task_IsReadyToTakeOrders(UnitInfo* unit) {
     bool result;
 
-    if (unit->hits > 0 && GameManager_PlayMode != PLAY_MODE_UNKNOWN && !unit->IsDisabled() &&
-        !unit->IsBuildSuspended()) {
-        if (unit->GetOrder() == ORDER_AWAIT ||
-            (unit->GetOrder() == ORDER_MOVE && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER) ||
-            (unit->GetOrder() == ORDER_MOVE_TO_UNIT && unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER)) {
-            result = Access_GetActiveLoader(unit) == nullptr;
-
-        } else {
-            result = false;
-        }
+    // a unit at rest by the order system, but not a builder that holds its product or a build that stands still
+    if (unit->hits > 0 && GameManager_PlayMode != PLAY_MODE_UNKNOWN && OrderGate_GetPhase(unit) == ORDER_PHASE_REST &&
+        unit->GetOrder() != ORDER_BUILD && !unit->IsBuildSuspended()) {
+        result = Access_GetActiveLoader(unit) == nullptr;
 
     } else {
         result = false;
