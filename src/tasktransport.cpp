@@ -860,16 +860,13 @@ void TaskTransport_FinishTransport(Task* const task, UnitInfo* const transporter
 
         } else if (Access_IsAccessible(client->GetUnitType(), task->GetTeam(), site.x, site.y,
                                        AccessModifier_SameClassBlocks)) {
-            transporter->move_to_grid_x = site.x;
-            transporter->move_to_grid_y = site.y;
-
-            transporter->SetParent(client);
-
             if (transporter->GetUnitType() == AIRTRANS) {
-                UnitsManager_SetNewOrder(transporter, ORDER_UNLOAD, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(transporter, ORDER_UNLOAD, ORDER_STATE_INIT,
+                                         {.parent = client, .move_to = site});
 
             } else {
-                UnitsManager_SetNewOrder(transporter, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER);
+                UnitsManager_SetNewOrder(transporter, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
+                                         {.parent = client, .move_to = site});
             }
 
         } else {
@@ -902,18 +899,13 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
                 result = false;
 
             } else if (unit_transporter->GetUnitType() == AIRTRANS) {
-                unit_transporter->SetParent(unit);
-
                 SDL_assert(GameManager_IsActiveTurn(m_team));
 
-                UnitsManager_SetNewOrder(&*unit_transporter, ORDER_LOAD, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(&*unit_transporter, ORDER_LOAD, ORDER_STATE_INIT, {.parent = unit});
 
                 result = true;
 
             } else if (unit->speed) {
-                unit->move_to_grid_x = unit_transporter->grid_x;
-                unit->move_to_grid_y = unit_transporter->grid_y;
-
                 SDL_assert(GameManager_IsActiveTurn(m_team));
 
                 SmartPointer<GroundPath> path =
@@ -921,11 +913,11 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
 
                 path->AddStep(unit_transporter->grid_x - unit->grid_x, unit_transporter->grid_y - unit->grid_y);
 
-                unit->path = &*path;
-
                 unit->Redraw();
 
-                UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS);
+                UnitsManager_SetNewOrder(
+                    unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS,
+                    {.move_to = Point(unit_transporter->grid_x, unit_transporter->grid_y), .path = &*path});
 
                 if (Remote_IsNetworkGame) {
                     Remote_SendNetPacket_38(unit);

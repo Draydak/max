@@ -166,7 +166,6 @@ void TaskGetMaterials::DoTransfer() {
 
         } else if (amount > 0) {
             source->transfer_cargo = amount;
-            source->SetParent(requestor.Get());
 
             SDL_assert(GameManager_IsActiveTurn(m_team));
 
@@ -176,7 +175,7 @@ void TaskGetMaterials::DoTransfer() {
                       ResourceManager_GetUnit(requestor->GetUnitType()).GetSingularName().data(), requestor->grid_x + 1,
                       requestor->grid_y + 1, requestor->storage);
 
-            UnitsManager_SetNewOrder(source.Get(), ORDER_TRANSFER, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(source.Get(), ORDER_TRANSFER, ORDER_STATE_INIT, {.parent = requestor.Get()});
 
         } else {
             AILOG_LOG(log, "No materials to order from {} at [{},{}] for {} at [{},{}] holding {} materials.",

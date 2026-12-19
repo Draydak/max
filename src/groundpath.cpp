@@ -186,11 +186,14 @@ void GroundPath::CancelMovement(UnitInfo* unit) {
         unit->BlockedOnPathRequest();
 
     } else {
-        AILOG_LOG(log, "Emptying steps.");
+        // the unit ends its step in the cell that it enters
+        AILOG_LOG(log, "Keeping the current step only.");
+
+        const PathStep step = *m_steps[m_step_index];
 
         m_step_index = 0;
         m_steps.Clear();
-        AddStep(0, 0);
+        AddStep(step.x, step.y);
     }
 }
 

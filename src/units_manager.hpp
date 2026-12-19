@@ -85,8 +85,27 @@ SmartPointer<UnitInfo> UnitsManager_SpawnUnit(ResourceID unit_type, uint16_t tea
 void UnitsManager_ProcessOrders();
 void UnitsManager_ProcessEconomyOrders(uint16_t team);
 void UnitsManager_NewOrderWhileScaling(UnitInfo* unit);
-void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state);
-void UnitsManager_SetNewOrder(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state);
+
+/* A hit that the unit survives shows its effect at once, and the unit's orders go on.
+ */
+void UnitsManager_StartHitEffect(UnitInfo* unit);
+
+/* Asks the unit for an order with its partners and cells. The unit decides from its current order whether the new
+ * order goes on top, takes the current one's place or waits for the end of the step that the unit is taking.
+ */
+void UnitsManager_SetNewOrderInt(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state,
+                                 const UnitInfo::OrderContext& context = {});
+
+/* Asks the unit for an order as UnitsManager_SetNewOrderInt() does, and reports it to the network peers.
+ */
+void UnitsManager_SetNewOrder(UnitInfo* unit, const UnitOrderType order, const UnitOrderStateType state,
+                              const UnitInfo::OrderContext& context = {});
+
+/* Whether the order works on the unit's parent: the container or the site that the unit waits in, its finished unit,
+ * or the partner of a sequence that tests the parent when it resolves.
+ */
+bool UnitsManager_IsParentOrder(UnitOrderType order);
+
 void UnitsManager_MoveUnit(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
 uint32_t UnitsManager_MoveUnitAndParent(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
 void UnitsManager_SetInitialMining(UnitInfo* unit, int32_t grid_x, int32_t grid_y);

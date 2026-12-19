@@ -59,6 +59,28 @@ static void UnitInfo_BuildList_FileLoad(SmartObjectArray<ResourceID>* build_list
 static void UnitInfo_BuildList_FileSave(SmartObjectArray<ResourceID>* build_list, SmartFileWriter& file);
 static bool UnitInfo_IsPowerOrderAtRest(UnitOrderType order, UnitOrderStateType state);
 static uint8_t UnitInfo_GetV70BuildStop(UnitOrderType order, UnitOrderStateType state);
+static UnitOrderStateType UnitInfo_GetLoadedOrderState(UnitOrderType order, UnitOrderStateType state);
+
+/* The state that an order takes on load: a move stops, as its path request and its step are not saved, and a clearing
+ * goes on.
+ */
+UnitOrderStateType UnitInfo_GetLoadedOrderState(UnitOrderType order, UnitOrderStateType state) {
+    UnitOrderStateType result;
+
+    if (order == ORDER_CLEAR) {
+        result = (state == ORDER_STATE_EXECUTING_ORDER) ? ORDER_STATE_IN_PROGRESS : state;
+
+    } else if (state == ORDER_STATE_NEW_ORDER || state == ORDER_STATE_MOVE_GETTING_PATH ||
+               state == ORDER_STATE_ISSUING_PATH || state == ORDER_STATE_IN_TRANSITION ||
+               state == ORDER_STATE_IN_PROGRESS) {
+        result = ORDER_STATE_EXECUTING_ORDER;
+
+    } else {
+        result = state;
+    }
+
+    return result;
+}
 
 /* A V70 power order that holds the building's power instead of switching it.
  */
@@ -140,8 +162,6 @@ UnitInfo::UnitInfo()
       image_index_max(0),
       orders(ORDER_AWAIT),
       state(ORDER_STATE_INIT),
-      prior_orders(ORDER_AWAIT),
-      prior_state(ORDER_STATE_INIT),
       status_bits(0),
       move_to_grid_x(0),
       move_to_grid_y(0),
@@ -230,8 +250,6 @@ UnitInfo::UnitInfo(ResourceID unit_type, uint16_t team, uint32_t id, uint8_t ang
       image_index_max(0),
       orders(ORDER_AWAIT),
       state(ORDER_STATE_EXECUTING_ORDER),
-      prior_orders(ORDER_AWAIT),
-      prior_state(ORDER_STATE_EXECUTING_ORDER),
       status_bits(0),
       move_to_grid_x(0),
       move_to_grid_y(0),
@@ -379,9 +397,8 @@ UnitInfo::UnitInfo(const UnitInfo& other)
       image_index_max(other.image_index_max),
       orders(other.orders),
       state(other.state),
-      prior_orders(other.prior_orders),
-      prior_state(other.prior_state),
       status_bits(other.status_bits),
+      order_stack(other.order_stack),
       move_to_grid_x(other.move_to_grid_x),
       move_to_grid_y(other.move_to_grid_y),
       fire_on_grid_x(other.fire_on_grid_x),
@@ -450,11 +467,6 @@ UnitInfo::UnitInfo(const UnitInfo& other)
       emergency_stop_queued(false) {
     memcpy(visible_to_team, other.visible_to_team, sizeof(visible_to_team));
     memcpy(spotted_by_team, other.spotted_by_team, sizeof(spotted_by_team));
-
-#if !defined(NDEBUG)
-    order_stack = other.order_stack;
-    is_stack_top_in_slot = other.is_stack_top_in_slot;
-#endif /* !defined(NDEBUG) */
 }
 
 UnitInfo::~UnitInfo() { delete[] name; }
@@ -1434,17 +1446,17 @@ void UnitInfo::RemoveInTransitUnitFromMapHash() {
     }
 }
 
-void UnitInfo::BuildOrder() {
+/* A mobile builder's site comes with the request.
+ */
+void UnitInfo::BuildOrder(const OrderContext& context) {
     ORDER_LOG_BUILD_ORDER(this);
 
     if (orders != ORDER_CANCEL_BUILD && !IsBuildSuspended()) {
         build_time = BuildMenu_GetTurnsToBuild(GetConstructedUnitType(), team);
     }
 
-    orders = ORDER_AWAIT;
-    state = ORDER_STATE_EXECUTING_ORDER;
-
-    UnitsManager_SetNewOrder(this, ORDER_BUILD, ORDER_STATE_INIT);
+    // a running build starts again with the new list, over any other order the build goes on top
+    UnitsManager_SetNewOrder(this, ORDER_BUILD, ORDER_STATE_INIT, context);
 }
 
 void UnitInfo::GetBounds(Rect* bounds) {
@@ -1679,8 +1691,11 @@ void UnitInfo::AttackUnit(UnitInfo* enemy, uint16_t enemy_team, bool is_enemy_cr
 
         CheckIfDestroyed();
 
-        if (hits == 0 || (orders != ORDER_EXPLODE && state != ORDER_STATE_DESTROY)) {
+        if (hits == 0) {
             UnitsManager_SetNewOrderInt(this, ORDER_EXPLODE, ORDER_STATE_INIT);
+
+        } else {
+            UnitsManager_StartHitEffect(this);
         }
 
         FollowUnit();
@@ -1728,9 +1743,9 @@ bool UnitInfo::ExecuteMove() {
                 result = false;
 
             } else {
-                orders = ORDER_AWAIT;
-                state = ORDER_STATE_EXECUTING_ORDER;
-                ORDER_LOG_WRITE_HERE(this);
+                // a move without its way ends
+                RestoreOrders();
+
                 result = false;
             }
         }
@@ -1739,18 +1754,20 @@ bool UnitInfo::ExecuteMove() {
     return result;
 }
 
+/* The build ends with its list and its way. A builder that holds its finished unit waits to leave it.
+ */
 void UnitInfo::ClearBuildListAndPath() {
     path = nullptr;
 
     if (GetParent() != nullptr) {
         orders = ORDER_BUILD;
         state = ORDER_STATE_UNIT_READY;
-    } else {
-        orders = ORDER_AWAIT;
-        state = ORDER_STATE_EXECUTING_ORDER;
-    }
 
-    ORDER_LOG_WRITE(this);
+        ORDER_LOG_WRITE(this);
+
+    } else {
+        RestoreOrders();
+    }
 
     build_list.Clear();
     build_time = 0;
@@ -1926,8 +1943,9 @@ void UnitInfo::Move() {
 
                 Ai_UnitSpotted(&*mine, team);
 
+                // the mine ends a chase with the way
                 if (orders == ORDER_MOVE_TO_ATTACK) {
-                    orders = ORDER_AWAIT;
+                    SetEnemy(nullptr);
                 }
 
                 BlockedOnPathRequest(true, true);
@@ -2449,10 +2467,15 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
     file.Read(image_index_max);
     file.Read(orders);
     file.Read(state);
-    file.Read(prior_orders);
-    file.Read(prior_state);
+
+    // V70 keeps one order to go back to, V71 the stack after the unit's partners
+    UnitOrderType prior_orders{ORDER_AWAIT};
+    UnitOrderStateType prior_state{ORDER_STATE_EXECUTING_ORDER};
 
     if (file.GetFormat() == SmartFileFormat::V70) {
+        file.Read(prior_orders);
+        file.Read(prior_state);
+
         if (orders == ORDER_SENTRY) {
             orders = ORDER_AWAIT;
             status_bits |= STATUS_SENTRY;
@@ -2512,15 +2535,13 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
             prior_orders = ORDER_AWAIT;
             prior_state = ORDER_STATE_EXECUTING_ORDER;
         }
-    }
 
-#if !defined(NDEBUG)
-    is_stack_top_in_slot = prior_orders != orders;
-
-    if (is_stack_top_in_slot) {
-        order_stack.push_back({prior_orders, prior_state});
+        // the new allocation is no order any more, it only went back to the order beneath
+        if (orders == ORDER_NEW_ALLOCATE) {
+            orders = prior_orders;
+            state = prior_state;
+        }
     }
-#endif /* !defined(NDEBUG) */
 
     file.Read(laying_state);
 
@@ -2668,17 +2689,40 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
     SetParent(dynamic_cast<UnitInfo*>(file.ReadObject()));
     enemy_unit = dynamic_cast<UnitInfo*>(file.ReadObject());
 
-    UnitInfo_BuildList_FileLoad(&build_list, file);
+    order_stack.clear();
 
-    if (orders == ORDER_CLEAR) {
-        if (state == ORDER_STATE_EXECUTING_ORDER) {
-            state = ORDER_STATE_IN_PROGRESS;
+    if (file.GetFormat() == SmartFileFormat::V70) {
+        // the slot equal to the order went back to await
+        if (prior_orders != orders) {
+            order_stack.push_back({prior_orders, prior_state, parent_unit, enemy_unit,
+                                   Point(move_to_grid_x, move_to_grid_y), Point(fire_on_grid_x, fire_on_grid_y)});
         }
 
-    } else if (state == ORDER_STATE_NEW_ORDER || state == ORDER_STATE_MOVE_GETTING_PATH ||
-               state == ORDER_STATE_ISSUING_PATH || state == ORDER_STATE_IN_TRANSITION ||
-               state == ORDER_STATE_IN_PROGRESS) {
-        state = ORDER_STATE_EXECUTING_ORDER;
+    } else {
+        uint8_t depth;
+
+        file.Read(depth);
+
+        for (uint32_t i = 0; i < depth; ++i) {
+            OrderEntry entry;
+
+            file.Read(entry.order);
+            file.Read(entry.state);
+            entry.parent = dynamic_cast<UnitInfo*>(file.ReadObject());
+            entry.enemy = dynamic_cast<UnitInfo*>(file.ReadObject());
+            file.Read(entry.move_to);
+            file.Read(entry.fire_on);
+
+            order_stack.push_back(std::move(entry));
+        }
+    }
+
+    UnitInfo_BuildList_FileLoad(&build_list, file);
+
+    state = UnitInfo_GetLoadedOrderState(orders, state);
+
+    for (auto& entry : order_stack) {
+        entry.state = UnitInfo_GetLoadedOrderState(entry.order, entry.state);
     }
 
     Init();
@@ -2736,8 +2780,6 @@ void UnitInfo::FileSave(SmartFileWriter& file) noexcept {
     file.Write(image_index_max);
     file.Write(orders);
     file.Write(state);
-    file.Write(prior_orders);
-    file.Write(prior_state);
     file.Write(laying_state);
     file.Write(move_to_grid_x);
     file.Write(move_to_grid_y);
@@ -2787,6 +2829,19 @@ void UnitInfo::FileSave(SmartFileWriter& file) noexcept {
     file.WriteObject(&*complex);
     file.WriteObject(GetParent());
     file.WriteObject(&*enemy_unit);
+
+    const uint8_t depth = static_cast<uint8_t>(order_stack.size());
+
+    file.Write(depth);
+
+    for (auto& entry : order_stack) {
+        file.Write(entry.order);
+        file.Write(entry.state);
+        file.WriteObject(&*entry.parent);
+        file.WriteObject(&*entry.enemy);
+        file.Write(entry.move_to);
+        file.Write(entry.fire_on);
+    }
 
     UnitInfo_BuildList_FileSave(&build_list, file);
 }
@@ -3416,7 +3471,7 @@ UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
         result = ORDER_BUILD_STARVED;
 
     } else {
-        result = orders == ORDER_SENTRY ? prior_orders : orders;
+        result = orders == ORDER_SENTRY ? GetPriorOrder() : orders;
 
         if (result == ORDER_AWAIT && Cargo_IsPowerSwitched(unit_type)) {
             result = IsPowered() ? ORDER_POWER_ON : ORDER_POWER_OFF;
@@ -3564,11 +3619,9 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
 
                     ground_path->AddStep(best_site.x - this->grid_x, best_site.y - this->grid_y);
 
-                    path = &*ground_path;
-
-                    orders = ORDER_MOVE;
-                    state = ORDER_STATE_IN_PROGRESS;
-                    ORDER_LOG_WRITE_HERE(this);
+                    // the side step goes on top of a resting unit and takes the place of a move
+                    UnitsManager_SetNewOrderInt(this, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
+                                                {.move_to = best_site, .path = &*ground_path});
 
                     result = true;
 
@@ -3666,18 +3719,16 @@ void UnitInfo::SpawnNewUnit() {
 
         DrawSpriteFrame(image_index - 8);
 
-        orders = ORDER_AWAIT;
-        state = ORDER_STATE_EXECUTING_ORDER;
-        ORDER_LOG_WRITE_HERE(this);
+        // the clearing ends, and a bulldozer in the middle of a large site goes back into its cell
+        const bool is_large_site = GetParent()->flags & BUILDING;
 
-        if (GetParent()->flags & BUILDING) {
-            move_to_grid_x = grid_x;
-            move_to_grid_y = grid_y;
-
-            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT);
-        }
-
+        RestoreOrders();
         SetParent(nullptr);
+
+        if (is_large_site) {
+            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT,
+                                        {.move_to = Point(grid_x, grid_y)});
+        }
 
         if (GameManager_SelectedUnit == this) {
             ResourceManager_GetSoundManager().PlaySfx(this, Unit::SFX_TYPE_IDLE);
@@ -3736,9 +3787,8 @@ void UnitInfo::SpawnNewUnit() {
             }
 
             this->SetParent(&*utility_unit);
-            utility_unit->SetParent(this);
 
-            UnitsManager_SetNewOrderInt(&*utility_unit, ORDER_IDLE, ORDER_STATE_BUILDING_READY);
+            UnitsManager_SetNewOrderInt(&*utility_unit, ORDER_IDLE, ORDER_STATE_BUILDING_READY, {.parent = this});
 
             if (unit_type == ENGINEER) {
                 DrawSpriteFrame(image_index - 16);
@@ -3752,8 +3802,7 @@ void UnitInfo::SpawnNewUnit() {
                 Access_DestroyUtilities(position_x, position_y, false, false, false, false);
 
                 SetParent(nullptr);
-                utility_unit->SetOrder(ORDER_AWAIT);
-                utility_unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
+                utility_unit->RestoreOrders();
 
                 UnitsManager_UpdateConnectors(&*utility_unit);
                 Access_UpdateMapStatus(&*utility_unit, true);
@@ -3763,15 +3812,14 @@ void UnitInfo::SpawnNewUnit() {
                 Hash_MapHash.Remove(this);
                 Hash_MapHash.Add(this);
 
+                // a build along a path goes on with its next cell, any other build ends
                 if (path) {
                     state = ORDER_STATE_UNIT_READY;
+                    ORDER_LOG_WRITE_HERE(this);
 
                 } else {
-                    orders = ORDER_AWAIT;
-                    state = ORDER_STATE_EXECUTING_ORDER;
+                    RestoreOrders();
                 }
-
-                ORDER_LOG_WRITE_HERE(this);
 
                 SetSpriteFrameForTerrain(grid_x, grid_y);
 
@@ -3823,17 +3871,25 @@ bool UnitInfo::RegisterMovementWait() noexcept {
 
 void UnitInfo::ClearMovementWait() noexcept { movement_wait_count = 0; }
 
+/* The unit's way ends where it stands. A chase with its enemy goes on from there; any other order that moves ends, as
+ * does a chase whose search for its next path fails, and the order beneath goes on.
+ */
 void UnitInfo::BlockedOnPathRequest(bool mode, bool skip_notification) {
+    const UnitOrderType blocked_order = orders;
+    const UnitOrderStateType blocked_state = state;
+    const uint32_t blocked_depth = GetOrderStackDepth();
+
     path = nullptr;
 
-    /* a chase whose search for its next path fails ends, as a new order does */
-    if (orders != ORDER_MOVE_TO_ATTACK || state == ORDER_STATE_NEW_ORDER || state == ORDER_STATE_MOVE_GETTING_PATH) {
-        orders = ORDER_AWAIT;
+    if (orders == ORDER_MOVE_TO_ATTACK && enemy_unit != nullptr && state != ORDER_STATE_NEW_ORDER &&
+        state != ORDER_STATE_MOVE_GETTING_PATH) {
+        state = ORDER_STATE_EXECUTING_ORDER;
+
+        ORDER_LOG_WRITE(this);
+
+    } else {
+        RestoreOrders();
     }
-
-    state = ORDER_STATE_EXECUTING_ORDER;
-
-    ORDER_LOG_WRITE(this);
 
     if (!ResourceManager_GetSettings()->GetNumericValue("disable_fire")) {
         delayed_reaction = true;
@@ -3845,7 +3901,7 @@ void UnitInfo::BlockedOnPathRequest(bool mode, bool skip_notification) {
         // every peer runs the movement code, only the peer that controls the unit's team notifies the others
         if (!skip_notification && UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_REMOTE &&
             UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_ELIMINATED) {
-            Remote_SendNetPacket_41(this, mode);
+            Remote_SendNetPacket_41(this, mode, blocked_order, blocked_state, blocked_depth);
         }
     }
 }
@@ -3984,87 +4040,131 @@ bool UnitInfo::IsReadyForOrders(Task* task) {
     return result;
 }
 
+/* The order ends, and the order beneath goes on with its partners and cells; await when none waits.
+ */
 void UnitInfo::RestoreOrders() {
-    if (prior_orders == orders) {
-        prior_orders = ORDER_AWAIT;
-        prior_state = ORDER_STATE_EXECUTING_ORDER;
+    if (order_stack.empty()) {
+        orders = ORDER_AWAIT;
+        state = ORDER_STATE_EXECUTING_ORDER;
+
+    } else {
+        OrderEntry& entry = order_stack.back();
+
+        orders = entry.order;
+        state = entry.state;
+        parent_unit = std::move(entry.parent);
+        enemy_unit = std::move(entry.enemy);
+        move_to_grid_x = entry.move_to.x;
+        move_to_grid_y = entry.move_to.y;
+        fire_on_grid_x = entry.fire_on.x;
+        fire_on_grid_y = entry.fire_on.y;
+
+        order_stack.pop_back();
     }
-
-    orders = prior_orders;
-    state = prior_state;
-
-#if !defined(NDEBUG)
-    PopOrderStack(__builtin_return_address(0));
-#endif /* !defined(NDEBUG) */
 
     ORDER_LOG_WRITE(this);
 }
 
-/* Keeps the order as the one to go back to, under a new order.
+/* Keeps the order with its partners and cells beneath a new order.
  */
 void UnitInfo::PushOrder() noexcept {
 #if !defined(NDEBUG)
-    if (is_stack_top_in_slot) {
-        OrderLog_NoteLostOrder(this, orders, state, prior_orders, prior_state,
-                               static_cast<uint32_t>(order_stack.size() + 1), __builtin_return_address(0));
+    SDL_assert(order_stack.size() < ORDER_STACK_DEPTH_LIMIT);
+#endif /* !defined(NDEBUG) */
+
+    order_stack.push_back({orders, state, parent_unit, enemy_unit, Point(move_to_grid_x, move_to_grid_y),
+                           Point(fire_on_grid_x, fire_on_grid_y)});
+}
+
+/* Gives the current order the partners and cells of a new order.
+ */
+void UnitInfo::ApplyOrderContext(const OrderContext& context) noexcept {
+    if (context.parent) {
+        parent_unit = *context.parent;
     }
 
-    order_stack.push_back({orders, state});
-    is_stack_top_in_slot = true;
-#endif /* !defined(NDEBUG) */
-
-    prior_orders = orders;
-    prior_state = state;
-}
-
-/* Ends the order and goes back to the order beneath as it is.
- */
-void UnitInfo::DropOrder() noexcept {
-    orders = prior_orders;
-    state = prior_state;
-
-#if !defined(NDEBUG)
-    PopOrderStack(__builtin_return_address(0));
-#endif /* !defined(NDEBUG) */
-
-    ORDER_LOG_WRITE(this);
-}
-
-/* Sets the order to go back to.
- */
-void UnitInfo::SetOrderBeneath(const UnitOrderType order, const UnitOrderStateType order_state) noexcept {
-#if !defined(NDEBUG)
-    if (order_stack.empty()) {
-        order_stack.push_back({order, order_state});
-
-    } else {
-        order_stack.back() = {order, order_state};
+    if (context.enemy) {
+        enemy_unit = *context.enemy;
     }
 
-    is_stack_top_in_slot = true;
-#endif /* !defined(NDEBUG) */
+    if (context.move_to) {
+        move_to_grid_x = context.move_to->x;
+        move_to_grid_y = context.move_to->y;
+    }
 
-    prior_orders = order;
-    prior_state = order_state;
+    if (context.fire_on) {
+        fire_on_grid_x = context.fire_on->x;
+        fire_on_grid_y = context.fire_on->y;
+    }
+
+    if (context.path) {
+        path = *context.path;
+    }
 }
 
-#if !defined(NDEBUG)
-/* Takes the order to go back to off the stack beside the slot and reports a stack that goes back to another order.
+/* Puts an order right beneath the current one, which goes on until it ends. The new order keeps the partners and
+ * cells of the current one that its context leaves out. The current order keeps its way, so a way in the context is
+ * not kept.
  */
-void UnitInfo::PopOrderStack(const void* writer) noexcept {
-    if (!order_stack.empty()) {
-        const OrderStackEntry entry{order_stack.back()};
+void UnitInfo::InsertOrderBeneath(const UnitOrderType order, const UnitOrderStateType order_state,
+                                  const OrderContext& context) noexcept {
+#if !defined(NDEBUG)
+    SDL_assert(order_stack.size() < ORDER_STACK_DEPTH_LIMIT);
+#endif /* !defined(NDEBUG) */
 
-        order_stack.pop_back();
+    OrderEntry entry{order,
+                     order_state,
+                     parent_unit,
+                     enemy_unit,
+                     Point(move_to_grid_x, move_to_grid_y),
+                     Point(fire_on_grid_x, fire_on_grid_y)};
 
-        if (entry.order != orders || entry.state != state) {
-            OrderLog_NoteRestore(this, entry.order, entry.state, static_cast<uint32_t>(order_stack.size()), writer);
+    if (context.parent) {
+        entry.parent = *context.parent;
+    }
+
+    if (context.enemy) {
+        entry.enemy = *context.enemy;
+    }
+
+    if (context.move_to) {
+        entry.move_to = *context.move_to;
+    }
+
+    if (context.fire_on) {
+        entry.fire_on = *context.fire_on;
+    }
+
+    order_stack.push_back(std::move(entry));
+}
+
+/* The orders beneath the current one end; the current order then goes back to await when it ends.
+ */
+void UnitInfo::ClearOrders() noexcept { order_stack.clear(); }
+
+uint32_t UnitInfo::GetOrderStackDepth() const noexcept { return static_cast<uint32_t>(order_stack.size()); }
+
+const UnitInfo::OrderEntry& UnitInfo::GetOrderEntry(const uint32_t index) const noexcept {
+#if !defined(NDEBUG)
+    SDL_assert(index < order_stack.size());
+#endif /* !defined(NDEBUG) */
+
+    return order_stack[index];
+}
+
+void UnitInfo::LetGoOfPartnerInOrders(const UnitInfo* const unit) noexcept {
+    for (auto& entry : order_stack) {
+        if (entry.parent == unit && !UnitsManager_IsParentOrder(entry.order)) {
+            entry.parent = nullptr;
+        }
+
+        if (entry.enemy == unit && entry.order != ORDER_MOVE_TO_ATTACK) {
+            entry.enemy = nullptr;
         }
     }
-
-    is_stack_top_in_slot = false;
 }
-#endif /* !defined(NDEBUG) */
+
+void UnitInfo::SetOrderStack(std::vector<OrderEntry>&& stack) noexcept { order_stack = std::move(stack); }
 
 void UnitInfo::AddDelayedTask(Task* task) { delayed_tasks.PushBack(*task); }
 
@@ -4517,21 +4617,24 @@ void UnitInfo::CancelBuilding() {
                 status_bits |= STATUS_BUILD_STARVED;
             }
 
-            orders = ORDER_AWAIT;
-            state = ORDER_STATE_EXECUTING_ORDER;
+            RestoreOrders();
 
         } else {
             status_bits &= ~(STATUS_BUILD_STOPPED | STATUS_BUILD_STARVED);
 
-            orders = ORDER_AWAIT;
-            state = ORDER_STATE_EXECUTING_ORDER;
+            // the full cancel ends itself and the build that it cancels
+            if (orders == ORDER_CANCEL_BUILD) {
+                RestoreOrders();
+
+                if (orders == ORDER_BUILD) {
+                    RestoreOrders();
+                }
+            }
 
             build_list.Clear();
 
             build_time = 0;
         }
-
-        ORDER_LOG_WRITE(this);
 
         if (GameManager_SelectedUnit == this) {
             ResourceManager_GetSoundManager().PlaySfx(this, Unit::SFX_TYPE_POWER_CONSUMPTION_END);
@@ -4552,16 +4655,20 @@ void UnitInfo::CancelBuilding() {
 
         moved = 0;
 
-        orders = ORDER_AWAIT;
-        state = ORDER_STATE_EXECUTING_ORDER;
+        // the build ends, as does a clearing that the cancel stops, and a builder in the middle of a large site goes
+        // back into its cell
+        const bool is_on_large_site =
+            unit_type == CONSTRCT || (unit_type == BULLDOZR && (GetParent()->flags & BUILDING));
 
-        ORDER_LOG_WRITE(this);
+        RestoreOrders();
 
-        if (unit_type == CONSTRCT || (unit_type == BULLDOZR && (GetParent()->flags & BUILDING))) {
-            move_to_grid_x = grid_x;
-            move_to_grid_y = grid_y;
+        if (orders == ORDER_CLEAR) {
+            RestoreOrders();
+        }
 
-            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT);
+        if (is_on_large_site) {
+            UnitsManager_SetNewOrderInt(this, ORDER_AWAIT_TAPE_POSITIONING, ORDER_STATE_TAPE_POSITIONING_DEINIT,
+                                        {.move_to = Point(grid_x, grid_y)});
 
             DrawSpriteFrame(angle);
 
@@ -4678,12 +4785,14 @@ bool UnitInfo::Upgrade(UnitInfo* parent) {
     return result;
 }
 
+/* Runs the game until the builder is back in its cell from the middle of its site.
+ */
 void UnitInfo::BusyWaitOrder() {
     bool last_state = tasks_enabled;
 
     tasks_enabled = false;
 
-    while (orders != ORDER_AWAIT) {
+    while (orders == ORDER_AWAIT_TAPE_POSITIONING) {
         GameManager_ProcessTick(false);
         MouseEvent::ProcessInput();
     }
@@ -5136,6 +5245,9 @@ void UnitInfo::ProgressFire() {
             }
         }
 
+        // the order beneath comes back with its own cells
+        const Point target_site(fire_on_grid_x, fire_on_grid_y);
+
         RestoreOrders();
 
         if (GameManager_SelectedUnit == this) {
@@ -5144,7 +5256,7 @@ void UnitInfo::ProgressFire() {
 
         if (!(flags & FIRES_MISSILES)) {
             UnitsManager_EndAttack(this);
-            Attack(fire_on_grid_x, fire_on_grid_y, team);
+            Attack(target_site.x, target_site.y, team);
 
             UnitsManager_AddToDelayedReactionList(this);
         }
@@ -5170,6 +5282,18 @@ void UnitInfo::ChangeTeam(uint16_t target_team) {
 
     // the path goes with the old team, so a move under way stops here
     StopMove();
+
+    // the orders of the old team end and the unit rests at await; a step that ends on its own goes on first
+    if (orders != ORDER_AWAIT_SCALING && orders != ORDER_FIRE && orders != ORDER_EXPLODE) {
+        ClearOrders();
+
+        if (orders != ORDER_AWAIT_TAPE_POSITIONING) {
+            orders = ORDER_AWAIT;
+            state = ORDER_STATE_EXECUTING_ORDER;
+
+            ORDER_LOG_WRITE(this);
+        }
+    }
 
     path = nullptr;
     RemoveTasks();
@@ -5244,7 +5368,9 @@ UnitOrderType UnitInfo::SetOrder(const UnitOrderType order) noexcept {
     return previous_order;
 }
 
-[[nodiscard]] UnitOrderType UnitInfo::GetPriorOrder() const noexcept { return prior_orders; }
+[[nodiscard]] UnitOrderType UnitInfo::GetPriorOrder() const noexcept {
+    return order_stack.empty() ? ORDER_AWAIT : order_stack.back().order;
+}
 
 UnitOrderStateType UnitInfo::GetOrderState() const noexcept { return state; }
 
@@ -5258,11 +5384,9 @@ UnitOrderStateType UnitInfo::SetOrderState(const UnitOrderStateType order_state)
     return previous_order_state;
 }
 
-UnitOrderStateType UnitInfo::GetPriorOrderState() const noexcept { return prior_state; }
-
-#if !defined(NDEBUG)
-uint32_t UnitInfo::GetOrderStackDepth() const noexcept { return static_cast<uint32_t>(order_stack.size()); }
-#endif /* !defined(NDEBUG) */
+UnitOrderStateType UnitInfo::GetPriorOrderState() const noexcept {
+    return order_stack.empty() ? ORDER_STATE_EXECUTING_ORDER : order_stack.back().state;
+}
 
 void UnitInfo::CheckIfDestroyed() {
     if (hits == 0) {
@@ -5448,8 +5572,8 @@ void UnitInfo::ProcessLanding() {
             UnitsManager_RemoveUnitFromUnitLists(this);
             AddToDrawList();
 
-            SetOrder(ORDER_AWAIT);
-            SetOrderState(ORDER_STATE_EXECUTING_ORDER);
+            // the landing on a pad ends, and the order beneath goes on
+            RestoreOrders();
         }
 
         if (IsVisibleToTeam(GameManager_PlayerTeam) || GameManager_MaxSpy) {
@@ -5462,9 +5586,12 @@ void UnitInfo::ProcessLoading() {
     if (Take()) {
         SmartPointer<UnitInfo> parent = GetParent();
 
-        SetOrder(ORDER_AWAIT);
-        SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-        SetParent(nullptr);
+        // the lift ends, and the order beneath goes on; a transport at rest keeps no passenger as its partner
+        RestoreOrders();
+
+        if (GetOrder() == ORDER_AWAIT) {
+            SetParent(nullptr);
+        }
 
         if (parent) {
             const Unit& base_unit = ResourceManager_GetUnit(parent->GetUnitType());
@@ -5492,9 +5619,12 @@ void UnitInfo::ProcessUnloading() {
         SmartPointer<UnitInfo> parent = GetParent();
         const Unit& base_unit = ResourceManager_GetUnit(parent->GetUnitType());
 
-        SetOrder(ORDER_AWAIT);
-        SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-        SetParent(nullptr);
+        // the drop ends, and the order beneath goes on; a transport at rest keeps no passenger as its partner
+        RestoreOrders();
+
+        if (GetOrder() == ORDER_AWAIT) {
+            SetParent(nullptr);
+        }
 
         if (GetTask()) {
             GetTask()->EventUnitUnloaded(*this, *parent);
@@ -5598,8 +5728,10 @@ void UnitInfo::ProcessRepair() {
 }
 
 void UnitInfo::ProcessTransfer() {
+    // the order beneath comes back with its own partner
+    const SmartPointer<UnitInfo> partner(GetParent());
     SmartPointer<UnitInfo> source(this);
-    SmartPointer<UnitInfo> target(GetParent());
+    SmartPointer<UnitInfo> target(partner);
     Unit::CargoType cargo_type = ResourceManager_GetUnit(GetUnitType()).GetCargoType();
     int32_t transfer_amount = transfer_cargo;
     int32_t source_amount;
@@ -5690,9 +5822,7 @@ void UnitInfo::ProcessTransfer() {
         GameManager_UpdateInfoDisplay(&*target);
     }
 
-    target = GetParent();
-
-    if (target->GetTask()) {
-        target->GetTask()->EventCargoTransfer(*target);
+    if (partner->GetTask()) {
+        partner->GetTask()->EventCargoTransfer(*partner);
     }
 }

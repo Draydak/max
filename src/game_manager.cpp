@@ -327,7 +327,7 @@ static UnitInfo* GameManager_GetTransferPartner(UnitInfo* unit, UnitInfo* chosen
 static int32_t GameManager_GetUnitActionCursor(UnitInfo* unit1, int32_t grid_x, int32_t grid_y, UnitInfo* unit2);
 static bool GameManager_IsValidTransferTarget(UnitInfo* unit1, UnitInfo* unit2);
 static void GameManager_SetUnitOrder(const UnitOrderType, const UnitOrderStateType state, UnitInfo* unit,
-                                     int32_t grid_x, int32_t grid_y);
+                                     int32_t grid_x, int32_t grid_y, const UnitInfo::OrderContext& context = {});
 static bool GameManager_IsValidStealTarget(UnitInfo* unit1, UnitInfo* unit2);
 static bool GameManager_IsValidDisableTarget(UnitInfo* unit1, UnitInfo* unit2);
 static int32_t GameManager_GetMilitaryCursor(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
@@ -3628,13 +3628,11 @@ void GameManager_SelectBuildSite(UnitInfo* unit) {
         GameManager_TempTape = nullptr;
 
         unit->GetBuildList().Clear();
-        unit->DropOrder();
+        unit->RestoreOrders();
 
     } else {
-        unit->move_to_grid_x = unit->grid_x;
-        unit->move_to_grid_y = unit->grid_y;
-
-        UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL);
+        UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
+                                 {.move_to = Point(unit->grid_x, unit->grid_y)});
 
         if (GameManager_SelectedUnit == unit) {
             ResourceManager_GetSoundManager().PlaySfx(unit, Unit::SFX_TYPE_POWER_CONSUMPTION_END);
@@ -3644,8 +3642,8 @@ void GameManager_SelectBuildSite(UnitInfo* unit) {
     GameManager_MenuUnitSelect(unit);
 }
 
-/* Ends the build site selection under way, whichever unit is selected. A selection held beneath a hit's explosion
- * gives way to an await.
+/* Ends the build site selection under way, whichever unit is selected. The selection of a dying unit, which waits
+ * beneath its explosion, loses its tape and its list.
  */
 void GameManager_ManagePlayerAction() {
     if (GameManager_TempTape != nullptr) {
@@ -3656,14 +3654,13 @@ void GameManager_ManagePlayerAction() {
 
         } else {
 #if !defined(NDEBUG)
-            SDL_assert(unit->GetPriorOrderState() == ORDER_STATE_SELECT_SITE);
+            SDL_assert(unit->GetOrder() == ORDER_EXPLODE && unit->GetPriorOrderState() == ORDER_STATE_SELECT_SITE);
 #endif /* !defined(NDEBUG) */
 
             UnitsManager_DestroyUnit(&*GameManager_TempTape, false);
             GameManager_TempTape = nullptr;
 
             unit->GetBuildList().Clear();
-            unit->SetOrderBeneath(ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
         }
     }
 }
@@ -4266,34 +4263,27 @@ bool GameManager_HandleProximityOverlaps() {
 }
 
 void GameManager_SetUnitOrder(const UnitOrderType order, const UnitOrderStateType state, UnitInfo* unit, int32_t grid_x,
-                              int32_t grid_y) {
+                              int32_t grid_y, const UnitInfo::OrderContext& context) {
+    UnitInfo::OrderContext order_context = context;
+
     GameManager_DeinitPopupButtons(false);
 
     if (order == ORDER_MOVE_TO_ATTACK) {
         UnitInfo* target = Access_GetAttackTarget(unit, grid_x, grid_y);
 
         if (target) {
-            unit->SetEnemy(target);
-            unit->path = nullptr;
+            order_context.enemy = target;
 
         } else {
             if (unit->shots > 0) {
-                unit->fire_on_grid_x = grid_x;
-                unit->fire_on_grid_y = grid_y;
-
-                UnitsManager_SetNewOrder(unit, ORDER_FIRE, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(unit, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = Point(grid_x, grid_y)});
             }
 
             return;
         }
     }
 
-    unit->move_to_grid_x = grid_x;
-    unit->move_to_grid_y = grid_y;
-
-    if (unit->HasMoveOrder()) {
-        unit->DropOrder();
-    }
+    order_context.move_to = Point(grid_x, grid_y);
 
     if (order == ORDER_MOVE_TO_UNIT) {
         unit->ClearUnitList();
@@ -4301,7 +4291,7 @@ void GameManager_SetUnitOrder(const UnitOrderType order, const UnitOrderStateTyp
 
     unit->auto_survey = false;
     unit->RemoveTasks();
-    UnitsManager_SetNewOrder(unit, order, state);
+    UnitsManager_SetNewOrder(unit, order, state, order_context);
 
     if (GameManager_SelectedUnit == unit) {
         GameManager_UpdateInfoDisplay(&*GameManager_SelectedUnit);
@@ -4707,9 +4697,8 @@ void GameManager_ReloadUnit(UnitInfo* unit1, UnitInfo* unit2) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
 
     } else if (unit1->storage) {
-        unit1->SetParent(unit2);
         MessageManager_DrawMessage(_(1fd7), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
-        UnitsManager_SetNewOrder(unit1, ORDER_RELOAD, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(unit1, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = unit2});
         ResourceManager_GetSoundManager().PlayVoice(V_M085, V_F085);
 
     } else {
@@ -4727,9 +4716,8 @@ void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
 
     } else if (unit1->storage) {
-        unit1->SetParent(unit2);
         MessageManager_DrawMessage(_(5ae3), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
-        UnitsManager_SetNewOrder(unit1, ORDER_REPAIR, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(unit1, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = unit2});
         ResourceManager_GetSoundManager().PlayVoice(V_M210, V_F210);
 
     } else {
@@ -4751,16 +4739,14 @@ void GameManager_TransferCargo(UnitInfo* unit1, UnitInfo* unit2) {
     } else {
         int32_t cargo_transferred;
 
-        unit1->SetParent(partner);
-
-        cargo_transferred = TransferMenu_Menu(unit1);
+        cargo_transferred = TransferMenu_Menu(unit1, partner);
 
         if (cargo_transferred) {
             char message[200];
 
             unit1->transfer_cargo = cargo_transferred;
 
-            UnitsManager_SetNewOrder(unit1, ORDER_TRANSFER, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(unit1, ORDER_TRANSFER, ORDER_STATE_INIT, {.parent = partner});
 
             cargo_transferred = labs(cargo_transferred);
 
@@ -4790,10 +4776,9 @@ void GameManager_StealUnit(UnitInfo* unit1, UnitInfo* unit2) {
 
     if (unit2) {
         if (unit1->shots > 0) {
-            unit1->SetParent(unit2);
             unit1->stealth_dice_roll = Randomizer_Generate(101);
 
-            UnitsManager_SetNewOrder(unit1, ORDER_AWAIT_STEAL_UNIT, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(unit1, ORDER_AWAIT_STEAL_UNIT, ORDER_STATE_INIT, {.parent = unit2});
 
         } else {
             MessageManager_DrawMessage(_(f37a), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -4806,10 +4791,9 @@ void GameManager_DisableUnit(UnitInfo* unit1, UnitInfo* unit2) {
 
     if (unit2) {
         if (unit1->shots > 0) {
-            unit1->SetParent(unit2);
             unit1->stealth_dice_roll = Randomizer_Generate(101);
 
-            UnitsManager_SetNewOrder(unit1, ORDER_AWAIT_DISABLE_UNIT, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(unit1, ORDER_AWAIT_DISABLE_UNIT, ORDER_STATE_INIT, {.parent = unit2});
 
         } else {
             MessageManager_DrawMessage(_(3e56), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -6085,7 +6069,7 @@ int32_t GameManager_GetAirUnitCursor(UnitInfo* unit1, int32_t grid_x, int32_t gr
     return result;
 }
 
-/* Whether the player can have the container of the stored unit activate it: the container takes the player's orders
+/* Whether the player can have the container of the stored unit activate it: the container takes the player's orders,
  * and the unit is ready to leave.
  */
 bool GameManager_IsActivationAdmitted(UnitInfo* unit) {
@@ -6944,10 +6928,10 @@ void GameManager_ProcessInput() {
                                                     GameManager_SelectedUnit->GetBaseValues()->GetAttribute(
                                                         ATTRIB_STORAGE)) {
                                                     if (GameManager_SelectedUnit->GetUnitType() == AIRTRANS) {
-                                                        GameManager_SelectedUnit->SetParent(GameManager_Unit);
                                                         GameManager_SetUnitOrder(
                                                             ORDER_MOVE, ORDER_STATE_INIT, &*GameManager_SelectedUnit,
-                                                            GameManager_MousePosition.x, GameManager_MousePosition.y);
+                                                            GameManager_MousePosition.x, GameManager_MousePosition.y,
+                                                            {.parent = GameManager_Unit});
 
                                                     } else if (GameManager_SelectedUnit->grid_x ==
                                                                    GameManager_Unit->grid_x &&
@@ -6955,9 +6939,9 @@ void GameManager_ProcessInput() {
                                                                    GameManager_Unit->grid_y &&
                                                                GameManager_Unit->GetOrderState() ==
                                                                    ORDER_STATE_EXECUTING_ORDER) {
-                                                        GameManager_Unit->SetParent(&*GameManager_SelectedUnit);
-                                                        UnitsManager_SetNewOrder(GameManager_Unit, ORDER_LAND,
-                                                                                 ORDER_STATE_INIT);
+                                                        UnitsManager_SetNewOrder(
+                                                            GameManager_Unit, ORDER_LAND, ORDER_STATE_INIT,
+                                                            {.parent = &*GameManager_SelectedUnit});
 
                                                     } else {
                                                         GameManager_SetUnitOrder(ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT,
@@ -6980,9 +6964,6 @@ void GameManager_ProcessInput() {
                                         } break;
 
                                         case CURSOR_ENEMY: {
-                                            GameManager_SelectedUnit->move_to_grid_x = GameManager_MousePosition.x;
-                                            GameManager_SelectedUnit->move_to_grid_y = GameManager_MousePosition.y;
-
                                             GameManager_SetUnitOrder(ORDER_MOVE_TO_ATTACK, ORDER_STATE_EXECUTING_ORDER,
                                                                      &*GameManager_SelectedUnit,
                                                                      GameManager_MousePosition.x,
@@ -7009,13 +6990,9 @@ void GameManager_ProcessInput() {
                                                     GameManager_DeinitPopupButtons(false);
                                                     GameManager_UpdateDrawBounds();
 
-                                                    GameManager_SelectedUnit->move_to_grid_x =
-                                                        GameManager_MousePosition.x;
-                                                    GameManager_SelectedUnit->move_to_grid_y =
-                                                        GameManager_MousePosition.y;
-
                                                     UnitsManager_SetNewOrder(&*GameManager_SelectedUnit, ORDER_ACTIVATE,
-                                                                             ORDER_STATE_IN_TRANSITION);
+                                                                             ORDER_STATE_IN_TRANSITION,
+                                                                             {.move_to = GameManager_MousePosition});
 
                                                 } else {
                                                     GameManager_SetUnitOrder(
@@ -7063,13 +7040,10 @@ void GameManager_ProcessInput() {
                                             if (GameManager_IsActivationAdmitted(&*GameManager_SelectedUnit)) {
                                                 UnitInfo* parent = GameManager_SelectedUnit->GetParent();
 
-                                                parent->move_to_grid_x = GameManager_MousePosition.x;
-                                                parent->move_to_grid_y = GameManager_MousePosition.y;
-
-                                                parent->SetParent(&*GameManager_SelectedUnit);
-
                                                 UnitsManager_SetNewOrder(parent, ORDER_ACTIVATE,
-                                                                         ORDER_STATE_EXECUTING_ORDER);
+                                                                         ORDER_STATE_EXECUTING_ORDER,
+                                                                         {.parent = &*GameManager_SelectedUnit,
+                                                                          .move_to = GameManager_MousePosition});
                                             }
                                         } break;
 

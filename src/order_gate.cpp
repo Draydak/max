@@ -23,15 +23,13 @@
 
 #include "unitinfo.hpp"
 
-/* Whether the unit is in an order or state that takes no order of a player.
+/* Whether the unit is in an order or state that takes no order of a player. A move takes the order at the end of its
+ * step.
  */
 static bool OrderGate_IsBusyForPlayer(const UnitInfo* unit) noexcept {
     bool result;
 
-    if (unit->HasMoveOrder() && unit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
-        result = true;
-
-    } else if (unit->GetOrderState() == ORDER_STATE_DESTROY || unit->IsDisabled()) {
+    if (unit->GetOrderState() == ORDER_STATE_DESTROY || unit->IsDisabled()) {
         result = true;
 
     } else {

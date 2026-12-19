@@ -1467,48 +1467,34 @@ void Access_GroupAttackOrder(UnitInfo* unit, bool mode) {
                     if (friendly->GetBaseValues()->GetAttribute(ATTRIB_ATTACK) &&
                         Access_IsValidAttackTarget(friendly, enemy)) {
                         friendly->group_speed = 0;
-                        friendly->move_to_grid_x = unit->move_to_grid_x;
-                        friendly->move_to_grid_y = unit->move_to_grid_y;
-                        friendly->SetEnemy(enemy);
 
                         SDL_assert(friendly->GetBaseValues()->GetAttribute(ATTRIB_SPEED) > 0);
 
-                        UnitsManager_SetNewOrder(friendly, ORDER_MOVE_TO_ATTACK, ORDER_STATE_NEW_ORDER);
+                        UnitsManager_SetNewOrder(
+                            friendly, ORDER_MOVE_TO_ATTACK, ORDER_STATE_NEW_ORDER,
+                            {.enemy = enemy, .move_to = Point(unit->move_to_grid_x, unit->move_to_grid_y)});
                         Paths_RequestPath(friendly, AccessModifier_SameClassBlocks);
                     }
 
                 } else {
-                    friendly->move_to_grid_x = friendly->attack_site.x - unit->attack_site.x + unit->move_to_grid_x;
-                    friendly->move_to_grid_y = friendly->attack_site.y - unit->attack_site.y + unit->move_to_grid_y;
+                    Point destination(friendly->attack_site.x - unit->attack_site.x + unit->move_to_grid_x,
+                                      friendly->attack_site.y - unit->attack_site.y + unit->move_to_grid_y);
 
-                    if (friendly->move_to_grid_x < 0) {
-                        friendly->move_to_grid_x = 0;
+                    destination.x = std::clamp<int32_t>(destination.x, 0, ResourceManager_MapSize.x - 1);
+                    destination.y = std::clamp<int32_t>(destination.y, 0, ResourceManager_MapSize.y - 1);
 
-                    } else if (friendly->move_to_grid_x >= ResourceManager_MapSize.x) {
-                        friendly->move_to_grid_x = ResourceManager_MapSize.x - 1;
-                    }
-
-                    if (friendly->move_to_grid_y < 0) {
-                        friendly->move_to_grid_y = 0;
-
-                    } else if (friendly->move_to_grid_y >= ResourceManager_MapSize.y) {
-                        friendly->move_to_grid_y = ResourceManager_MapSize.y - 1;
-                    }
-
-                    if (friendly->grid_x != friendly->move_to_grid_x || friendly->grid_y != friendly->move_to_grid_y) {
+                    if (friendly->grid_x != destination.x || friendly->grid_y != destination.y) {
                         friendly->path = nullptr;
 
-                        if (friendly->GetOrder() == ORDER_MOVE_TO_ATTACK) {
-                            friendly->SetOrder(ORDER_AWAIT);
-                            friendly->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-                        }
+                        // the move takes the place of a chase, and asks for its path once it is the friendly's order
+                        UnitsManager_SetNewOrder(friendly, ORDER_MOVE, ORDER_STATE_NEW_ORDER,
+                                                 {.enemy = nullptr, .move_to = destination});
 
                         if (friendly->flags & MOBILE_AIR_UNIT) {
-                            UnitsManager_SetNewOrder(friendly, ORDER_MOVE, ORDER_STATE_NEW_ORDER);
                             UnitsManager_PendingAirGroupLeader = friendly;
 
-                        } else if (Paths_RequestPath(friendly, AccessModifier_EnemySameClassBlocks)) {
-                            UnitsManager_SetNewOrder(friendly, ORDER_MOVE, ORDER_STATE_NEW_ORDER);
+                        } else {
+                            Paths_RequestPath(friendly, AccessModifier_EnemySameClassBlocks);
                         }
                     }
                 }
@@ -2605,7 +2591,11 @@ void Access_UpdateMultiSelection(UnitInfo* unit) {
     units = unit->GetUnitList();
 
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-        (*it).SetOrder(ORDER_AWAIT);
+        // the members rest, so a stopped move or chase ends
+        if ((*it).HasMoveOrder()) {
+            (*it).RestoreOrders();
+        }
+
         (*it).move_to_grid_x = (*it).grid_x;
         (*it).move_to_grid_y = (*it).grid_y;
         (*it).attack_site.x = (*it).grid_x;

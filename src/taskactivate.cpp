@@ -136,30 +136,21 @@ void TaskActivate::Activate() {
 
                                         switch (unit_to_activate->GetOrder()) {
                                             case ORDER_BUILD: {
-                                                unit_to_activate->move_to_grid_x = position.x;
-                                                unit_to_activate->move_to_grid_y = position.y;
-
                                                 UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_ACTIVATE,
-                                                                         ORDER_STATE_IN_TRANSITION);
+                                                                         ORDER_STATE_IN_TRANSITION,
+                                                                         {.move_to = position});
                                             } break;
 
                                             case ORDER_IDLE: {
-                                                unit_parent->move_to_grid_x = position.x;
-                                                unit_parent->move_to_grid_y = position.y;
-
-                                                unit_parent->SetParent(unit_to_activate.Get());
-
-                                                UnitsManager_SetNewOrder(unit_parent.Get(), ORDER_ACTIVATE,
-                                                                         ORDER_STATE_EXECUTING_ORDER);
+                                                UnitsManager_SetNewOrder(
+                                                    unit_parent.Get(), ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
+                                                    {.parent = unit_to_activate.Get(), .move_to = position});
 
                                             } break;
 
                                             case ORDER_AWAIT: {
-                                                unit_to_activate->move_to_grid_x = position.x;
-                                                unit_to_activate->move_to_grid_y = position.y;
-
                                                 UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_MOVE,
-                                                                         ORDER_STATE_INIT);
+                                                                         ORDER_STATE_INIT, {.move_to = position});
                                             } break;
                                         }
 

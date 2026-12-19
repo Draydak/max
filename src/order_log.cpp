@@ -66,14 +66,9 @@
  *                                      x y is the pixel position, last_target the target cell of the last step
  * R id tick order0 state0 order1 state1 writer
  *                                      the last transitions of a unit, oldest first
- * L tick id type team order state lost_order lost_state depth writer
- *                                      a push of order beneath a new order took lost_order out of the slot, the
- *                                      order stack keeps both
- * B tick id type team order state stack_order stack_state depth writer
- *                                      the unit went back to order while the order stack went back to stack_order
  *
- * The order stack holds the orders to go back to beside the slot of prior_order and prior_state, depth is its
- * number of entries. L and B records stop after 16 per unit and turn.
+ * depth is the number of orders that wait beneath the current one on the unit's order stack, prior_order and
+ * prior_state are the one right beneath it, await when none waits.
  *
  * A tick ends when the outermost UnitsManager_ProcessOrders() call returns. writer is the hexadecimal return
  * address of the outermost order API call or order setter that wrote the unit last in the tick, 0 when the write
@@ -88,7 +83,6 @@
 
 static constexpr uint32_t ORDER_LOG_HISTORY_DEPTH = 16;
 static constexpr uint32_t ORDER_LOG_UNIT_TURN_LINES = 64;
-static constexpr uint32_t ORDER_LOG_UNIT_TURN_LEVELS = 16;
 static constexpr uint32_t ORDER_LOG_STALL_TICKS = 2400;
 static constexpr uint32_t ORDER_LOG_QUEUE_STALL_TICKS = 1200;
 static constexpr uint32_t ORDER_LOG_STALE_PIN_TICKS = 240;
@@ -96,6 +90,9 @@ static constexpr uint32_t ORDER_LOG_PARENT_CHECK_TICKS = 8;
 static constexpr uint32_t ORDER_LOG_ANOMALY_LIMIT = 20000;
 static constexpr uint64_t ORDER_LOG_BULK_LIMIT = 256ull * 1024ull * 1024ull;
 static constexpr uint64_t ORDER_LOG_SIZE_LIMIT = 320ull * 1024ull * 1024ull;
+
+// the order model's deepest stack: three orders beneath the current one, and a switch for its one pass
+static constexpr uint32_t ORDER_LOG_MODEL_STACK_DEPTH = 4;
 
 enum OrderLogAnomaly : uint8_t {
     ORDER_LOG_STALL,
@@ -122,6 +119,7 @@ enum OrderLogAnomaly : uint8_t {
     ORDER_LOG_LISTED_TWICE,
     ORDER_LOG_UNLISTED_STEP,
     ORDER_LOG_BUILD_IN_STEP,
+    ORDER_LOG_DEEP_STACK,
 };
 
 static const char* const OrderLog_AnomalyNames[] = {
@@ -129,6 +127,7 @@ static const char* const OrderLog_AnomalyNames[] = {
     "ORPHAN_UTILITY",  "DANGLING_TARGET", "TARGET_MOVED", "TARGET_STORED", "DANGLING_PASSENGER", "PASSENGER_MOVED",
     "DANGLING_CLIENT", "PIN_NEGATIVE",    "PIN_STALE",    "ZOMBIE",        "DEAD_ACTIVE",        "GHOST_DEAD",
     "GHOST_CELL",      "HELD_ON_MAP",     "AIR_STACK",    "LISTED_TWICE",  "UNLISTED_STEP",      "BUILD_IN_STEP",
+    "DEEP_STACK",
 };
 
 static const char* const OrderLog_AnomalyHelp[] = {
@@ -156,10 +155,11 @@ static const char* const OrderLog_AnomalyHelp[] = {
     "unit is listed a second time, a = list of the first entry, b = list of the second entry",
     "unit in a step is missing from the map hash of its own cell, a b = cell",
     "unit given a build order in a step, a = order, b = state",
+    "more orders wait beneath the current one than the order model allows, a = depth, b = order beneath",
 };
 
-static_assert(std::size(OrderLog_AnomalyNames) == ORDER_LOG_BUILD_IN_STEP + 1);
-static_assert(std::size(OrderLog_AnomalyHelp) == ORDER_LOG_BUILD_IN_STEP + 1);
+static_assert(std::size(OrderLog_AnomalyNames) == ORDER_LOG_DEEP_STACK + 1);
+static_assert(std::size(OrderLog_AnomalyHelp) == ORDER_LOG_DEEP_STACK + 1);
 
 static const char* const OrderLog_OrderNames[] = {
     "AWAIT",
@@ -270,8 +270,6 @@ struct OrderLogShadow {
     uint32_t quiet_pinned_ticks;
     uint32_t turn_serial;
     uint32_t turn_lines;
-    uint32_t level_serial;
-    uint32_t level_lines;
     uintptr_t writer;
     uint32_t step_count;
     int16_t grid_x;
@@ -396,12 +394,9 @@ static bool OrderLog_Open() noexcept {
                   "# U id type team grid_x grid_y order state prior_order prior_state parent hits storage pins "
                   "in_transit flags x y angle moved last_target_x last_target_y depth status\n");
     OrderLog_Line(false, "# R id tick order0 state0 order1 state1 writer\n");
-    OrderLog_Line(false, "# L tick id type team order state lost_order lost_state depth writer\n");
-    OrderLog_Line(false, "# B tick id type team order state stack_order stack_state depth writer\n");
     OrderLog_Line(false, "# X skips movement steps and stops after %u per unit and turn, H counts every transition\n",
                   ORDER_LOG_UNIT_TURN_LINES);
-    OrderLog_Line(false, "# L and B stop after %u per unit and turn, depth counts the order stack's entries\n",
-                  ORDER_LOG_UNIT_TURN_LEVELS);
+    OrderLog_Line(false, "# depth counts the orders beneath the current one, prior_order is the one right beneath\n");
     OrderLog_Line(false, "# anchor %" PRIxPTR "\n", reinterpret_cast<uintptr_t>(&OrderLog_GameStart));
 
     for (uint32_t i = 0; i < std::size(OrderLog_OrderNames); ++i) {
@@ -525,12 +520,20 @@ static bool OrderLog_IsStepOrder(uint8_t order, uint8_t state) noexcept {
            state == ORDER_STATE_IN_TRANSITION;
 }
 
-/* a step is under way while the unit's order, or the order it returns to, moves it; an order that cuts into a step
- * for good leaves the in transit entry of its target behind
+/* a step is under way while the unit's order, or an order it returns to, moves it, and a dying unit keeps the in
+ * transit entry of its step until its removal; an order that cuts into a step for good leaves that entry behind
  */
 static bool OrderLog_IsStepping(const UnitInfo* unit) noexcept {
-    return OrderLog_IsStepOrder(unit->GetOrder(), unit->GetOrderState()) ||
-           OrderLog_IsStepOrder(unit->GetPriorOrder(), unit->GetPriorOrderState());
+    bool result =
+        OrderLog_IsStepOrder(unit->GetOrder(), unit->GetOrderState()) || unit->GetOrderState() == ORDER_STATE_DESTROY;
+
+    for (uint32_t i = 0; i < unit->GetOrderStackDepth() && !result; ++i) {
+        const UnitInfo::OrderEntry& entry = unit->GetOrderEntry(i);
+
+        result = OrderLog_IsStepOrder(entry.order, entry.state);
+    }
+
+    return result;
 }
 
 static bool OrderLog_IsInMapHash(const UnitInfo* unit, Point cell) noexcept {
@@ -726,6 +729,11 @@ static void OrderLog_CheckUnit(const UnitInfo* unit, OrderLogShadow& shadow, boo
 
     if (unit->pin_count < 0) {
         OrderLog_Report(ORDER_LOG_PIN_NEGATIVE, unit, unit->pin_count, 0, nullptr, is_baseline);
+    }
+
+    if (unit->GetOrderStackDepth() > ORDER_LOG_MODEL_STACK_DEPTH) {
+        OrderLog_Report(ORDER_LOG_DEEP_STACK, unit, unit->GetOrderStackDepth(), unit->GetPriorOrder(), nullptr,
+                        is_baseline);
     }
 
     if (!is_baseline) {
@@ -991,51 +999,6 @@ void OrderLog_NoteWrite(const UnitInfo* unit, const void* writer) noexcept {
         if (it != OrderLog_Shadows.end()) {
             it->second.writer = OrderLog_GetWriter(writer);
         }
-    }
-}
-
-/* L and B records share a budget per unit and turn, a unit that no scan has seen yet is not counted
- */
-static bool OrderLog_TakeLevelLine(const UnitInfo* unit) noexcept {
-    bool result{true};
-    const auto it = OrderLog_Shadows.find(unit);
-
-    if (it != OrderLog_Shadows.end()) {
-        OrderLogShadow& shadow = it->second;
-
-        if (shadow.level_serial != OrderLog_TurnSerial) {
-            shadow.level_serial = OrderLog_TurnSerial;
-            shadow.level_lines = 0;
-        }
-
-        result = shadow.level_lines < ORDER_LOG_UNIT_TURN_LEVELS;
-
-        if (result) {
-            ++shadow.level_lines;
-        }
-    }
-
-    return result;
-}
-
-void OrderLog_NoteLostOrder(const UnitInfo* unit, uint32_t order, uint32_t state, uint32_t lost_order,
-                            uint32_t lost_state, uint32_t depth, const void* writer) noexcept {
-    if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread && OrderLog_TakeLevelLine(unit)) {
-        OrderLog_Line(true, "L\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%" PRIxPTR "\n", OrderLog_GetTick(),
-                      static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
-                      static_cast<uint32_t>(unit->team), order, state, lost_order, lost_state, depth,
-                      OrderLog_GetWriter(writer));
-    }
-}
-
-void OrderLog_NoteRestore(const UnitInfo* unit, uint32_t stack_order, uint32_t stack_state, uint32_t depth,
-                          const void* writer) noexcept {
-    if (OrderLog_Enabled && std::this_thread::get_id() == OrderLog_MainThread && OrderLog_TakeLevelLine(unit)) {
-        OrderLog_Line(true, "B\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%u\t%" PRIxPTR "\n", OrderLog_GetTick(),
-                      static_cast<uint32_t>(unit->GetId()), static_cast<uint32_t>(unit->GetUnitType()),
-                      static_cast<uint32_t>(unit->team), static_cast<uint32_t>(unit->GetOrder()),
-                      static_cast<uint32_t>(unit->GetOrderState()), stack_order, stack_state, depth,
-                      OrderLog_GetWriter(writer));
     }
 }
 

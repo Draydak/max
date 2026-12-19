@@ -936,10 +936,7 @@ void MobileBuildMenu::Build() {
                     SmartString string;
                     Point point;
 
-                    unit->move_to_grid_x = grid_x;
-                    unit->move_to_grid_y = grid_y;
-
-                    unit->BuildOrder();
+                    unit->BuildOrder({.move_to = Point(grid_x, grid_y)});
 
                     unit->GetTurnsToBuild(unit_type, build_rate, &turns_to_build);
 
@@ -1198,7 +1195,7 @@ void FactoryBuildMenu::Build() {
 
         MessageManager_DrawMessage(string.GetCStr(), MESSAGE_BOX_NOTICE, unit, Point(unit->grid_x, unit->grid_y));
 
-        unit->BuildOrder();
+        unit->BuildOrder({});
 
     } else {
         UnitsManager_SetNewOrder(unit, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);

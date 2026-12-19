@@ -104,11 +104,9 @@ bool TaskRemoveRubble::Execute(UnitInfo& unit_) {
             if (unit_.GetBaseValues()->GetAttribute(ATTRIB_STORAGE) != unit_.storage) {
                 if (unit_.grid_x == site.x && unit_.grid_y == site.y) {
                     if (GameManager_IsActiveTurn(m_team)) {
-                        unit_.SetParent(rubble);
-
                         unit_.build_time = (rubble->flags & BUILDING) ? 4 : 1;
 
-                        UnitsManager_SetNewOrder(&unit_, ORDER_CLEAR, ORDER_STATE_INIT);
+                        UnitsManager_SetNewOrder(&unit_, ORDER_CLEAR, ORDER_STATE_INIT, {.parent = rubble});
                     }
 
                     result = true;
@@ -256,9 +254,8 @@ bool TaskRemoveRubble::DumpMaterials(UnitInfo* unit_) {
                                 unit_->transfer_cargo =
                                     std::min(static_cast<int32_t>(unit_->storage),
                                              (*it).GetBaseValues()->GetAttribute(ATTRIB_STORAGE) - (*it).storage);
-                                unit_->SetParent(it->Get());
-
-                                UnitsManager_SetNewOrder(unit_, ORDER_TRANSFER, ORDER_STATE_INIT);
+                                UnitsManager_SetNewOrder(unit_, ORDER_TRANSFER, ORDER_STATE_INIT,
+                                                         {.parent = it->Get()});
                             }
 
                             result = true;

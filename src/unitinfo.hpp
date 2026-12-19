@@ -22,6 +22,7 @@
 #ifndef UNITINFO_HPP
 #define UNITINFO_HPP
 
+#include <optional>
 #include <vector>
 
 #include "button.hpp"
@@ -81,10 +82,6 @@ private:
     void ClearInTransitFlag();
     void UpdatePowerUse(int32_t factor);
 
-#if !defined(NDEBUG)
-    void PopOrderStack(const void* writer) noexcept;
-#endif /* !defined(NDEBUG) */
-
     static const uint8_t ExpResearchTopics[];
 
     SmartPointer<UnitInfo> parent_unit;
@@ -92,22 +89,38 @@ private:
     Unit::SfxType sound;
     ResourceID unit_type;
     UnitOrderType orders;
-    UnitOrderType prior_orders;
     UnitOrderStateType state;
-    UnitOrderStateType prior_state;
     // what the unit is beside what it does, the STATUS_ bits
     uint8_t status_bits;
 
-#if !defined(NDEBUG)
-    struct OrderStackEntry {
+public:
+    // an order that waits beneath the current one, with the partners and the cells of its order
+    struct OrderEntry {
         UnitOrderType order;
         UnitOrderStateType state;
+        SmartPointer<UnitInfo> parent;
+        SmartPointer<UnitInfo> enemy;
+        Point move_to;
+        Point fire_on;
     };
 
-    // debug builds keep the orders to go back to in a stack beside the slot, the order log compares the two
-    std::vector<OrderStackEntry> order_stack;
-    bool is_stack_top_in_slot{false};
-#endif /* !defined(NDEBUG) */
+    /* the partners, the cells and the way of a new order, the fields that it leaves out keep their values; a request
+     * carries them itself, as an order that the request ends first brings back those of the order beneath
+     */
+    struct OrderContext {
+        std::optional<UnitInfo*> parent;
+        std::optional<UnitInfo*> enemy;
+        std::optional<Point> move_to;
+        std::optional<Point> fire_on;
+        std::optional<UnitPath*> path;
+    };
+
+    // deeper stacks are pushes without their pops, the order model needs four entries at most
+    static constexpr uint32_t ORDER_STACK_DEPTH_LIMIT = 8;
+
+private:
+    // the orders beneath the current one, the next one last
+    std::vector<OrderEntry> order_stack;
 
 public:
     static constexpr uint32_t AI_STATE_NO_RETREAT = 0x00000001;
@@ -219,10 +232,7 @@ public:
      */
     UnitOrderType SetOrder(UnitOrderType order) noexcept;
 
-    /**
-     * Get the prior order of unit.
-     *
-     * \returns one of the UnitOrderType enum values.
+    /* The order beneath the current one, await when none waits.
      */
     [[nodiscard]] UnitOrderType GetPriorOrder() const noexcept;
 
@@ -241,18 +251,26 @@ public:
      */
     UnitOrderStateType SetOrderState(UnitOrderStateType order_state) noexcept;
 
-    /**
-     * Get the prior order state of unit.
-     *
-     * \returns one of the UnitOrderStateType enum values.
+    /* The state of the order beneath the current one, that of await when none waits.
      */
     [[nodiscard]] UnitOrderStateType GetPriorOrderState() const noexcept;
 
-#if !defined(NDEBUG)
-    /* The number of orders to go back to in the stack that debug builds keep beside the slot.
+    /* The number of orders that wait beneath the current one.
      */
     [[nodiscard]] uint32_t GetOrderStackDepth() const noexcept;
-#endif /* !defined(NDEBUG) */
+
+    /* An order that waits beneath the current one, the bottom one at index 0.
+     */
+    [[nodiscard]] const OrderEntry& GetOrderEntry(uint32_t index) const noexcept;
+
+    /* Lets go of the unit as the partner of the orders that wait beneath the current one, but for those whose order
+     * tests it when it resolves.
+     */
+    void LetGoOfPartnerInOrders(const UnitInfo* unit) noexcept;
+
+    /* Replaces the orders that wait beneath the current one, as a network peer reports them.
+     */
+    void SetOrderStack(std::vector<OrderEntry>&& stack) noexcept;
 
     static FileObject* Allocate() noexcept;
     uint32_t GetTypeIndex() const;
@@ -338,35 +356,31 @@ public:
 
     // shrinks to enter a container
     [[nodiscard]] bool IsEnteringContainer() const noexcept {
-        return orders == ORDER_AWAIT_SCALING && state == ORDER_STATE_SHRINK && prior_orders == ORDER_IDLE;
+        return orders == ORDER_AWAIT_SCALING && state == ORDER_STATE_SHRINK && GetPriorOrder() == ORDER_IDLE;
     }
 
     // an infiltrator's steal or disable, the scaling under it included
     [[nodiscard]] bool IsInStealthAction() const noexcept {
         return orders == ORDER_AWAIT_STEAL_UNIT || orders == ORDER_AWAIT_DISABLE_UNIT ||
                (orders == ORDER_AWAIT_SCALING &&
-                (prior_orders == ORDER_AWAIT_STEAL_UNIT || prior_orders == ORDER_AWAIT_DISABLE_UNIT));
-    }
-
-    // a hit's animation holds a fire order, which goes on after it
-    [[nodiscard]] bool IsFireSuspended() const noexcept {
-        return orders == ORDER_EXPLODE && prior_orders == ORDER_FIRE;
-    }
-
-    // a hit's animation holds an unload
-    [[nodiscard]] bool IsUnloadSuspended() const noexcept {
-        return orders == ORDER_EXPLODE && prior_orders == ORDER_UNLOAD &&
-               (prior_state == ORDER_STATE_INIT || prior_state == ORDER_STATE_UNLOADING_IN_PROGRESS);
+                (GetPriorOrder() == ORDER_AWAIT_STEAL_UNIT || GetPriorOrder() == ORDER_AWAIT_DISABLE_UNIT));
     }
 
     // the order that the production follows: a new order once it started, the order beneath until then
     [[nodiscard]] UnitOrderType GetProductionOrder() const noexcept {
-        return state == ORDER_STATE_INIT ? prior_orders : orders;
+        return state == ORDER_STATE_INIT ? GetPriorOrder() : orders;
     }
 
     // the production order as the info display shows it, an upgrade of all units of a type by the order beneath
     [[nodiscard]] UnitOrderType GetDisplayedProductionOrder() const noexcept {
-        return (orders == ORDER_UPGRADE && state == ORDER_STATE_EXECUTING_ORDER) ? prior_orders : GetProductionOrder();
+        return (orders == ORDER_UPGRADE && state == ORDER_STATE_EXECUTING_ORDER) ? GetPriorOrder()
+                                                                                 : GetProductionOrder();
+    }
+
+    // a move on its way or waiting for its path
+    [[nodiscard]] bool IsMoveUnderWay() const noexcept {
+        return HasMoveOrder() && state != ORDER_STATE_EXECUTING_ORDER && state != ORDER_STATE_ELEVATE &&
+               state != ORDER_STATE_LOWER && state != ORDER_STATE_STORE;
     }
 
     // the order as the status line shows it: an order that the disable holds as the disable, a sentry switch by the
@@ -446,8 +460,9 @@ public:
     void BlockedOnPathRequest(bool mode = true, bool skip_notification = false);
     void RestoreOrders();
     void PushOrder() noexcept;
-    void DropOrder() noexcept;
-    void SetOrderBeneath(UnitOrderType order, UnitOrderStateType order_state) noexcept;
+    void ApplyOrderContext(const OrderContext& context) noexcept;
+    void InsertOrderBeneath(UnitOrderType order, UnitOrderStateType order_state, const OrderContext& context) noexcept;
+    void ClearOrders() noexcept;
     void FollowUnit();
     void InitStealthStatus();
     void Draw(uint16_t team);
@@ -486,7 +501,7 @@ public:
     void WritePacket(NetPacket& packet);
     void Reload(UnitInfo* parent);
     bool Upgrade(UnitInfo* parent);
-    void BuildOrder();
+    void BuildOrder(const OrderContext& context);
     void MoveInTransitUnitInMapHash(int32_t grid_x, int32_t grid_y);
     void RemoveInTransitUnitFromMapHash();
     void GetBounds(Rect* bounds);

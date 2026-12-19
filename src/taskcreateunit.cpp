@@ -311,10 +311,7 @@ void TaskCreateUnit::WaitForMaterials() {
                 build_list.Clear();
                 build_list.PushBack(&unit_type);
 
-                builder->move_to_grid_x = 0;
-                builder->move_to_grid_y = 0;
-
-                builder->BuildOrder();
+                builder->BuildOrder({.move_to = Point(0, 0)});
             }
         }
     }

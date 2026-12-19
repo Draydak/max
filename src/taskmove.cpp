@@ -1271,14 +1271,11 @@ void TaskMove::MoveAirUnit() {
 
             AILOG_LOG(log, "Air move issued to [{},{}].", passenger_waypoint.x + 1, passenger_waypoint.y + 1);
 
-            passenger->move_to_grid_x = passenger_waypoint.x;
-            passenger->move_to_grid_y = passenger_waypoint.y;
-
             move_order_issued = true;
 
             passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RETREAT, false);
 
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = passenger_waypoint});
         }
     }
 }
@@ -1960,17 +1957,15 @@ void TaskMove::MoveUnit(GroundPath* path) {
 
         AILOG_LOG(log, "Move order issued to [{},{}]", passenger_waypoint.x + 1, passenger_waypoint.y + 1);
 
-        passenger->move_to_grid_x = passenger_waypoint.x;
-        passenger->move_to_grid_y = passenger_waypoint.y;
         move_order_issued = true;
         passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RETREAT, false);
 
         if (passenger->flags & MOBILE_AIR_UNIT) {
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT, {.move_to = passenger_waypoint});
 
         } else {
-            passenger->path = path;
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_IN_PROGRESS);
+            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
+                                     {.move_to = passenger_waypoint, .path = path});
         }
     }
 }

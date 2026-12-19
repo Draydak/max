@@ -67,6 +67,7 @@ void SmartList_UnitInfo_Clear(SmartList<UnitInfo>& list) {
     for (auto unit = list.Begin(), unit_end = list.End(); unit != unit_end; ++unit) {
         unit->Get()->SetParent(nullptr);
         unit->Get()->SetEnemy(nullptr);
+        unit->Get()->ClearOrders();
         unit->Get()->RemoveTasks();
     }
 
@@ -307,6 +308,7 @@ void UnitHash::Clear() {
         for (auto unit = list[index].Begin(), unit_end = list[index].End(); unit != unit_end; ++unit) {
             (*unit).ClearUnitList();
             (*unit).SetParent(nullptr);
+            (*unit).ClearOrders();
         }
 
         list[index].Clear();

@@ -144,7 +144,7 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
                 ++power_station_count;
             }
 
-            if ((*it).GetUnitType() == MININGST && ((*it).IsSwitchedOn() || (*it).GetOrder() == ORDER_NEW_ALLOCATE)) {
+            if ((*it).GetUnitType() == MININGST && (*it).IsSwitchedOn()) {
                 production_capacity.raw += std::min(static_cast<int32_t>((*it).raw_mining_max), 16);
                 production_capacity.fuel += std::min(static_cast<int32_t>((*it).fuel_mining_max), 16);
                 production_capacity.gold += std::min(static_cast<int32_t>((*it).gold_mining_max), 16);
@@ -806,7 +806,7 @@ bool ProductionManager_UpdateIndustryOrders(const uint16_t team, Complex* const 
             manager.total.raw -= Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate());
             manager.total.life -= Cargo_GetLifeConsumptionRate((*it).GetUnitType());
 
-            (*it).BuildOrder();
+            (*it).BuildOrder({});
 
             is_found = true;
         }

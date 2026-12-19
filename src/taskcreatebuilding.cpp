@@ -139,12 +139,10 @@ void TaskCreateBuilding::RequestBuilder() {
 void TaskCreateBuilding::AbandonSite() {
     if (GameManager_PlayMode != PLAY_MODE_UNKNOWN) {
         if (GameManager_IsActiveTurn(builder->team)) {
-            builder->move_to_grid_x = builder->grid_x;
-            builder->move_to_grid_y = builder->grid_y;
-
             op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
 
-            UnitsManager_SetNewOrder(&*builder, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL);
+            UnitsManager_SetNewOrder(&*builder, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
+                                     {.move_to = Point(builder->grid_x, builder->grid_y)});
         }
     }
 }
@@ -168,16 +166,13 @@ bool TaskCreateBuilding::BuildRoad() {
 
                     builder->SetBuildRate(1);
 
-                    builder->move_to_grid_x = builder->grid_x;
-                    builder->move_to_grid_y = builder->grid_y;
-
                     builder->path = nullptr;
 
                     if (Remote_IsNetworkGame) {
                         Remote_SendNetPacket_38(&*builder);
                     }
 
-                    builder->BuildOrder();
+                    builder->BuildOrder({.move_to = Point(builder->grid_x, builder->grid_y)});
 
                     result = true;
 
@@ -253,16 +248,13 @@ void TaskCreateBuilding::BeginBuilding() {
                                                         builder->SetBuildRate(1);
                                                     }
 
-                                                    builder->move_to_grid_x = site.x;
-                                                    builder->move_to_grid_y = site.y;
-
                                                     builder->path = nullptr;
 
                                                     if (Remote_IsNetworkGame) {
                                                         Remote_SendNetPacket_38(&*builder);
                                                     }
 
-                                                    builder->BuildOrder();
+                                                    builder->BuildOrder({.move_to = site});
 
                                                     RemindTurnStart(true);
 

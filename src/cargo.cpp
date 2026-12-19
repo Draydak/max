@@ -154,7 +154,7 @@ Cargo Cargo_GetNetProductionByOrder(UnitInfo* const unit, const UnitOrderType or
         } break;
 
         case MININGST: {
-            if (is_switched_on || order == ORDER_NEW_ALLOCATE) {
+            if (is_switched_on) {
                 difficulty_factor = Cargo_GetMiningFactor(unit->team);
 
                 cargo.gold += (unit->gold_mining * difficulty_factor) / 4;

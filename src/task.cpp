@@ -313,14 +313,13 @@ bool Task_IsAdjacent(const SpottedUnit& target, int16_t grid_x, int16_t grid_y) 
 /* Orders a unit next to a repair shop into the shop.
  */
 void Task_EnterShop(UnitInfo* unit, UnitInfo* shop) {
-    unit->move_to_grid_x = shop->grid_x;
-    unit->move_to_grid_y = shop->grid_y;
+    Point destination(shop->grid_x, shop->grid_y);
 
-    if (unit->move_to_grid_x == unit->grid_x && unit->move_to_grid_y == unit->grid_y) {
-        ++unit->move_to_grid_x;
+    if (destination.x == unit->grid_x && destination.y == unit->grid_y) {
+        ++destination.x;
     }
 
-    UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT);
+    UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_INIT, {.move_to = destination});
 }
 
 bool Task_IsRepairDue(UnitInfo* unit, bool is_lead_unit) {

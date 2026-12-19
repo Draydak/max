@@ -140,8 +140,7 @@ void TaskReload::IssueOrder() {
           ResourceManager_GetUnit(operator_unit->GetUnitType()).GetSingularName().data());
 
     if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
-        operator_unit->SetParent(&*target_unit);
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = &*target_unit});
 
     } else {
         AILOG_LOG(log, "{} is no valid partner.",

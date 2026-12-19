@@ -91,11 +91,9 @@ void TaskUpgrade::IssueOrder() {
     }
 
     if (is_upgrade_affordable && UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_UPGRADE)) {
-        operator_unit->SetParent(target_unit.Get());
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_UPGRADE, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_UPGRADE, ORDER_STATE_INIT, {.parent = target_unit.Get()});
 
     } else if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
-        operator_unit->SetParent(target_unit.Get());
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = target_unit.Get()});
     }
 }

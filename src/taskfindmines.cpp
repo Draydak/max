@@ -368,12 +368,9 @@ void TaskFindMines::Blast(UnitInfo& unit, Point site) {
     AILOG(log, "Find mines: {} blasts [{},{}].", ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data(),
           site.x + 1, site.y + 1);
 
-    unit.fire_on_grid_x = site.x;
-    unit.fire_on_grid_y = site.y;
-
     Ai_SetReactionState(AI_REACTION_STATE_ANIMATIONS_ACTIVE);
 
-    UnitsManager_SetNewOrder(&unit, ORDER_FIRE, ORDER_STATE_INIT);
+    UnitsManager_SetNewOrder(&unit, ORDER_FIRE, ORDER_STATE_INIT, {.fire_on = site});
 
     do {
         const Point cell = *walker.GetCurrentLocation();
