@@ -5801,15 +5801,20 @@ void GameManager_ProcessKey() {
         case 1017: {
             GameManager_MenuItems[MENU_GUI_ITEM_DONE_BUTTON].button->SetRestState(false);
 
+            // the units go on with their orders in the player's turn only, the selected unit if it takes the order
             if (GameManager_IsShiftKeyPressed &&
                 UnitsManager_TeamInfo[GameManager_PlayerTeam].team_type == TEAM_TYPE_PLAYER) {
-                Access_RenewAttackOrders(UnitsManager_MobileLandSeaUnits, GameManager_PlayerTeam);
-                Access_RenewAttackOrders(UnitsManager_MobileAirUnits, GameManager_PlayerTeam);
+                if (GameManager_IsPlayerTurn()) {
+                    Access_RenewAttackOrders(UnitsManager_MobileLandSeaUnits, GameManager_PlayerTeam);
+                    Access_RenewAttackOrders(UnitsManager_MobileAirUnits, GameManager_PlayerTeam);
+                }
 
             } else if (GameManager_SelectedUnit != nullptr &&
                        GameManager_SelectedUnit->team == GameManager_PlayerTeam &&
                        UnitsManager_TeamInfo[GameManager_PlayerTeam].team_type == TEAM_TYPE_PLAYER) {
-                UnitsManager_PerformAction(&*GameManager_SelectedUnit);
+                if (GameManager_IsPlayerOrderAdmitted(&*GameManager_SelectedUnit)) {
+                    UnitsManager_PerformAction(&*GameManager_SelectedUnit);
+                }
 
             } else {
                 GameManager_SelectNextUnit(1);
