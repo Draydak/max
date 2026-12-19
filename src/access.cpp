@@ -2584,6 +2584,9 @@ bool Access_ProcessNewGroupOrder(UnitInfo* unit) {
     return result;
 }
 
+/* The units of the group take their places in its formation where they stand. A move or a chase ends with the
+ * player's stop, which a unit on its way takes at its next cell, and the other orders stay.
+ */
 void Access_UpdateMultiSelection(UnitInfo* unit) {
     SmartList<UnitInfo>* units;
 
@@ -2591,16 +2594,12 @@ void Access_UpdateMultiSelection(UnitInfo* unit) {
     units = unit->GetUnitList();
 
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-        // the members rest, so a stopped move or chase ends
         if ((*it).HasMoveOrder()) {
-            (*it).RestoreOrders();
+            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
         }
 
-        (*it).move_to_grid_x = (*it).grid_x;
-        (*it).move_to_grid_y = (*it).grid_y;
         (*it).attack_site.x = (*it).grid_x;
         (*it).attack_site.y = (*it).grid_y;
-        (*it).path = nullptr;
 
         if (Remote_IsNetworkGame) {
             Remote_SendNetPacket_38(it->Get());
