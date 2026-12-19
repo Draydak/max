@@ -147,6 +147,25 @@ static bool AccessMap_IsWaterHider(UnitInfo* unit, int32_t surface_types) {
            (surface_types & SURFACE_TYPE_WATER);
 }
 
+/* The surfaces on which units pass a bridge: land and water while it rises and lowers for them, only the one of its
+ * height while that is fixed.
+ */
+static int32_t AccessMap_GetBridgeSurfaces(const UnitInfo* bridge) {
+    int32_t result;
+
+    if (!bridge->IsBridgeHeightFixed()) {
+        result = SURFACE_TYPE_LAND | SURFACE_TYPE_WATER;
+
+    } else if (bridge->IsBridgeElevated()) {
+        result = SURFACE_TYPE_WATER;
+
+    } else {
+        result = SURFACE_TYPE_LAND;
+    }
+
+    return result;
+}
+
 void AccessMap::ApplySurfaceBase(int32_t surface_types, uint8_t water_value, uint8_t land_value) {
     const size_t key = (static_cast<size_t>(surface_types) & 0x0F) | ((water_value == 8) ? 0x10 : 0) |
                        ((land_value == AccessMap_HiddenLandValue) ? 0x20 : 0);
@@ -247,7 +266,7 @@ void AccessMap::ProcessGroundCover(UnitInfo* unit, int32_t surface_type) {
             case BRIDGE: {
                 surface_units.push_back(cover);
 
-                if (process_paved) {
+                if (process_paved && (surface_type & AccessMap_GetBridgeSurfaces(cover))) {
                     paved_units.push_back(cover);
                 }
             } break;
@@ -278,8 +297,11 @@ void AccessMap::ProcessGroundCover(UnitInfo* unit, int32_t surface_type) {
 
     for (UnitInfo* const cover : surface_units) {
         if (cover->GetUnitType() == BRIDGE) {
-            if (surface_type & (SURFACE_TYPE_LAND | SURFACE_TYPE_WATER)) {
+            if (surface_type & AccessMap_GetBridgeSurfaces(cover)) {
                 (*this)(cover->grid_x, cover->grid_y) = 4;
+
+            } else {
+                (*this)(cover->grid_x, cover->grid_y) = 0;
             }
 
         } else {

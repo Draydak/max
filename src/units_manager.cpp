@@ -4293,7 +4293,7 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
             if ((client->flags & (MOBILE_SEA_UNIT | MOBILE_LAND_UNIT)) == MOBILE_SEA_UNIT) {
                 UnitInfo* bridge_unit = Access_GetBridge(unit->move_to_grid_x, unit->move_to_grid_y);
 
-                if (bridge_unit) {
+                if (bridge_unit && !bridge_unit->IsBridgeHeightFixed()) {
                     UnitsManager_SetNewOrderInt(bridge_unit, ORDER_MOVE, ORDER_STATE_ELEVATE);
                 }
             }

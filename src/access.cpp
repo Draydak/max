@@ -109,7 +109,7 @@ bool Access_SetUnitDestination(int32_t grid_x, int32_t grid_y, int32_t target_gr
         }
     }
 
-    if (unit != nullptr) {
+    if (unit != nullptr && !unit->IsBridgeHeightFixed()) {
         if (unit->GetOrder() == ORDER_AWAIT) {
             if (mode) {
                 UnitsManager_SetNewOrderInt(&*unit, ORDER_MOVE, ORDER_STATE_LOWER);
@@ -194,13 +194,15 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
                                         } break;
 
                                         case BRIDGE: {
+                                            const bool is_height_binding = (flags & AccessModifier_MovesUnderBridge) ||
+                                                                           (*it).IsBridgeHeightFixed();
+
                                             result = 4;
 
                                             if (unit_flags & MOBILE_LAND_UNIT) {
                                                 result = 2;
 
-                                                if ((*it).IsBridgeElevated() &&
-                                                    (flags & AccessModifier_MovesUnderBridge)) {
+                                                if ((*it).IsBridgeElevated() && is_height_binding) {
                                                     surface_type = SURFACE_TYPE_WATER;
 
                                                 } else {
@@ -208,8 +210,7 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
                                                 }
 
                                             } else {
-                                                if (!(*it).IsBridgeElevated() &&
-                                                    (flags & AccessModifier_MovesUnderBridge)) {
+                                                if (!(*it).IsBridgeElevated() && is_height_binding) {
                                                     surface_type = SURFACE_TYPE_LAND;
 
                                                 } else {

@@ -333,6 +333,9 @@ public:
                orders != ORDER_IDLE;
     }
 
+    // a disabled bridge keeps its height, so units pass it only as it stands
+    [[nodiscard]] bool IsBridgeHeightFixed() const noexcept { return unit_type == BRIDGE && IsDisabled(); }
+
     // shrinks to enter a container
     [[nodiscard]] bool IsEnteringContainer() const noexcept {
         return orders == ORDER_AWAIT_SCALING && state == ORDER_STATE_SHRINK && prior_orders == ORDER_IDLE;
