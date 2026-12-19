@@ -2991,6 +2991,9 @@ void UnitsManager_FinishUnitScaling(UnitInfo* unit) {
 
             ++parent->storage;
 
+            // a unit that a container takes in leaves its group
+            unit->ClearUnitList();
+
             if (parent->flags & STATIONARY) {
                 unit->ScheduleDelayedTasks(true);
 
@@ -4238,6 +4241,7 @@ void UnitsManager_Store(UnitInfo* unit) {
     unit->SetOrder(ORDER_IDLE);
     unit->SetOrderState(ORDER_STATE_STORE);
 
+    // a unit that a container takes in leaves its group
     unit->ClearUnitList();
 }
 
@@ -4801,6 +4805,9 @@ void UnitsManager_ProgressLoading(UnitInfo* unit) {
 
             UnitsManager_SetNewOrderInt(&*parent, ORDER_REQUEST_STEP, ORDER_IDLE, ORDER_STATE_PREPARE_STORE,
                                         {.parent = unit});
+
+            // a unit that a container takes in leaves its group
+            parent->ClearUnitList();
 
             if (UnitsManager_TeamInfo[parent->team].team_type == TEAM_TYPE_PLAYER) {
                 GameManager_RenderMinimapDisplay = true;
