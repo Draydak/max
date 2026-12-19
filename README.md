@@ -25,12 +25,16 @@ Visit the [Installation Guideline](https://klei1984.github.io/max/install/) arti
 
 ### HD Enhancements Fork (`hd-enhancements`)
 
-This fork builds directly on [klei1984/max](https://github.com/klei1984/max) with optional high-resolution true-color UI/artwork support and quality-of-life improvements while preserving the original game data requirements and gameplay rules:
+This fork builds directly on [klei1984/max](https://github.com/klei1984/max) with optional high-resolution true-color UI/artwork support, native-resolution TTF font rendering, and quality-of-life improvements while preserving the original game data requirements and gameplay rules:
 
 - **True-Color Custom Asset Pipeline:** Drop-in 32-bit RGBA PNG replacements for menus, portraits, unit/building icons, buttons, sliders, and widescreen sidebars (`SIDEBAR_L.png` / `SIDEBAR_R.png`), with automatic fallback to original 8-bit assets for any unreplaced files.
-- **GPU Palette Fragment Shader & Scaling:** Hardware-accelerated palette lookup (when supported by SDL GPU), smooth scaling quality options, 3-slice widescreen HUD framing, and full-res in-game sprites in build/factory lists.
-- **3x True-Color Minimaps & Optional Main-Map Fog Overlay:** Higher-detail WRL minimap rendering and a toggleable translucent fog-of-war overlay on the main map in settings.
-- **Bugfixes:** Automatic cleanup of orphaned/ghost `MapHash` unit entries on unit destruction and save load.
+- **Native Resolution TTF Fonts & Theme Options Menu:** Optional crisp native-resolution FreeType font rendering (`Native Res Fonts`), with an in-game and main-menu **Theme** options screen (`Setup → Theme` or `Preferences → Theme`) featuring a **Live Preview**, per-role font selection (`Font 1 (Menu)`, `Font 2 (HUD)`, `Font 5 (Body)`), size, and bold toggles.
+- **GPU Palette Fragment Shader & Scaling:** Hardware-accelerated palette lookup (when supported by SDL GPU), selectable scaling modes (`Nearest`, `Linear`, `Pixel Art`), 3-slice widescreen HUD framing, and full-res in-game sprites in build/factory lists.
+- **3x True-Color Minimaps & Optional Main-Map Fog Overlay:** Higher-detail WRL minimap rendering and a toggleable translucent fog-of-war overlay on the main map with adjustable opacity.
+- **Bugfixes:**
+  - Automatic cleanup of orphaned/ghost `MapHash` unit entries on unit destruction and save load (preventing unselectable/untargetable ghost units).
+  - Corrected `GREEN_4` terrain pass-table entry (`tile 190`).
+  - Fixed HUD/sub-window overlay clearing, End Turn team-colored depressed state, and native-text alignment across menus, pop-ups, and unit status panels.
 
 ### Installing & Using a Custom Artwork Theme
 
@@ -40,12 +44,14 @@ This fork builds directly on [klei1984/max](https://github.com/klei1984/max) wit
    <M.A.X. Game Folder>/
    ├── max-port.exe
    ├── MAX.RES
+   ├── fonts/                 # Optional global .ttf/.otf fonts selectable in Theme Options
    └── custom/
        └── <theme_name>/
-           ├── ui_big/      # Full-screen backgrounds, portraits (P_*), endgame art, SIDEBAR_L.png / SIDEBAR_R.png
-           └── ui_simple/   # Icons, buttons, sliders, HUD panels, small UI elements
+           ├── ui_big/        # Full-screen backgrounds, portraits (P_*), endgame art, SIDEBAR_L.png / SIDEBAR_R.png
+           ├── ui_simple/     # Icons, buttons, sliders, HUD panels, small UI elements
+           └── fonts/         # Optional theme-bundled fonts (FONT1.ttf, FONT2.ttf, FONT5.ttf, etc.)
    ```
-3. **Activate the Theme:** Launch the game, open **Setup / Options**, and switch the **UI Profile** from `original` to `<theme_name>` (or set `"ui_profile": "<theme_name>"` in `settings.json`).
+3. **Activate & Customize:** Launch the game, open **Setup** (from the Main Menu) and click **Theme** to select your **UI Profile**, toggle **Native Res Fonts**, adjust **Scale Mode**, **Map Fog** opacity, **Sidebars**, and customize fonts with live preview. (During gameplay, **Preferences → Theme** lets you adjust fonts, scaling, fog, and sidebars on the fly; **UI Profile** is locked while in-game.)
 
 ### Unpacking UI Assets & Creating Your Own Theme
 
@@ -60,6 +66,7 @@ You can export the original game's UI artwork to PNGs directly from `max-port.ex
    - `ui_big/` — large screens, menu backgrounds, unit portraits, and endgame artwork
    - `ui_simple/` — HUD icons, buttons, frames, sliders, and small UI graphics
    - `palettes/` — reference palette swatches (`FRAMEPIC_palette.png`, `MAINPIC_palette.png`)
-3. Create your own theme folder at `custom/<your_theme>/ui_big/` and `custom/<your_theme>/ui_simple/`.
-4. Place only the PNGs you want to replace inside those folders using the **exact same filenames** (e.g. `MAINPIC.png`, `P_LGHTPL.png`, `I_CONSTR.png`). Partial themes work out of the box—anything you don't replace automatically falls back to the original game assets.
-5. Select `<your_theme>` in **Setup / Options** to test it in-game.
+3. Create your own theme folder at `custom/<your_theme>/ui_big/`, `custom/<your_theme>/ui_simple/`, and optionally `custom/<your_theme>/fonts/`.
+4. Place only the PNGs you want to replace inside `ui_big/` and `ui_simple/` using the **exact same filenames** (e.g. `MAINPIC.png`, `P_LGHTPL.png`, `I_CONSTR.png`). Partial themes work out of the box—anything you don't replace automatically falls back to the original game assets.
+5. For custom fonts, drop `.ttf` or `.otf` files into `custom/<your_theme>/fonts/` (naming them `FONT1.ttf`, `FONT2.ttf`, `FONT5.ttf` sets defaults automatically, or pick any installed font in **Theme Options**).
+6. Select `<your_theme>` in **Setup → Theme** to test it in-game.
