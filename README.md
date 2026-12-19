@@ -31,10 +31,6 @@ This fork builds directly on [klei1984/max](https://github.com/klei1984/max) wit
 - **Native Resolution TTF Fonts & Theme Options Menu:** Optional crisp native-resolution FreeType font rendering (`Native Res Fonts`), with an in-game and main-menu **Theme** options screen (`Setup → Theme` or `Preferences → Theme`) featuring a **Live Preview**, per-role font selection (`Font 1 (Menu)`, `Font 2 (HUD)`, `Font 5 (Body)`), size, and bold toggles.
 - **GPU Palette Fragment Shader & Scaling:** Hardware-accelerated palette lookup (when supported by SDL GPU), selectable scaling modes (`Nearest`, `Linear`, `Pixel Art`), 3-slice widescreen HUD framing, and full-res in-game sprites in build/factory lists.
 - **3x True-Color Minimaps & Optional Main-Map Fog Overlay:** Higher-detail WRL minimap rendering and a toggleable translucent fog-of-war overlay on the main map with adjustable opacity.
-- **Bugfixes:**
-  - Automatic cleanup of orphaned/ghost `MapHash` unit entries on unit destruction and save load (preventing unselectable/untargetable ghost units).
-  - Corrected `GREEN_4` terrain pass-table entry (`tile 190`).
-  - Fixed HUD/sub-window overlay clearing, End Turn team-colored depressed state, and native-text alignment across menus, pop-ups, and unit status panels.
 
 ### Installing & Using a Custom Artwork Theme
 
