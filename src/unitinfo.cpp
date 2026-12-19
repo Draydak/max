@@ -1452,7 +1452,8 @@ void UnitInfo::BuildOrder(const OrderRequest request, const OrderContext& contex
     ORDER_LOG_ISSUER();
     ORDER_LOG_BUILD_ORDER(this);
 
-    if (orders != ORDER_CANCEL_BUILD && !IsBuildSuspended()) {
+    // a stopped or starved build goes on with the turns left, any other build starts its first unit anew
+    if (!IsBuildSuspended()) {
         build_time = BuildMenu_GetTurnsToBuild(GetConstructedUnitType(), team);
     }
 
