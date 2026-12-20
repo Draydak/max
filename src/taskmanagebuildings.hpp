@@ -130,7 +130,7 @@ class TaskManageBuildings : public Task {
     void ClearPathways(uint16_t** construction_map, Rect bounds, int32_t unit_size);
     void ClearPlannedBuildings(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type,
                                uint16_t task_priority);
-    void FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task);
+    void FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task, bool with_plans);
     void FindWays(WayMap& way_map, ResourceID unit_type, TaskCreateBuilding* task);
     static void MarkWays(uint16_t** construction_map, const WayMap& way_map);
     static bool HasWayOut(const WayMap& way_map, Point site, int32_t unit_size, bool needs_sea);
@@ -189,6 +189,10 @@ class TaskManageBuildings : public Task {
     void MarkDefenseSites(uint16_t** construction_map, AccessMap& access_map, TaskCreateBuilding* task, int32_t value);
     void ClearDefenseSites(AccessMap& access_map, ResourceID unit_type, TaskCreateBuilding* task,
                            uint16_t task_priority);
+    void FindReachedCells(std::vector<uint8_t>& reached, uint32_t target_types);
+    void FindRingDepths(std::vector<int32_t>& depths, TaskCreateBuilding* task, const Rect* building);
+    void ClearIdleDefenseSites(uint16_t** construction_map, AccessMap& access_map, ResourceID unit_type,
+                               TaskCreateBuilding* task, const Rect* building, std::vector<int32_t>& depths);
     bool IsSiteWithinRadarRange(Point site, int32_t unit_range, TaskCreateBuilding* task);
     int32_t GetRadarCoverRange(ResourceID unit_type, int32_t range, int32_t radar_scan,
                                std::vector<int32_t>& enemy_reaches);

@@ -134,6 +134,8 @@ static uint8_t TaskManageBuildings_GetWaySurfaces(uint16_t team, ResourceID unit
 static void TaskManageBuildings_FindOpenSteps(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
                                               const std::vector<BaseCircle>& bases, std::vector<uint16_t>& steps);
 static void TaskManageBuildings_FindSeas(uint8_t way_surfaces, std::vector<uint8_t>& seas);
+static int32_t TaskManageBuildings_FindGroups(const std::vector<uint8_t>& cells, std::vector<int32_t>& groups);
+static bool TaskManageBuildings_IsReached(const std::vector<uint8_t>& reached, Point site, int32_t range);
 static bool TaskManageBuildings_MarkWay(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
                                         const std::vector<uint16_t>& steps, const Rect& bounds,
                                         std::vector<uint8_t>& ways);
@@ -491,6 +493,58 @@ void TaskManageBuildings_FindSeas(uint8_t way_surfaces, std::vector<uint8_t>& se
             }
         }
     }
+}
+
+/* Numbers the groups of touching marked cells from 0, -1 for the other cells, and returns how many there are.
+ */
+int32_t TaskManageBuildings_FindGroups(const std::vector<uint8_t>& cells, std::vector<int32_t>& groups) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    std::vector<int32_t> members;
+    int32_t result = 0;
+
+    groups.assign(map_width * map_height, -1);
+
+    for (int32_t start = 0; start < map_width * map_height; ++start) {
+        if (cells[start] && groups[start] < 0) {
+            groups[start] = result;
+            members.assign(1, start);
+
+            for (uint32_t i = 0; i < members.size(); ++i) {
+                const int32_t x = members[i] % map_width;
+                const int32_t y = members[i] / map_width;
+
+                for (int32_t direction = 0; direction < 8; ++direction) {
+                    const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+                    const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+                    if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                        cells[next_y * map_width + next_x] && groups[next_y * map_width + next_x] < 0) {
+                        groups[next_y * map_width + next_x] = result;
+                        members.push_back(next_y * map_width + next_x);
+                    }
+                }
+            }
+
+            ++result;
+        }
+    }
+
+    return result;
+}
+
+/* Whether a marked cell lies within the range of the site.
+ */
+bool TaskManageBuildings_IsReached(const std::vector<uint8_t>& reached, Point site, int32_t range) {
+    ZoneWalker walker(site, range);
+    bool result;
+
+    do {
+        result = reached[walker.GetGridY() * ResourceManager_MapSize.x + walker.GetGridX()] != 0;
+
+    } while (!result && walker.FindNext());
+
+    return result;
 }
 
 /* Marks the way out of the building in the bounds: from its ring cell with the fewest steps to an open cell, each step
@@ -1014,10 +1068,11 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
 }
 
 /* The surfaces that each cell offers the team's land and sea units by what the team knows: the terrain's, land on a
- * water platform, built or planned, land and water under a bridge, and none under a building, built or planned other
- * than the task's, a build site or a mine of another team that the team has detected.
+ * water platform, land and water under a bridge, and none under a building, a build site or a mine of another team
+ * that the team has detected. With the plans, the planned water platforms and buildings other than the task's count
+ * too.
  */
-void TaskManageBuildings::FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task) {
+void TaskManageBuildings::FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task, bool with_plans) {
     const World* world = ResourceManager_GetActiveWorld();
     const int32_t map_width = ResourceManager_MapSize.x;
     SmartList<UnitInfo>* const lists[] = {&UnitsManager_StationaryUnits, &UnitsManager_GroundCoverUnits};
@@ -1042,7 +1097,7 @@ void TaskManageBuildings::FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCr
         }
     }
 
-    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && with_plans; ++it) {
         if (it->Get() != task && (*it).GetUnitType() == WTRPLTFM) {
             Rect bounds;
 
@@ -1065,7 +1120,7 @@ void TaskManageBuildings::FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCr
         }
     }
 
-    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && with_plans; ++it) {
         const ResourceID unit_type = (*it).GetUnitType();
 
         if (it->Get() != task && unit_type != CNCT_4W && unit_type != BRIDGE && unit_type != WTRPLTFM) {
@@ -1093,7 +1148,7 @@ void TaskManageBuildings::FindWays(WayMap& way_map, ResourceID unit_type, TaskCr
 
     AILOG(log, "Find ways out.");
 
-    FindWaySurfaces(surfaces, task);
+    FindWaySurfaces(surfaces, task, true);
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
@@ -2959,6 +3014,168 @@ void TaskManageBuildings::ClearDefenseSites(AccessMap& access_map, ResourceID un
     }
 }
 
+/* Marks the cells that the land and sea units of the target types can reach from outside the team's base circles, with
+ * the standing buildings as walls. The units' surfaces come from every unit type's definition.
+ */
+void TaskManageBuildings::FindReachedCells(std::vector<uint8_t>& reached, uint32_t target_types) {
+    const int32_t map_size = ResourceManager_MapSize.x * ResourceManager_MapSize.y;
+    std::vector<uint8_t> surfaces;
+    std::vector<uint8_t> mover_classes;
+
+    reached.assign(map_size, 0);
+
+    FindWaySurfaces(surfaces, nullptr, false);
+
+    for (int32_t unit_type = 0; unit_type < UNIT_END; ++unit_type) {
+        const auto& unit = ResourceManager_GetUnit(static_cast<ResourceID>(unit_type));
+
+        if ((unit.GetFlags() & target_types & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT)) &&
+            std::find(mover_classes.begin(), mover_classes.end(), unit.GetLandType()) == mover_classes.end()) {
+            mover_classes.push_back(unit.GetLandType());
+        }
+    }
+
+    for (const uint8_t mover_class : mover_classes) {
+        std::vector<uint16_t> steps;
+
+        TaskManageBuildings_FindOpenSteps(surfaces, mover_class, AiPlayer_Teams[m_team].GetOwnBases(), steps);
+
+        for (int32_t cell = 0; cell < map_size; ++cell) {
+            if (steps[cell] != UINT16_MAX) {
+                reached[cell] = 1;
+            }
+        }
+    }
+}
+
+/* The depth of each cell of the defense rings behind the front of its base, in cells: the least, over the known enemy
+ * base circles, of how much farther the cell lies from a circle's center than the cell of its base nearest to that
+ * center. A base here is a group of touching rings, with the ring of the building's bounds where given. -1 outside the
+ * rings and while no enemy base is known.
+ */
+void TaskManageBuildings::FindRingDepths(std::vector<int32_t>& depths, TaskCreateBuilding* task, const Rect* building) {
+    const std::vector<BaseCircle>& enemy_bases = AiPlayer_Teams[m_team].GetEnemyBases();
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_size = map_width * ResourceManager_MapSize.y;
+    const int32_t base_count = static_cast<int32_t>(enemy_bases.size());
+
+    depths.assign(map_size, -1);
+
+    if (base_count > 0) {
+        std::vector<uint8_t> rings(map_size, 0);
+        std::vector<int32_t> groups;
+        std::vector<int64_t> fronts;
+        Rect bounds;
+
+        for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+            if (TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
+                (*it).GetBounds(&bounds);
+
+                rect_init(&bounds, bounds.ulx - 2, bounds.uly - 2, bounds.lrx + 2, bounds.lry + 2);
+
+                TaskManageBuildings_MarkCells(rings, bounds);
+            }
+        }
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if (it->Get() != task && (*it).IsActivelyBuilding() &&
+                TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
+                (*it).GetBounds(&bounds);
+
+                rect_init(&bounds, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1);
+
+                TaskManageBuildings_MarkCells(rings, bounds);
+            }
+        }
+
+        if (building) {
+            rect_init(&bounds, building->ulx - 2, building->uly - 2, building->lrx + 2, building->lry + 2);
+
+            TaskManageBuildings_MarkCells(rings, bounds);
+        }
+
+        fronts.assign(TaskManageBuildings_FindGroups(rings, groups) * base_count, INT64_MAX);
+
+        for (int32_t cell = 0; cell < map_size; ++cell) {
+            if (groups[cell] >= 0) {
+                const Point position(cell % map_width, cell / map_width);
+
+                for (int32_t i = 0; i < base_count; ++i) {
+                    int64_t& front = fronts[groups[cell] * base_count + i];
+
+                    front = std::min<int64_t>(front, Access_GetSquaredDistance(position, enemy_bases[i].center));
+                }
+            }
+        }
+
+        for (int64_t& front : fronts) {
+            front = BaseCircles_CeilSqrt(front);
+        }
+
+        for (int32_t cell = 0; cell < map_size; ++cell) {
+            if (groups[cell] >= 0) {
+                const Point position(cell % map_width, cell / map_width);
+                int64_t depth = INT64_MAX;
+
+                for (int32_t i = 0; i < base_count; ++i) {
+                    depth = std::min(depth,
+                                     BaseCircles_CeilSqrt(Access_GetSquaredDistance(position, enemy_bases[i].center)) -
+                                         fronts[groups[cell] * base_count + i]);
+                }
+
+                depths[cell] = static_cast<int32_t>(depth);
+            }
+        }
+    }
+}
+
+/* A site wants no turret of the type where the turret would stand idle: more than its range behind the front of its
+ * base toward every known enemy base, or out of its range of every cell that the land and sea units it fires at can
+ * reach from outside the team's bases. Fills the depths of the ring cells behind the front.
+ */
+void TaskManageBuildings::ClearIdleDefenseSites(uint16_t** construction_map, AccessMap& access_map,
+                                                ResourceID unit_type, TaskCreateBuilding* task, const Rect* building,
+                                                std::vector<int32_t>& depths) {
+    const int32_t range =
+        UnitsManager_TeamInfo[m_team].team_units->GetCurrentUnitValues(unit_type)->GetAttribute(ATTRIB_RANGE);
+    const uint32_t target_types = Access_GetValidAttackTargetTypes(unit_type) & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT);
+    std::vector<uint8_t> reached;
+    std::vector<Point> rear_sites;
+    std::vector<Point> unreached_sites;
+
+    AILOG(log, "Clear idle defense sites for {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data());
+
+    FindRingDepths(depths, task, building);
+
+    if (target_types) {
+        FindReachedCells(reached, target_types);
+    }
+
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (access_map(x, y) > 0 && construction_map[x][y] < AREA_FREE) {
+                if (depths[y * ResourceManager_MapSize.x + x] > range) {
+                    rear_sites.push_back(Point(x, y));
+
+                } else if (target_types && !TaskManageBuildings_IsReached(reached, Point(x, y), range)) {
+                    unreached_sites.push_back(Point(x, y));
+                }
+            }
+        }
+    }
+
+    for (const Point& site : rear_sites) {
+        access_map(site.x, site.y) = 0;
+    }
+
+    for (const Point& site : unreached_sites) {
+        access_map(site.x, site.y) = 0;
+    }
+
+    AILOG_LOG(log, "{} sites lie more than {} cells behind the front, {} out of reach of land and sea units.",
+              rear_sites.size(), range, unreached_sites.size());
+}
+
 bool TaskManageBuildings::IsSiteWithinRadarRange(Point site, int32_t unit_range, TaskCreateBuilding* task) {
     Point position;
 
@@ -4228,9 +4445,10 @@ bool TaskManageBuildings::BuildsGunTurrets() {
            Builder_IsBuildable(m_team, GUNTURRT);
 }
 
-/* Orders a gun turret beside a planned building whose ring holds a cell that no gun turret or missile launcher of the
- * team reaches, built or planned. The new turret and the planned ones that reach the building take the building's rank
- * where that is the more urgent one, so that the turret stands before or with the building.
+/* Orders a gun turret beside a planned building whose ring holds a defense site that wants one: no gun turret or
+ * missile launcher of the team reaches it, built or planned, and a turret there would not stand idle. The new turret
+ * and the planned ones that reach the building take the building's rank where that is the more urgent one, so that the
+ * turret stands before or with the building.
  */
 void TaskManageBuildings::OrderPointDefense(TaskCreateBuilding& building, uint16_t task_priority) {
     if (BuildsGunTurrets() &&
@@ -4275,8 +4493,9 @@ void TaskManageBuildings::OrderPointDefense(TaskCreateBuilding& building, uint16
     }
 }
 
-/* Finds the defense site that wants a turret of the type most, the one nearest to the team's target among equals. With
- * the bounds of a building given, standing or planned, only that building's ring is searched.
+/* Finds the defense site that wants a turret of the type most; among equals the one least behind the front of its base,
+ * then the one nearest to the team's target. No site wants a turret that would stand idle there. With the bounds of a
+ * building given, standing or planned, only that building's ring is searched.
  */
 bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuilding* task, Point& site, int32_t value,
                                           uint16_t task_priority, const Rect* building) {
@@ -4295,6 +4514,8 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
         int32_t best_access_map_value = 1;
         int32_t distance;
         int32_t minimum_distance{INT32_MAX};
+        std::vector<int32_t> depths;
+        int32_t best_depth{INT32_MAX};
 
         MouseEvent::ProcessInput();
 
@@ -4323,18 +4544,24 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
             ClearDefenseSites(access_map, ANTIMSSL, task, task_priority);
         }
 
+        ClearIdleDefenseSites(construction_map, access_map, unit_type, task, building, depths);
+
         for (location.x = 1; location.x < ResourceManager_MapSize.x - 1; ++location.x) {
             for (location.y = 1; location.y < ResourceManager_MapSize.y - 1; ++location.y) {
                 access_map_value = access_map(location.x, location.y);
 
                 if (access_map_value >= best_access_map_value && construction_map[location.x][location.y] < AREA_FREE) {
+                    const int32_t depth = depths[location.y * ResourceManager_MapSize.x + location.x];
+
                     distance = Access_GetApproximateDistance(location, target_location);
 
-                    if (!is_site_found || access_map_value > best_access_map_value || distance < minimum_distance) {
+                    if (!is_site_found || access_map_value > best_access_map_value || depth < best_depth ||
+                        (depth == best_depth && distance < minimum_distance)) {
                         if (IsSafeSite(construction_map, location, unit_type)) {
                             is_site_found = true;
                             site = location;
                             minimum_distance = distance;
+                            best_depth = depth;
                             best_access_map_value = access_map_value;
                         }
                     }
@@ -4344,6 +4571,10 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
 
         if (is_site_found) {
             Rect bounds;
+
+            if (best_depth >= 0) {
+                AILOG_LOG(log, "Site [{},{}] lies {} cells behind the front.", site.x + 1, site.y + 1, best_depth);
+            }
 
             rect_init(&bounds, site.x, site.y, site.x + 1, site.y + 1);
 

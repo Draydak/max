@@ -64,7 +64,7 @@ static int32_t BaseCircles_GetBlock(const BaseCircleMember& member) {
     return block_y * ((ResourceManager_MapSize.x + BaseCircles_BlockSize - 1) / BaseCircles_BlockSize) + block_x;
 }
 
-static int64_t BaseCircles_CeilSqrt(int64_t value) {
+int64_t BaseCircles_CeilSqrt(int64_t value) {
     int64_t root = static_cast<int64_t>(std::sqrt(static_cast<double>(value)));
 
     while (root * root < value) {
