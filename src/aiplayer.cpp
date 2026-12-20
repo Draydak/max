@@ -4557,6 +4557,10 @@ int32_t AiPlayer::GetEnemyReach(ResourceID unit_type) {
     return result;
 }
 
+/* From Master up, the turret or radar upgrades itself, as a player's upgrade button does, when its complex holds the
+ * cost besides the upgrades that the units of the complex have ordered and not yet carried out. Below Master, a Storage
+ * Unit of the complex upgrades it once the complex's raw material fills three quarters of its storage.
+ */
 void AiPlayer_UpgradeStationaryUnit(UnitInfo* unit) {
     Complex* complex = unit->GetComplex();
 
@@ -4566,7 +4570,26 @@ void AiPlayer_UpgradeStationaryUnit(UnitInfo* unit) {
 
         complex->GetCargoInfo(materials, capacity);
 
-        if (materials.raw >= ((capacity.raw * 3) / 4)) {
+        if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_MASTER) {
+            int32_t cost = unit->GetUpgradeCost();
+
+            for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+                 it != it_end; ++it) {
+                if ((*it).GetComplex() == complex && (*it).GetOrder() == ORDER_UPGRADE && (*it).GetParent()) {
+                    cost += (*it).GetParent()->GetUpgradeCost();
+                }
+            }
+
+            if (materials.raw >= cost && UnitsManager_IsValidPartner(unit, unit, ORDER_UPGRADE)) {
+                AILOG(log, "Upgrade {} at [{},{}] for {} raw material.",
+                      ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), unit->grid_x + 1,
+                      unit->grid_y + 1, unit->GetUpgradeCost());
+
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_INIT,
+                                         {.parent = unit});
+            }
+
+        } else if (materials.raw >= ((capacity.raw * 3) / 4)) {
             for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
                  it != it_end; ++it) {
                 if ((*it).GetComplex() == complex && (*it).GetUnitType() == ADUMP) {
