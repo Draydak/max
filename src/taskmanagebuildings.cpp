@@ -21,6 +21,8 @@
 
 #include "taskmanagebuildings.hpp"
 
+#include <algorithm>
+
 #include "access.hpp"
 #include "accessmap.hpp"
 #include "ailog.hpp"
@@ -65,7 +67,8 @@ enum AreaMapMarkers {
 
 /* How a site ranks for a building that needs land access. Every land site ranks above every water site, and a repair
  * shop's land site ranks higher inside its base margin and higher still at its spacing too. A water site, and any site
- * of a building without the land rule, has to keep the base margin and the spacing.
+ * of a building without the land rule, has to keep the base margin and the spacing. A site with a way out, of a
+ * building that keeps one, ranks SITE_RANK_WAY_OUT above the same site without one.
  */
 enum SiteRanks {
     SITE_RANK_NONE = -1,
@@ -74,6 +77,7 @@ enum SiteRanks {
     SITE_RANK_LAND_SPACED,
     SITE_RANK_LAND_NEAR_BASE,
     SITE_RANK_LAND_BEST,
+    SITE_RANK_WAY_OUT,
 };
 
 enum ConnectionMapMarkers {
@@ -105,6 +109,11 @@ static constexpr int32_t TaskManageBuildings_ShopBaseMargin{3};
  */
 static constexpr int32_t TaskManageBuildings_StationCapacity{16};
 
+/* A sea is a water region of the terrain that holds at least this part of the map's cells, a 64th; a smaller one is a
+ * pond. A building whose units cannot pass land opens on a sea.
+ */
+static constexpr int32_t TaskManageBuildings_SeaShare{64};
+
 static bool TaskManageBuildings_IsMining(UnitInfo& unit, Complex* complex);
 static uint8_t* TaskManageBuildings_GetMining(UnitInfo& station, int32_t cargo_type);
 static int32_t TaskManageBuildings_GetMiningMax(UnitInfo& station, int32_t cargo_type);
@@ -120,7 +129,14 @@ static bool TaskManageBuildings_IsLandSite(uint16_t** construction_map, Resource
 static bool TaskManageBuildings_NeedsDefense(ResourceID unit_type);
 static bool TaskManageBuildings_IsInRange(Point position, int32_t range, const Rect& bounds);
 static Rect TaskManageBuildings_GetShopRing(const Rect& bounds);
-static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds);
+static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds, uint8_t value = 1);
+static uint8_t TaskManageBuildings_GetWaySurfaces(uint16_t team, ResourceID unit_type);
+static void TaskManageBuildings_FindOpenSteps(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                              const std::vector<BaseCircle>& bases, std::vector<uint16_t>& steps);
+static void TaskManageBuildings_FindSeas(uint8_t way_surfaces, std::vector<uint8_t>& seas);
+static bool TaskManageBuildings_MarkWay(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                        const std::vector<uint16_t>& steps, const Rect& bounds,
+                                        std::vector<uint8_t>& ways);
 static int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base);
 static int32_t TaskManageBuildings_GetZoneDistance(Point site, const std::vector<Point>& zones);
 static void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks,
@@ -338,7 +354,7 @@ int32_t TaskManageBuildings_GetZoneDistance(Point site, const std::vector<Point>
     return result;
 }
 
-void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds) {
+void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds, uint8_t value) {
     const int32_t ulx = std::max(0, bounds.ulx);
     const int32_t uly = std::max(0, bounds.uly);
     const int32_t lrx = std::min(static_cast<int32_t>(ResourceManager_MapSize.x), bounds.lrx);
@@ -346,9 +362,196 @@ void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& boun
 
     for (int32_t x = ulx; x < lrx; ++x) {
         for (int32_t y = uly; y < lry; ++y) {
-            cells[y * ResourceManager_MapSize.x + x] = 1;
+            cells[y * ResourceManager_MapSize.x + x] = value;
         }
     }
+}
+
+/* The surfaces that all units leaving or reaching the building over the ground pass: those of the units a factory
+ * makes, aircraft aside, or a repair shop's own, as land units come to the land shops, sea units to the dock and supply
+ * trucks and repair units to the landing pad. None for the hangar, which only aircraft reach, and for the other
+ * buildings.
+ */
+uint8_t TaskManageBuildings_GetWaySurfaces(uint16_t team, ResourceID unit_type) {
+    const auto& unit = ResourceManager_GetUnit(unit_type);
+    uint8_t result = SURFACE_TYPE_NONE;
+
+    if (TaskManageBuildings_IsRepairShop(unit_type)) {
+        if (unit_type != HANGAR) {
+            result = unit.GetLandType();
+        }
+
+    } else {
+        uint8_t surfaces = SURFACE_TYPE_LAND | SURFACE_TYPE_WATER | SURFACE_TYPE_COAST;
+        bool is_found = false;
+
+        for (const auto buildable_type : Builder_GetBuildableUnits(team, unit_type)) {
+            const auto& buildable = ResourceManager_GetUnit(buildable_type);
+
+            if (buildable.GetFlags() & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT)) {
+                surfaces &= buildable.GetLandType();
+                is_found = true;
+            }
+        }
+
+        if (is_found) {
+            result = surfaces ? surfaces : unit.GetLandType();
+        }
+    }
+
+    return result;
+}
+
+/* The steps from each cell to the nearest open cell for units that pass the way surfaces, UINT16_MAX where they reach
+ * none. A cell is open to them outside the base circles.
+ */
+void TaskManageBuildings_FindOpenSteps(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                       const std::vector<BaseCircle>& bases, std::vector<uint16_t>& steps) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    std::vector<int32_t> cells;
+
+    steps.assign(map_width * map_height, UINT16_MAX);
+
+    for (int32_t y = 0; y < map_height; ++y) {
+        for (int32_t x = 0; x < map_width; ++x) {
+            if (surfaces[y * map_width + x] & way_surfaces) {
+                bool is_open = true;
+
+                for (uint32_t i = 0; i < bases.size() && is_open; ++i) {
+                    const int32_t distance_x = x - bases[i].center.x;
+                    const int32_t distance_y = y - bases[i].center.y;
+
+                    is_open = distance_x * distance_x + distance_y * distance_y > bases[i].radius * bases[i].radius;
+                }
+
+                if (is_open) {
+                    steps[y * map_width + x] = 0;
+                    cells.push_back(y * map_width + x);
+                }
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < cells.size(); ++i) {
+        const int32_t x = cells[i] % map_width;
+        const int32_t y = cells[i] / map_width;
+
+        for (int32_t direction = 0; direction < 8; ++direction) {
+            const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+            const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+            if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                (surfaces[next_y * map_width + next_x] & way_surfaces) &&
+                steps[next_y * map_width + next_x] == UINT16_MAX) {
+                steps[next_y * map_width + next_x] = steps[cells[i]] + 1;
+                cells.push_back(next_y * map_width + next_x);
+            }
+        }
+    }
+}
+
+/* Marks the cells of the terrain's seas for units that pass the way surfaces.
+ */
+void TaskManageBuildings_FindSeas(uint8_t way_surfaces, std::vector<uint8_t>& seas) {
+    const World* world = ResourceManager_GetActiveWorld();
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    std::vector<uint8_t> is_visited(map_width * map_height, 0);
+    std::vector<int32_t> cells;
+
+    seas.assign(map_width * map_height, 0);
+
+    for (int32_t start = 0; start < map_width * map_height; ++start) {
+        if (!is_visited[start] && (world->GetSurfaceType(start % map_width, start / map_width) & way_surfaces)) {
+            is_visited[start] = 1;
+            cells.assign(1, start);
+
+            for (uint32_t i = 0; i < cells.size(); ++i) {
+                const int32_t x = cells[i] % map_width;
+                const int32_t y = cells[i] / map_width;
+
+                for (int32_t direction = 0; direction < 8; ++direction) {
+                    const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+                    const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+                    if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                        !is_visited[next_y * map_width + next_x] &&
+                        (world->GetSurfaceType(next_x, next_y) & way_surfaces)) {
+                        is_visited[next_y * map_width + next_x] = 1;
+                        cells.push_back(next_y * map_width + next_x);
+                    }
+                }
+            }
+
+            if (static_cast<int32_t>(cells.size()) * TaskManageBuildings_SeaShare >= map_width * map_height) {
+                for (const int32_t cell : cells) {
+                    seas[cell] = 1;
+                }
+            }
+        }
+    }
+}
+
+/* Marks the way out of the building in the bounds: from its ring cell with the fewest steps to an open cell, each step
+ * to a cell one step nearer. False if no ring cell leads to one; the first ring cell open to its units then stays its
+ * exit.
+ */
+bool TaskManageBuildings_MarkWay(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                 const std::vector<uint16_t>& steps, const Rect& bounds, std::vector<uint8_t>& ways) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    int32_t cell = -1;
+    int32_t exit = -1;
+
+    for (int32_t x = std::max(0, bounds.ulx - 1); x <= std::min(map_width - 1, bounds.lrx); ++x) {
+        for (int32_t y = std::max(0, bounds.uly - 1); y <= std::min(map_height - 1, bounds.lry); ++y) {
+            if (x < bounds.ulx || x >= bounds.lrx || y < bounds.uly || y >= bounds.lry) {
+                if (steps[y * map_width + x] != UINT16_MAX && (cell < 0 || steps[y * map_width + x] < steps[cell])) {
+                    cell = y * map_width + x;
+                }
+
+                if (exit < 0 && (surfaces[y * map_width + x] & way_surfaces)) {
+                    exit = y * map_width + x;
+                }
+            }
+        }
+    }
+
+    const bool result = cell >= 0;
+
+    if (!result && exit >= 0) {
+        ways[exit] = 1;
+    }
+
+    if (result) {
+        ways[cell] = 1;
+
+        while (steps[cell] > 0) {
+            const int32_t x = cell % map_width;
+            const int32_t y = cell / map_width;
+            int32_t next = -1;
+
+            for (int32_t direction = 0; direction < 8 && next < 0; ++direction) {
+                const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+                const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+                if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                    steps[next_y * map_width + next_x] == steps[cell] - 1) {
+                    next = next_y * map_width + next_x;
+                }
+            }
+
+#if !defined(NDEBUG)
+            SDL_assert(next >= 0);
+#endif /* !defined(NDEBUG) */
+
+            cell = next;
+            ways[cell] = 1;
+        }
+    }
+
+    return result;
 }
 
 /* Gives the building in the bounds and the planned connectors and unconnected built squares that join it the priority,
@@ -798,20 +1001,6 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
         }
     }
 
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-         ++it) {
-        if ((*it).team == m_team &&
-            ((*it).GetUnitType() == BARRACKS || (*it).GetUnitType() == DEPOT || (*it).GetUnitType() == DOCK ||
-             (*it).GetUnitType() == TRAINHAL || (*it).GetUnitType() == LIGHTPLT || (*it).GetUnitType() == LANDPLT ||
-             (*it).GetUnitType() == SHIPYARD)) {
-            Rect bounds;
-
-            (*it).GetBounds(&bounds);
-
-            ClearPathways(construction_map, bounds, unit_size);
-        }
-    }
-
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
         if (it->Get() != task && (*it).GetUnitType() != CNCT_4W && (*it).GetUnitType() != BRIDGE &&
             (*it).GetUnitType() != WTRPLTFM && (*it).HasCommittedToSite()) {
@@ -822,6 +1011,211 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
             ClearPathways(construction_map, bounds, unit_size);
         }
     }
+}
+
+/* The surfaces that each cell offers the team's land and sea units by what the team knows: the terrain's, land on a
+ * water platform, built or planned, land and water under a bridge, and none under a building, built or planned other
+ * than the task's, a build site or a mine of another team that the team has detected.
+ */
+void TaskManageBuildings::FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task) {
+    const World* world = ResourceManager_GetActiveWorld();
+    const int32_t map_width = ResourceManager_MapSize.x;
+    SmartList<UnitInfo>* const lists[] = {&UnitsManager_StationaryUnits, &UnitsManager_GroundCoverUnits};
+
+    surfaces.resize(map_width * ResourceManager_MapSize.y);
+
+    for (int32_t x = 0; x < map_width; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            surfaces[y * map_width + x] = world->GetSurfaceType(x, y);
+        }
+    }
+
+    for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == m_team || (*it).IsVisibleToTeam(m_team) || (*it).IsDetectedByTeam(m_team)) {
+            if ((*it).GetUnitType() == BRIDGE) {
+                surfaces[(*it).grid_y * map_width + (*it).grid_x] = SURFACE_TYPE_LAND | SURFACE_TYPE_WATER;
+
+            } else if ((*it).GetUnitType() == WTRPLTFM) {
+                surfaces[(*it).grid_y * map_width + (*it).grid_x] = SURFACE_TYPE_LAND;
+            }
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if (it->Get() != task && (*it).GetUnitType() == WTRPLTFM) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            TaskManageBuildings_MarkCells(surfaces, bounds, SURFACE_TYPE_LAND);
+        }
+    }
+
+    for (SmartList<UnitInfo>* const list : lists) {
+        for (auto it = list->Begin(), it_end = list->End(); it != it_end; ++it) {
+            if (((*it).team == m_team || (*it).IsVisibleToTeam(m_team) || (*it).IsDetectedByTeam(m_team)) &&
+                Access_IsBlockingStationaryUnit(*it, m_team)) {
+                Rect bounds;
+
+                (*it).GetBounds(&bounds);
+
+                TaskManageBuildings_MarkCells(surfaces, bounds, SURFACE_TYPE_NONE);
+            }
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        const ResourceID unit_type = (*it).GetUnitType();
+
+        if (it->Get() != task && unit_type != CNCT_4W && unit_type != BRIDGE && unit_type != WTRPLTFM) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            TaskManageBuildings_MarkCells(surfaces, bounds, SURFACE_TYPE_NONE);
+        }
+    }
+}
+
+/* Plans the ways out of the team's factories and repair shops, built or planned other than the task's: from the ring
+ * cell nearest to an open cell the shortest way there, which no site takes. A building of the unit type keeps its own
+ * way out if it is one of them; the map then holds the steps on its surfaces, and the seas where its units cannot pass
+ * land.
+ */
+void TaskManageBuildings::FindWays(WayMap& way_map, ResourceID unit_type, TaskCreateBuilding* task) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    std::vector<int16_t> type_surfaces(UNIT_END, -1);
+    std::vector<ResourceID> buildings;
+    std::vector<Rect> building_bounds;
+    std::vector<uint8_t> surfaces;
+    std::vector<uint8_t> way_classes;
+
+    AILOG(log, "Find ways out.");
+
+    FindWaySurfaces(surfaces, task);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == m_team) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            buildings.push_back((*it).GetUnitType());
+            building_bounds.push_back(bounds);
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if (it->Get() != task) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            buildings.push_back((*it).GetUnitType());
+            building_bounds.push_back(bounds);
+        }
+    }
+
+    buildings.push_back(unit_type);
+
+    for (const ResourceID building : buildings) {
+        if (type_surfaces[building] < 0) {
+            const uint8_t way_class = TaskManageBuildings_GetWaySurfaces(m_team, building);
+
+            type_surfaces[building] = way_class;
+
+            if (way_class != SURFACE_TYPE_NONE &&
+                std::find(way_classes.begin(), way_classes.end(), way_class) == way_classes.end()) {
+                way_classes.push_back(way_class);
+            }
+        }
+    }
+
+    buildings.pop_back();
+
+    way_map.ways.assign(map_width * ResourceManager_MapSize.y, 0);
+    way_map.surfaces = static_cast<uint8_t>(type_surfaces[unit_type]);
+    way_map.steps.clear();
+    way_map.seas.clear();
+
+    for (const uint8_t way_class : way_classes) {
+        std::vector<uint16_t> steps;
+
+        TaskManageBuildings_FindOpenSteps(surfaces, way_class, AiPlayer_Teams[m_team].GetOwnBases(), steps);
+
+        for (uint32_t i = 0; i < buildings.size(); ++i) {
+            if (type_surfaces[buildings[i]] == way_class &&
+                !TaskManageBuildings_MarkWay(surfaces, way_class, steps, building_bounds[i], way_map.ways)) {
+                AILOG_LOG(log, "{} at [{},{}] has no way out.",
+                          ResourceManager_GetUnit(buildings[i]).GetSingularName().data(), building_bounds[i].ulx + 1,
+                          building_bounds[i].uly + 1);
+            }
+        }
+
+        if (way_class == way_map.surfaces) {
+            way_map.steps = std::move(steps);
+        }
+    }
+
+    if (way_map.surfaces != SURFACE_TYPE_NONE && !(way_map.surfaces & SURFACE_TYPE_LAND)) {
+        TaskManageBuildings_FindSeas(way_map.surfaces, way_map.seas);
+    }
+}
+
+/* No site takes a cell of a way out, which stays passable ground for the exit checks.
+ */
+void TaskManageBuildings::MarkWays(uint16_t** construction_map, const WayMap& way_map) {
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (way_map.ways[y * ResourceManager_MapSize.x + x] && construction_map[x][y] < AREA_PATHWAY) {
+                construction_map[x][y] = AREA_PATHWAY;
+            }
+        }
+    }
+}
+
+/* Whether the building of the way map, of the size at the site, keeps a way out: a ring cell, by a sea if asked, from
+ * which the steps lead to an open cell without passing the site.
+ */
+bool TaskManageBuildings::HasWayOut(const WayMap& way_map, Point site, int32_t unit_size, bool needs_sea) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    bool result = false;
+
+    for (int32_t x = std::max(0, site.x - 1); x <= std::min(map_width - 1, site.x + unit_size) && !result; ++x) {
+        for (int32_t y = std::max(0, site.y - 1); y <= std::min(map_height - 1, site.y + unit_size) && !result; ++y) {
+            int32_t cell = y * map_width + x;
+
+            if ((x < site.x || x >= site.x + unit_size || y < site.y || y >= site.y + unit_size) &&
+                way_map.steps[cell] != UINT16_MAX && (!needs_sea || way_map.seas[cell])) {
+                while (cell >= 0 && way_map.steps[cell] > 0) {
+                    const int32_t cell_x = cell % map_width;
+                    const int32_t cell_y = cell / map_width;
+                    int32_t next = -1;
+
+                    for (int32_t direction = 0; direction < 8 && next < 0; ++direction) {
+                        const int32_t next_x = cell_x + DIRECTION_OFFSETS[direction].x;
+                        const int32_t next_y = cell_y + DIRECTION_OFFSETS[direction].y;
+
+                        if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                            (next_x < site.x || next_x >= site.x + unit_size || next_y < site.y ||
+                             next_y >= site.y + unit_size) &&
+                            way_map.steps[next_y * map_width + next_x] == way_map.steps[cell] - 1) {
+                            next = next_y * map_width + next_x;
+                        }
+                    }
+
+                    cell = next;
+                }
+
+                result = cell >= 0;
+            }
+        }
+    }
+
+    return result;
 }
 
 /* The team's repair shops, built or planned, other than the task's own. A planned shop counts before its builder sets
@@ -1408,10 +1802,12 @@ bool TaskManageBuildings::IsSafeSite(uint16_t** construction_map, Point site, Re
 }
 
 /* The rank of a site, SITE_RANK_NONE if it breaks a rule it has to keep. Only a land site of a building that needs
- * land access may break the base margin or the spacing of a repair shop, as it still ranks above every water site.
+ * land access may break the base margin or the spacing of a repair shop, as it still ranks above every water site. A
+ * building that keeps a way out ranks a site with one higher, and one whose units cannot pass land takes only a site
+ * with a way out to a sea.
  */
 int32_t TaskManageBuildings::GetSiteRank(uint16_t** construction_map, ResourceID unit_type, Point site,
-                                         const ShopSite* shop_site, bool needs_land_access) {
+                                         const ShopSite* shop_site, bool needs_land_access, const WayMap& way_map) {
     const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
     const bool is_land_site =
         needs_land_access && TaskManageBuildings_IsLandSite(construction_map, unit_type, site, unit_size);
@@ -1434,6 +1830,17 @@ int32_t TaskManageBuildings::GetSiteRank(uint16_t** construction_map, ResourceID
         result = SITE_RANK_NONE;
     }
 
+    if (result != SITE_RANK_NONE && way_map.surfaces != SURFACE_TYPE_NONE) {
+        const bool needs_sea = !(way_map.surfaces & SURFACE_TYPE_LAND);
+
+        if (HasWayOut(way_map, site, unit_size, needs_sea)) {
+            result += SITE_RANK_WAY_OUT;
+
+        } else if (needs_sea) {
+            result = SITE_RANK_NONE;
+        }
+    }
+
     return result;
 }
 
@@ -1441,7 +1848,7 @@ int32_t TaskManageBuildings::GetSiteRank(uint16_t** construction_map, ResourceID
  * needs land access is drawn toward the front on land only.
  */
 bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID unit_type, Point& site,
-                                       const ShopSite* shop_site, bool needs_land_access) {
+                                       const ShopSite* shop_site, bool needs_land_access, const WayMap& way_map) {
     const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
     Point position;
     SiteFront front;
@@ -1460,11 +1867,12 @@ bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID u
         for (position.y = 0; position.y < ResourceManager_MapSize.y; ++position.y) {
             if (construction_map[position.x][position.y] < AREA_FREE) {
                 const int32_t site_rank =
-                    GetSiteRank(construction_map, unit_type, position, shop_site, needs_land_access);
+                    GetSiteRank(construction_map, unit_type, position, shop_site, needs_land_access, way_map);
 
                 if (site_rank >= best_site_rank && site_rank != SITE_RANK_NONE) {
-                    site_value = EvaluateSiteValue(construction_map, position, unit_type, front,
-                                                   !needs_land_access || site_rank >= SITE_RANK_LAND);
+                    site_value =
+                        EvaluateSiteValue(construction_map, position, unit_type, front,
+                                          !needs_land_access || site_rank % SITE_RANK_WAY_OUT >= SITE_RANK_LAND);
 
                     if ((!is_site_found || site_rank > best_site_rank || site_value > best_site_value) &&
                         IsSafeSite(construction_map, position, unit_type) &&
@@ -1484,7 +1892,12 @@ bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID u
                                                  "land outside the base margin", "land below its spacing", "land"};
 
         AILOG_LOG(log, "{} site [{},{}] is on {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
-                  site.x + 1, site.y + 1, rank_names[best_site_rank]);
+                  site.x + 1, site.y + 1, rank_names[best_site_rank % SITE_RANK_WAY_OUT]);
+    }
+
+    if (is_site_found && way_map.surfaces != SURFACE_TYPE_NONE) {
+        AILOG_LOG(log, "{} site [{},{}] has {} way out.", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
+                  site.x + 1, site.y + 1, (best_site_rank >= SITE_RANK_WAY_OUT) ? "a" : "no");
     }
 
     if (is_site_found) {
@@ -1541,9 +1954,13 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
         MarkBuildingAreas(construction_map, area_expanse, unit_size);
     }
 
+    WayMap way_map;
+
     ClearBuildingAreas(construction_map, task);
     ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
     MarkShopRings(construction_map, task);
+    FindWays(way_map, unit_type, task);
+    MarkWays(construction_map, way_map);
     LimitBlockSize(construction_map, unit_size);
 
     if (TaskManageBuildings_IsRepairShop(unit_type)) {
@@ -1560,7 +1977,7 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
         }
 
         result = EvaluateSite(construction_map, unit_type, site, &shop_site,
-                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority));
+                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority), way_map);
 
         if (result) {
             AILOG_LOG(log, "{} site [{},{}] keeps {} cells from {} shops of its type.",
@@ -1591,7 +2008,7 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
 
     } else {
         result = EvaluateSite(construction_map, unit_type, site, nullptr,
-                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority));
+                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority), way_map);
 
 #if !defined(NDEBUG)
         if (result && unit_type != MININGST) {
@@ -3726,6 +4143,7 @@ bool TaskManageBuildings::FindSiteForRadar(TaskCreateBuilding* task, Point& site
         int32_t access_map_value;
         int32_t best_access_map_value{INT32_MAX};
         std::vector<Shop> shops;
+        WayMap way_map;
 
         AILOG(log, "Find site for radar.");
 
@@ -3738,6 +4156,16 @@ bool TaskManageBuildings::FindSiteForRadar(TaskCreateBuilding* task, Point& site
 
             for (location.x = ring.ulx; location.x < ring.lrx; ++location.x) {
                 for (location.y = ring.uly; location.y < ring.lry; ++location.y) {
+                    access_map(location.x, location.y) = 0;
+                }
+            }
+        }
+
+        FindWays(way_map, RADAR, task);
+
+        for (location.x = 0; location.x < ResourceManager_MapSize.x; ++location.x) {
+            for (location.y = 0; location.y < ResourceManager_MapSize.y; ++location.y) {
+                if (way_map.ways[location.y * ResourceManager_MapSize.x + location.x]) {
                     access_map(location.x, location.y) = 0;
                 }
             }
@@ -3878,9 +4306,13 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
             MarkDefenseSites(construction_map, access_map, task, value);
         }
 
+        WayMap way_map;
+
         ClearBuildingAreas(construction_map, task);
         ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
         MarkShopRings(construction_map, task);
+        FindWays(way_map, unit_type, task);
+        MarkWays(construction_map, way_map);
         LimitBlockSize(construction_map, 1);
 
         MouseEvent::ProcessInput();

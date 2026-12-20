@@ -110,6 +110,17 @@ class TaskManageBuildings : public Task {
         int32_t limit;
     };
 
+    /* The ways out of the team's factories and repair shops that a site search keeps: the cells they take, and for
+     * the building whose site it seeks, the surfaces of its own way out, none if it keeps none, the steps from each
+     * cell to the nearest open cell on them, and the cells of a sea where its units cannot pass land.
+     */
+    struct WayMap {
+        std::vector<uint8_t> ways;
+        uint8_t surfaces;
+        std::vector<uint16_t> steps;
+        std::vector<uint8_t> seas;
+    };
+
     void FillMap(uint16_t** construction_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, int32_t fill_value);
     uint16_t** CreateMap();
     void DeleteMap(uint16_t** construction_map);
@@ -119,6 +130,10 @@ class TaskManageBuildings : public Task {
     void ClearPathways(uint16_t** construction_map, Rect bounds, int32_t unit_size);
     void ClearPlannedBuildings(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type,
                                uint16_t task_priority);
+    void FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task);
+    void FindWays(WayMap& way_map, ResourceID unit_type, TaskCreateBuilding* task);
+    static void MarkWays(uint16_t** construction_map, const WayMap& way_map);
+    static bool HasWayOut(const WayMap& way_map, Point site, int32_t unit_size, bool needs_sea);
     void FindShops(std::vector<Shop>& shops, TaskCreateBuilding* task);
     void MarkShopRings(uint16_t** construction_map, TaskCreateBuilding* task);
     void FindShopObstacles(ShopSite& shop_site, TaskCreateBuilding* task);
@@ -137,9 +152,9 @@ class TaskManageBuildings : public Task {
     bool IsViableMiningSite(uint16_t** construction_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry);
     bool IsSafeSite(uint16_t** construction_map, Point site, ResourceID unit_type);
     int32_t GetSiteRank(uint16_t** construction_map, ResourceID unit_type, Point site, const ShopSite* shop_site,
-                        bool needs_land_access);
+                        bool needs_land_access, const WayMap& way_map);
     bool EvaluateSite(uint16_t** construction_map, ResourceID unit_type, Point& site, const ShopSite* shop_site,
-                      bool needs_land_access);
+                      bool needs_land_access, const WayMap& way_map);
     bool FindSite(ResourceID unit_type, TaskCreateBuilding* task, Point& site, uint16_t task_priority);
     int32_t GetUnitCount(ResourceID unit_type, uint16_t task_priority);
     bool IsSupremeTeam(uint16_t team);
