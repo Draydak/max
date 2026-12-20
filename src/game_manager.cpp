@@ -297,7 +297,6 @@ static uint64_t GameManager_NotifyTimeout;
 static struct MenuFlic GameManager_Flic;
 static TextEdit* GameManager_TextEditUnitName;
 static char GameManager_UnitName[30];
-static uint8_t GameManager_ColorCycleStep;
 static bool GameManager_UpdateFlag;
 static uint64_t GameManager_MarkerColorUpdateTimestamp = 0;
 static bool GameManager_IsSurveyorSelected;
@@ -423,7 +422,6 @@ static void GameManager_ReportNewUnitsMessage(uint32_t* counts);
 static void GameManager_DrawProximityZones();
 static int32_t GameManager_UpdateProximityState(uint16_t team);
 static UnitInfo* GameManager_GetFirstRelevantUnit(uint16_t team);
-static void GameManager_ColorEffect(struct ColorCycleData* color_cycle_table);
 static bool GameManager_IsUnitNextToPosition(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
 static bool GameManager_IsInteractable(UnitInfo* unit);
 static void GameManager_DrawInfoDisplayRowIcons(uint8_t* buffer, int32_t full_width, int32_t width, int32_t height,
@@ -3215,54 +3213,6 @@ UnitInfo* GameManager_GetFirstRelevantUnit(uint16_t team) {
     }
 
     return unit;
-}
-
-void GameManager_ColorEffect(struct ColorCycleData* color_cycle_table) {
-    int32_t start_index;
-    int32_t end_index;
-    int32_t step_count;
-    Color* start_address;
-    Color* end_address;
-    Color rgb_color[3];
-
-    start_index = color_cycle_table->start_index;
-    end_index = color_cycle_table->end_index;
-
-    step_count = end_index - start_index;
-
-    start_address = &WindowManager_ColorPalette[start_index * 3];
-
-    if (step_count) {
-        if (color_cycle_table->rotate_direction) {
-            end_address = &WindowManager_ColorPalette[end_index * 3];
-
-            memcpy(rgb_color, end_address, 3);
-            memmove(&start_address[3], start_address, 3 * step_count);
-            memcpy(start_address, rgb_color, 3);
-
-        } else {
-            end_address = &WindowManager_ColorPalette[end_index * 3];
-
-            memcpy(rgb_color, start_address, 3);
-            memmove(start_address, &start_address[3], 3 * step_count);
-            memcpy(end_address, rgb_color, 3);
-        }
-
-    } else {
-        if (GameManager_ColorCycleStep <= 7) {
-            GameManager_ColorCycleStep = 63;
-
-        } else {
-            GameManager_ColorCycleStep /= 2;
-        }
-
-        start_address[1] = GameManager_ColorCycleStep;
-    }
-
-    for (int32_t i = start_index; i <= end_index; ++i) {
-        Color_SetSystemPaletteEntry(i, WindowManager_ColorPalette[i * 3 + 0], WindowManager_ColorPalette[i * 3 + 1],
-                                    WindowManager_ColorPalette[i * 3 + 2]);
-    }
 }
 
 bool GameManager_IsUnitNextToPosition(UnitInfo* unit, int32_t grid_x, int32_t grid_y) {
