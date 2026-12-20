@@ -294,6 +294,14 @@ void GNW_process_message(void) {
                 Remote_Deinit();
                 ResourceManager_ExitGame(EXIT_CODE_THANKS);
             } break;
+            /* the render device was reset or lost, and the picture is gone until it is made again */
+            case SDL_EVENT_RENDER_DEVICE_RESET:
+            case SDL_EVENT_RENDER_DEVICE_LOST: {
+                if (!Svga_RestoreRenderer(ev.type == SDL_EVENT_RENDER_DEVICE_LOST)) {
+                    Remote_Deinit();
+                    ResourceManager_ExitGame(EXIT_CODE_SCREEN_INIT_FAILED);
+                }
+            } break;
             /* application quit commands, SIGINT and SIGTERM end the game at once */
             case SDL_EVENT_QUIT: {
                 Remote_Deinit();

@@ -33,6 +33,8 @@
 
 static Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds);
 static void Svga_CorrectAspectRatio(SDL_DisplayMode* display_mode);
+static bool Svga_CreateRenderer(void);
+static bool Svga_CreateTexture(void);
 static void Svga_RefreshSystemPalette(bool force);
 
 /* the frame code reads and writes 32 bit 0xAARRGGBB pixels */
@@ -169,6 +171,78 @@ void Svga_CorrectAspectRatio(SDL_DisplayMode* display_mode) {
     Svga_ScreenWidth = static_cast<double>(Svga_ScreenHeight) * user_aspect_ratio + .9;
 }
 
+bool Svga_CreateRenderer(void) {
+    bool result;
+
+    sdlRenderer = SDL_CreateRenderer(sdlWindow, nullptr);
+
+    if (sdlRenderer) {
+        // Disable VSync to prevent blocking the game loop.
+        if (!SDL_SetRenderVSync(sdlRenderer, 0)) {
+            SDL_Log("SDL_SetRenderVSync failed: %s.", SDL_GetError());
+        }
+
+        if (!SDL_SetRenderLogicalPresentation(sdlRenderer, Svga_ScreenWidth, Svga_ScreenHeight,
+                                              SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
+            SDL_Log("SDL_SetRenderLogicalPresentation failed: %s.", SDL_GetError());
+        }
+
+        if (!SDL_SetRenderDrawColor(sdlRenderer, 0, 0, 0, SDL_ALPHA_OPAQUE)) {
+            SDL_Log("SDL_SetRenderDrawColor failed: %s.", SDL_GetError());
+        }
+
+        result = true;
+
+    } else {
+        SDL_Log("SDL_CreateRenderer failed: %s.", SDL_GetError());
+
+        result = false;
+    }
+
+    return result;
+}
+
+bool Svga_CreateTexture(void) {
+    bool result;
+
+    sdlTexture = SDL_CreateTexture(sdlRenderer, SVGA_FRAME_PIXEL_FORMAT, SDL_TEXTUREACCESS_STREAMING, Svga_ScreenWidth,
+                                   Svga_ScreenHeight);
+
+    if (sdlTexture) {
+        /* the frame is opaque */
+        if (!SDL_SetTextureBlendMode(sdlTexture, SDL_BLENDMODE_NONE)) {
+            SDL_Log("SDL_SetTextureBlendMode failed: %s.", SDL_GetError());
+        }
+
+        switch (Svga_ScaleQuality) {
+            case 0: {
+                SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_NEAREST);
+            } break;
+
+            case 1: {
+                SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_LINEAR);
+            } break;
+
+            case 2: {
+                SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_PIXELART);
+            } break;
+
+            default: {
+                // Linear/best quality will be set per-texture
+            } break;
+        }
+
+        result = true;
+
+    } else {
+        SDL_Log("SDL_CreateTexture failed: %s.", SDL_GetError());
+
+        result = false;
+    }
+
+    return result;
+}
+
 int32_t Svga_Init(void) {
     if (sdl_win_init_flag) {
         return 0;
@@ -182,19 +256,7 @@ int32_t Svga_Init(void) {
         SDL_Log("SDL_CreateWindow failed: %s.", SDL_GetError());
     }
 
-    if ((sdlRenderer = SDL_CreateRenderer(sdlWindow, nullptr)) == nullptr) {
-        SDL_Log("SDL_CreateRenderer failed: %s.", SDL_GetError());
-    }
-
-    // Disable VSync to prevent blocking the game loop.
-    if (!SDL_SetRenderVSync(sdlRenderer, 0)) {
-        SDL_Log("SDL_SetRenderVSync failed: %s.", SDL_GetError());
-    }
-
-    if (!SDL_SetRenderLogicalPresentation(sdlRenderer, Svga_ScreenWidth, Svga_ScreenHeight,
-                                          SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
-        SDL_Log("SDL_SetRenderLogicalPresentation failed: %s.", SDL_GetError());
-    }
+    Svga_CreateRenderer();
 
     sdlWindowSurface = SDL_CreateSurface(Svga_ScreenWidth, Svga_ScreenHeight, SVGA_FRAME_PIXEL_FORMAT);
     sdlPaletteSurface = SDL_CreateSurface(Svga_ScreenWidth, Svga_ScreenHeight, SDL_PIXELFORMAT_INDEX8);
@@ -205,31 +267,7 @@ int32_t Svga_Init(void) {
         SDL_DestroyPalette(palette);
     }
 
-    sdlTexture = SDL_CreateTexture(sdlRenderer, SVGA_FRAME_PIXEL_FORMAT, SDL_TEXTUREACCESS_STREAMING, Svga_ScreenWidth,
-                                   Svga_ScreenHeight);
-
-    /* the frame is opaque */
-    if (!SDL_SetTextureBlendMode(sdlTexture, SDL_BLENDMODE_NONE)) {
-        SDL_Log("SDL_SetTextureBlendMode failed: %s.", SDL_GetError());
-    }
-
-    switch (Svga_ScaleQuality) {
-        case 0: {
-            SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_NEAREST);
-        } break;
-
-        case 1: {
-            SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_LINEAR);
-        } break;
-
-        case 2: {
-            SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_PIXELART);
-        } break;
-
-        default: {
-            // Linear/best quality will be set per-texture
-        } break;
-    }
+    Svga_CreateTexture();
 
     scr_blit = &Svga_Blit;
 
@@ -237,10 +275,6 @@ int32_t Svga_Init(void) {
     scr_size.lry = Svga_ScreenHeight - 1;
     scr_size.ulx = 0;
     scr_size.uly = 0;
-
-    if (!SDL_SetRenderDrawColor(sdlRenderer, 0, 0, 0, SDL_ALPHA_OPAQUE)) {
-        SDL_Log("SDL_SetRenderDrawColor failed: %s.", SDL_GetError());
-    }
 
     if (!SDL_RenderClear(sdlRenderer)) {
         SDL_Log("SDL_RenderClear failed: %s.", SDL_GetError());
@@ -431,6 +465,43 @@ void Svga_BackgroundProcess(void) {
             SDL_Log("SDL_RenderPresent failed: %s.", SDL_GetError());
         }
     }
+}
+
+/* A reset of the render device frees the texture, and a loss frees the renderer as well. Both are made again, and the
+ * new texture gets the whole picture, which the window surface still holds.
+ */
+bool Svga_RestoreRenderer(bool device_lost) {
+    bool result;
+
+    if (sdlTexture) {
+        SDL_DestroyTexture(sdlTexture);
+        sdlTexture = nullptr;
+    }
+
+    if (device_lost) {
+        if (sdlRenderer) {
+            SDL_DestroyRenderer(sdlRenderer);
+            sdlRenderer = nullptr;
+        }
+
+        result = Svga_CreateRenderer();
+
+    } else {
+        result = true;
+    }
+
+    if (result) {
+        result = Svga_CreateTexture();
+    }
+
+    if (result) {
+        SDL_Rect bounds = {0, 0, sdlWindowSurface->w, sdlWindowSurface->h};
+
+        svga_stage_rgb_to_texture(&bounds);
+        svga_stage_render();
+    }
+
+    return result;
 }
 
 int32_t Svga_WarpMouse(int32_t logical_x, int32_t logical_y) {
