@@ -123,8 +123,8 @@ const std::string menu_research_factor_setting[RESEARCH_TOPIC_COUNT] = {"attack_
 void draw_menu_title(WindowInfo* window, const char* caption) {
     Text_SetFont(GNW_TEXT_FONT_5);
 
-    Text_TextBox(window->buffer, window->width, caption, WindowManager_ScaleUlx(window, 236),
-                 WindowManager_ScaleUly(window, 145), 172, 15, COLOR_GREEN, true, true);
+    Text_TextBox(window->buffer, window->width, caption, WindowManager_ScaleUlx(window, 242),
+                 WindowManager_ScaleUly(window, 143), 172, 15, COLOR_GREEN, true, true);
 }
 
 void menu_draw_menu_portrait_frame(WindowInfo* window) {
