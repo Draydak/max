@@ -619,17 +619,17 @@ int32_t OptionsMenu::ProcessKeyPress(int32_t key) {
                         SetVolume(i, AUDIO_TYPE_VOICE, last_value);
                     } else if (strcmp(setting_key.c_str(), "movie_level") == 0) {
                         SetVolume(i, OPTIONS_AUDIO_TYPE_NONE, last_value);
-                    } else if (strcmp(setting_key.c_str(), "disable_music") == 0) {
-                        ResourceManager_GetSettings()->SetNumericValue("disable_music", last_value);
-                        ResourceManager_GetSoundManager().HaltMusicPlayback(last_value);
-                    } else if (strcmp(setting_key.c_str(), "disable_fx") == 0) {
-                        ResourceManager_GetSettings()->SetNumericValue("disable_fx", last_value);
-                        ResourceManager_GetSoundManager().HaltSfxPlayback(last_value);
-                    } else if (strcmp(setting_key.c_str(), "disable_voice") == 0) {
-                        ResourceManager_GetSettings()->SetNumericValue("disable_voice", last_value);
-                        ResourceManager_GetSoundManager().HaltVoicePlayback(last_value);
-                    } else if (strcmp(setting_key.c_str(), "disable_movie") == 0) {
-                        ResourceManager_GetSettings()->SetNumericValue("disable_movie", last_value);
+                    } else if (options_menu_buttons[i].type == OPTIONS_TYPE_CHECKBOX) {
+                        // only a switch whose click wrote its setting has a new state
+                        ResourceManager_GetSettings()->SetNumericValue(setting_key, last_value);
+
+                        if (strcmp(setting_key.c_str(), "disable_music") == 0) {
+                            ResourceManager_GetSoundManager().HaltMusicPlayback(last_value);
+                        } else if (strcmp(setting_key.c_str(), "disable_fx") == 0) {
+                            ResourceManager_GetSoundManager().HaltSfxPlayback(last_value);
+                        } else if (strcmp(setting_key.c_str(), "disable_voice") == 0) {
+                            ResourceManager_GetSoundManager().HaltVoicePlayback(last_value);
+                        }
                     }
                 }
             }
