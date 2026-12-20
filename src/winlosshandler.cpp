@@ -25,7 +25,7 @@
 
 WinLossHandler::WinLossHandler() {}
 
-WinLossHandler::~WinLossHandler() {}
+WinLossHandler::~WinLossHandler() { Scripter::DestroyContext(m_interpreter); }
 
 bool WinLossHandler::LoadScript(const Mission& mission) {
     bool result;

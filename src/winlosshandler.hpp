@@ -33,6 +33,8 @@ class WinLossHandler {
 
 public:
     WinLossHandler();
+    WinLossHandler(const WinLossHandler&) = delete;
+    WinLossHandler& operator=(const WinLossHandler&) = delete;
     virtual ~WinLossHandler();
 
     [[nodiscard]] bool LoadScript(const Mission& mission);
