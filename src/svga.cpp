@@ -238,6 +238,10 @@ int32_t Svga_Init(void) {
     scr_size.ulx = 0;
     scr_size.uly = 0;
 
+    if (!SDL_SetRenderDrawColor(sdlRenderer, 0, 0, 0, SDL_ALPHA_OPAQUE)) {
+        SDL_Log("SDL_SetRenderDrawColor failed: %s.", SDL_GetError());
+    }
+
     if (!SDL_RenderClear(sdlRenderer)) {
         SDL_Log("SDL_RenderClear failed: %s.", SDL_GetError());
     }
@@ -412,6 +416,11 @@ void Svga_BackgroundProcess(void) {
     if (should_present) {
         Svga_BackgroundTimer = timer_get();
         Svga_RenderDirty = false;
+
+        // a present leaves the window's buffer invalid, and the clear also blacks the borders beside the picture
+        if (!SDL_RenderClear(sdlRenderer)) {
+            SDL_Log("SDL_RenderClear failed: %s.", SDL_GetError());
+        }
 
         // Ensure the current texture state is rendered before presenting
         if (!SDL_RenderTexture(sdlRenderer, sdlTexture, nullptr, nullptr)) {
