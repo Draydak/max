@@ -187,6 +187,7 @@ void Scrollbar::RefreshScreen() {
     WindowInfo win;
     int32_t capacity;
     uint8_t* buffer;
+    Rect r;
 
     window->FillWindowInfo(&win);
 
@@ -201,14 +202,14 @@ void Scrollbar::RefreshScreen() {
     buffer = &win.buffer[xfer_slider->GetULX() + xfer_slider->GetULY() * win.width];
 
     if (scrollbar_type) {
-        if (capacity) {
+        if (capacity > 0) {
             capacity = ((value - zero_offset) * xfer_slider->GetHeight()) / capacity;
         }
 
         buffer = &buffer[win.width * (xfer_slider->GetHeight() - capacity)];
         LoadVerticalBar(buffer, win.width, capacity, xfer_slider->GetWidth(), material_bar);
     } else {
-        if (capacity) {
+        if (capacity > 0) {
             capacity = ((value - zero_offset) * xfer_slider->GetWidth()) / capacity;
         }
 
@@ -217,7 +218,6 @@ void Scrollbar::RefreshScreen() {
 
     if (scaling_factor) {
         char text[20];
-        Rect r;
 
         sprintf(text, "%i", scaling_factor * value);
 
@@ -228,22 +228,22 @@ void Scrollbar::RefreshScreen() {
         buffer = &buffer[((xfer_amount_background->GetHeight() - Text_GetHeight()) / 2) * win.width];
         buffer = &buffer[(xfer_amount_background->GetWidth() - Text_GetWidth(text)) / 2];
         Text_Blit(buffer, text, Text_GetWidth(text), win.width, 0xFF);
+    }
 
-        r.ulx = xfer_slider->GetULX();
-        r.uly = xfer_slider->GetULY();
-        r.lrx = xfer_slider->GetULX() + xfer_slider->GetWidth();
-        r.lry = xfer_slider->GetULY() + xfer_slider->GetHeight();
+    r.ulx = xfer_slider->GetULX();
+    r.uly = xfer_slider->GetULY();
+    r.lrx = xfer_slider->GetULX() + xfer_slider->GetWidth();
+    r.lry = xfer_slider->GetULY() + xfer_slider->GetHeight();
+
+    win_draw_rect(win.id, &r);
+
+    if (xfer_amount_background) {
+        r.ulx = xfer_amount_background->GetULX();
+        r.uly = xfer_amount_background->GetULY();
+        r.lrx = xfer_amount_background->GetULX() + xfer_amount_background->GetWidth();
+        r.lry = xfer_amount_background->GetULY() + xfer_amount_background->GetHeight();
 
         win_draw_rect(win.id, &r);
-
-        if (xfer_amount_background) {
-            r.ulx = xfer_amount_background->GetULX();
-            r.uly = xfer_amount_background->GetULY();
-            r.lrx = xfer_amount_background->GetULX() + xfer_slider->GetWidth();
-            r.lry = xfer_amount_background->GetULY() + xfer_slider->GetHeight();
-
-            win_draw_rect(win.id, &r);
-        }
     }
 }
 
