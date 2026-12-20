@@ -1169,33 +1169,25 @@ int32_t FactoryBuildMenu::GetTurnsToBuild(ResourceID unit_type) {
 
 void FactoryBuildMenu::Build() {
     const char* const BuildMenu_EventStrings_Available2[] = {_(c4e7), _(803c), _(3346)};
-    SmartObjectArray<ResourceID> build_list = unit->GetBuildList();
 
-    build_list->Clear();
+    unit->SetBuildList(build_queue);
 
-    for (uint32_t i = 0; i < build_queue->GetCount(); ++i) {
-        build_list.PushBack(build_queue[i]);
-    }
-
-    if (build_list->GetCount()) {
+    if (build_queue->GetCount()) {
         SmartString string;
-        ResourceID unit_type = *build_list[0];
+        const ResourceID unit_type = *build_queue[0];
         const auto& base_unit = ResourceManager_GetUnit(unit_type);
 
         event_click_cancel = true;
         event_success = true;
 
-        unit->build_time = GetTurnsToBuild(unit_type);
-
         unit->SetBuildRate(build_rate);
+        unit->BuildOrder(ORDER_REQUEST_COMMAND, {});
 
         string.Sprintf(250, BuildMenu_EventStrings_Available2[base_unit.GetGender()],
                        base_unit.GetSingularName().data(), UnitsManager_TeamInfo[unit->team].unit_counters[unit_type],
                        (unit->build_time + build_rate - 1) / build_rate);
 
         MessageManager_DrawMessage(string.GetCStr(), MESSAGE_BOX_NOTICE, unit, Point(unit->grid_x, unit->grid_y));
-
-        unit->BuildOrder(ORDER_REQUEST_COMMAND, {});
 
     } else {
         UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);

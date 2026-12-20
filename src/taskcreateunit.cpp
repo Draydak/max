@@ -298,7 +298,7 @@ void TaskCreateUnit::WaitForMaterials() {
             }
 
             {
-                SmartObjectArray<ResourceID> build_list = builder->GetBuildList();
+                SmartObjectArray<ResourceID> build_list;
 
                 op_state = CREATE_UNIT_STATE_BUILDING;
 
@@ -310,9 +310,9 @@ void TaskCreateUnit::WaitForMaterials() {
                     builder->SetBuildRate(1);
                 }
 
-                build_list.Clear();
                 build_list.PushBack(&unit_type);
 
+                builder->SetBuildList(build_list);
                 builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
             }
         }

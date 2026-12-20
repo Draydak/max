@@ -490,6 +490,7 @@ public:
     int32_t GetNormalRateBuildCost() const;
     int32_t GetUpgradeCost() const;
     SmartObjectArray<ResourceID> GetBuildList();
+    void SetBuildList(const SmartObjectArray<ResourceID>& units);
     ResourceID GetConstructedUnitType() const;
     void CancelBuilding();
     bool HasUpgradeableAttributes() const;

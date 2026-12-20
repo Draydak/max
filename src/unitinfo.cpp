@@ -1452,8 +1452,8 @@ void UnitInfo::BuildOrder(const OrderRequest request, const OrderContext& contex
     ORDER_LOG_ISSUER();
     ORDER_LOG_BUILD_ORDER(this);
 
-    // a stopped or starved build goes on with the turns left, any other build starts its first unit anew
-    if (!IsBuildSuspended()) {
+    // a factory goes on with the turns left of the unit in progress, any other build starts its first unit anew
+    if (!(flags & STATIONARY) || build_time == 0) {
         build_time = BuildMenu_GetTurnsToBuild(GetConstructedUnitType(), team);
     }
 
@@ -4003,6 +4003,27 @@ int32_t UnitInfo_GetNormalRateBuildCost(ResourceID unit_type, uint32_t flags, Un
 int32_t UnitInfo::GetUpgradeCost() const { return GetNormalRateBuildCost() / 4; }
 
 SmartObjectArray<ResourceID> UnitInfo::GetBuildList() { return build_list; }
+
+/* The build list takes the units. The turns left belong to the unit in progress: they stay while it stays first, and a
+ * list with another first unit starts anew.
+ */
+void UnitInfo::SetBuildList(const SmartObjectArray<ResourceID>& units) {
+#if !defined(NDEBUG)
+    SDL_assert(units.Get() != build_list.Get());
+#endif /* !defined(NDEBUG) */
+
+    const bool is_first_kept = build_list.GetCount() > 0 && units.GetCount() > 0 && *build_list[0] == *units[0];
+
+    build_list.Clear();
+
+    for (uint32_t i = 0; i < units.GetCount(); ++i) {
+        build_list.PushBack(units[i]);
+    }
+
+    if (!is_first_kept) {
+        build_time = 0;
+    }
+}
 
 void UnitInfo::RemoveTask(Task* task, bool mode) {
     SmartPointer<Task> unit_task(GetTask());
