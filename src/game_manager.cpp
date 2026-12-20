@@ -301,6 +301,11 @@ static bool GameManager_UpdateFlag;
 static uint64_t GameManager_MarkerColorUpdateTimestamp = 0;
 static bool GameManager_IsSurveyorSelected;
 
+/* the zones of the landing site that a player chooses, drawn as two rings around its cell */
+static Point GameManager_SiteCell;
+static int32_t GameManager_SiteExclusionRadius;
+static int32_t GameManager_SiteProximityRadius;
+
 static uint64_t GameManager_ScrollTimeStamp;
 static float GameManager_ScrollRateLimit = 1.0f;
 static float GameManager_ScrollRate;
@@ -419,7 +424,7 @@ static void GameManager_MenuDeinitDisplayControls();
 static void GameManager_SpawnNewUnits(uint16_t team, SmartList<UnitInfo>* units, uint32_t* counts);
 static char* GameManager_PrependMessageChunk(const char* chunk, char* message);
 static void GameManager_ReportNewUnitsMessage(uint32_t* counts);
-static void GameManager_DrawProximityZones();
+static void GameManager_DrawProximityZones(int32_t grid_x, int32_t grid_y);
 static int32_t GameManager_UpdateProximityState(uint16_t team);
 static UnitInfo* GameManager_GetFirstRelevantUnit(uint16_t team);
 static bool GameManager_IsUnitNextToPosition(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
@@ -442,6 +447,7 @@ static void GameManager_MenuCreateFlic(ResourceID unit_type, int32_t ulx, int32_
 static void GameManager_DrawFlic(Rect* bounds);
 static void GameManager_AdvanceFlic();
 static void GameManager_DrawCircle(UnitInfo* unit, WindowInfo* window, int32_t radius, int32_t color);
+static void GameManager_DrawRing(WindowInfo* window, int32_t center_x, int32_t center_y, int32_t radius, int32_t color);
 static void GameManager_RenderMap();
 static void GameManager_UpdateProductions(uint16_t team, SmartList<UnitInfo>* units);
 static void GameManager_ResupplyUnits(uint16_t team, SmartList<UnitInfo>* units);
@@ -456,6 +462,7 @@ static void GameManager_TeamTurnTurnBased(int32_t& game_state);
 static void GameManager_TeamTurnConcurrent(int32_t& game_state);
 static bool GameManager_TeamTurnFinish(uint32_t turn_counter_session_start, uint16_t team_winner);
 static void GameManager_RenderScanRangeIndicators();
+static void GameManager_RenderSiteZones();
 static void GameManager_RenderSurveyIndicator(DrawMapBuffer* drawmap);
 static void GameManager_RenderMultiSelectIndicator();
 static void GameManager_RenderMinimap();
@@ -1002,6 +1009,15 @@ void GameManager_RenderScanRangeIndicators() {
     }
 }
 
+void GameManager_RenderSiteZones() {
+    WindowInfo* window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
+    const int32_t center_x = GameManager_SiteCell.x * GFX_MAP_TILE_SIZE + GFX_MAP_TILE_SIZE / 2;
+    const int32_t center_y = GameManager_SiteCell.y * GFX_MAP_TILE_SIZE + GFX_MAP_TILE_SIZE / 2;
+
+    GameManager_DrawRing(window, center_x, center_y, GameManager_SiteExclusionRadius, COLOR_RED);
+    GameManager_DrawRing(window, center_x, center_y, GameManager_SiteProximityRadius, COLOR_YELLOW);
+}
+
 void GameManager_RenderSurveyIndicator(DrawMapBuffer* drawmap) {
     if (GameManager_DisplayButtonSurvey || GameManager_IsSurveyorSelected) {
         DrawMap_RenderSurveyDisplay(drawmap);
@@ -1215,6 +1231,7 @@ void GameManager_RenderMap() {
 #endif /* !defined(NDEBUG) */
 
             GameManager_RenderScanRangeIndicators();
+            GameManager_RenderSiteZones();
 
             if (is_message_box_active) {
                 MessageManager_DrawMessageBox();
@@ -1337,9 +1354,6 @@ void GameManager_DrawSelectSiteMessage(uint16_t team) {
 
 bool GameManager_SelectSite(uint16_t team) {
     int32_t proximity_alert_ack;
-    int32_t range{0};
-    int32_t scan{0};
-    SmartPointer<UnitValues> unit_values;
     bool flag;
     int32_t starting_position_x;
     int32_t starting_position_y;
@@ -1382,19 +1396,6 @@ bool GameManager_SelectSite(uint16_t team) {
         starting_position_x = UnitsManager_TeamMissionSupplies[team].starting_position.x;
         starting_position_y = UnitsManager_TeamMissionSupplies[team].starting_position.y;
 
-        if (GameManager_SelectedUnit == nullptr) {
-            GameManager_SelectedUnit =
-                UnitsManager_SpawnUnit(MASTER, team, starting_position_x, starting_position_y, nullptr);
-            GameManager_SelectedUnit->SetOrder(ORDER_IDLE);
-
-            unit_values = GameManager_SelectedUnit->GetBaseValues();
-            range = unit_values->GetAttribute(ATTRIB_RANGE);
-            scan = unit_values->GetAttribute(ATTRIB_SCAN);
-
-            GameManager_DisplayButtonScan = true;
-            GameManager_DisplayButtonRange = true;
-        }
-
         if (flag && proximity_alert_ack == 2) {
             if (labs(starting_position_x - grid_x_overlap) <= 3 && labs(starting_position_y - grid_y_overlap) <= 3) {
                 UnitsManager_TeamMissionSupplies[team].starting_position.x = grid_x_overlap;
@@ -1408,8 +1409,7 @@ bool GameManager_SelectSite(uint16_t team) {
         }
 
         if (proximity_alert_ack == 1 || proximity_alert_ack == 2 || proximity_alert_ack == 3) {
-            UnitsManager_MoveUnit(&*GameManager_SelectedUnit, starting_position_x, starting_position_y);
-            GameManager_DrawProximityZones();
+            GameManager_DrawProximityZones(starting_position_x, starting_position_y);
         }
 
         UnitsManager_TeamMissionSupplies[team].proximity_alert_ack = proximity_alert_ack;
@@ -1461,15 +1461,9 @@ bool GameManager_SelectSite(uint16_t team) {
         }
     }
 
-    if (GameManager_SelectedUnit != nullptr) {
-        unit_values->SetAttribute(ATTRIB_RANGE, range);
-        unit_values->SetAttribute(ATTRIB_SCAN, scan);
-
-        GameManager_DisplayButtonScan = false;
-        GameManager_DisplayButtonRange = false;
-
-        UnitsManager_DestroyUnit(&*GameManager_SelectedUnit);
-    }
+    GameManager_SiteExclusionRadius = 0;
+    GameManager_SiteProximityRadius = 0;
+    GameManager_UpdateDrawBounds();
 
     return proximity_alert_ack == 0;
 }
@@ -7097,17 +7091,8 @@ void GameManager_AdvanceFlic() {
 }
 
 void GameManager_DrawCircle(UnitInfo* unit, WindowInfo* window, int32_t radius, int32_t color) {
-    if (radius > 0 && !unit->IsDisabled()) {
-        Rect bounds;
-        int32_t scaled_radius;
+    if (!unit->IsDisabled()) {
         int32_t unit_size;
-
-        radius *= GFX_MAP_TILE_SIZE;
-        scaled_radius = (radius * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor;
-
-        if (color == COLOR_YELLOW) {
-            ++scaled_radius;
-        }
 
         if (unit->flags & BUILDING) {
             unit_size = GFX_MAP_TILE_SIZE;
@@ -7116,20 +7101,35 @@ void GameManager_DrawCircle(UnitInfo* unit, WindowInfo* window, int32_t radius, 
             unit_size = GFX_MAP_TILE_SIZE / 2;
         }
 
-        bounds.ulx = (unit->grid_x * GFX_MAP_TILE_SIZE) + unit_size;
-        bounds.uly = (unit->grid_y * GFX_MAP_TILE_SIZE) + unit_size;
+        GameManager_DrawRing(window, (unit->grid_x * GFX_MAP_TILE_SIZE) + unit_size,
+                             (unit->grid_y * GFX_MAP_TILE_SIZE) + unit_size, radius, color);
+    }
+}
+
+/* a ring with a radius in cells around a point of the map in pixels */
+void GameManager_DrawRing(WindowInfo* window, int32_t center_x, int32_t center_y, int32_t radius, int32_t color) {
+    if (radius > 0) {
+        Rect bounds;
+        int32_t scaled_radius;
+
+        radius *= GFX_MAP_TILE_SIZE;
+        scaled_radius = (radius * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor;
+
+        if (color == COLOR_YELLOW) {
+            ++scaled_radius;
+        }
 
         Gfx_RenderCircle(window->buffer, WindowManager_WindowWidth, WindowManager_MapWidth, WindowManager_MapHeight,
-                         (bounds.ulx * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor - Gfx_MapWindowUlx,
-                         (bounds.uly * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor - Gfx_MapWindowUly, scaled_radius,
+                         (center_x * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor - Gfx_MapWindowUlx,
+                         (center_y * GFX_SCALE_DENOMINATOR) / Gfx_MapScalingFactor - Gfx_MapWindowUly, scaled_radius,
                          color);
 
         radius = (scaled_radius * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR;
 
-        bounds.lrx = bounds.ulx + radius + 1;
-        bounds.lry = bounds.uly + radius + 1;
-        bounds.ulx -= radius + 1;
-        bounds.uly -= radius + 1;
+        bounds.ulx = center_x - radius - 1;
+        bounds.uly = center_y - radius - 1;
+        bounds.lrx = center_x + radius + 1;
+        bounds.lry = center_y + radius + 1;
 
         GameManager_AddDrawBounds(&bounds);
     }
@@ -8228,34 +8228,33 @@ void GameManager_ProgressBuildState(uint16_t team) {
     GameManager_GameState = GAME_STATE_8_IN_GAME;
 }
 
-void GameManager_DrawProximityZones() {
+void GameManager_DrawProximityZones(int32_t grid_x, int32_t grid_y) {
+    const int32_t center_x = grid_x * GFX_MAP_TILE_SIZE + GFX_MAP_TILE_SIZE / 2;
+    const int32_t center_y = grid_y * GFX_MAP_TILE_SIZE + GFX_MAP_TILE_SIZE / 2;
     int32_t ini_proximity_range;
     int32_t ini_exclude_range;
-    int32_t range;
     Rect bounds;
-
-    SmartPointer<UnitValues> base_values = GameManager_SelectedUnit->GetBaseValues();
 
     GameManager_UpdateDrawBounds();
 
-    range = 0;
-    base_values->SetAttribute(ATTRIB_RANGE, range);
+    GameManager_SiteCell = Point(grid_x, grid_y);
+    GameManager_SiteExclusionRadius = 0;
+    GameManager_SiteProximityRadius = 0;
 
     ini_proximity_range = ResourceManager_GetSettings()->GetNumericValue("proximity_range");
     ini_exclude_range = ResourceManager_GetSettings()->GetNumericValue("exclude_range");
 
     for (int32_t proximity_range = 1; proximity_range <= ini_proximity_range; ++proximity_range) {
-        base_values->SetAttribute(ATTRIB_SCAN, proximity_range);
+        GameManager_SiteProximityRadius = proximity_range;
 
-        if (range < ini_exclude_range) {
-            ++range;
-            base_values->SetAttribute(ATTRIB_RANGE, range);
+        if (GameManager_SiteExclusionRadius < ini_exclude_range) {
+            ++GameManager_SiteExclusionRadius;
         }
 
-        bounds.ulx = GameManager_SelectedUnit->x - (proximity_range << 6);
-        bounds.lrx = GameManager_SelectedUnit->x + (proximity_range << 6);
-        bounds.uly = GameManager_SelectedUnit->y - (proximity_range << 6);
-        bounds.lry = GameManager_SelectedUnit->y + (proximity_range << 6);
+        bounds.ulx = center_x - (proximity_range << 6);
+        bounds.lrx = center_x + (proximity_range << 6);
+        bounds.uly = center_y - (proximity_range << 6);
+        bounds.lry = center_y + (proximity_range << 6);
 
         GameManager_AddDrawBounds(&bounds);
 
