@@ -2458,6 +2458,20 @@ ResourceID UnitsManager_GetMineLayerType(ResourceID mine_type) {
     return result;
 }
 
+/* Whether an expand of the unit has yet to end, on top or beneath, whose end counts a building as built.
+ */
+static bool UnitsManager_IsExpandPending(const UnitInfo* unit) {
+    bool result = unit->GetOrder() == ORDER_AWAIT_SCALING && unit->GetOrderState() == ORDER_STATE_EXPAND;
+
+    for (uint32_t i = 0; i < unit->GetOrderStackDepth() && !result; ++i) {
+        const UnitInfo::OrderEntry& entry = unit->GetOrderEntry(i);
+
+        result = entry.order == ORDER_AWAIT_SCALING && entry.state == ORDER_STATE_EXPAND;
+    }
+
+    return result;
+}
+
 void UnitsManager_RecountBuiltStatistics() {
     for (auto& team_info : UnitsManager_TeamInfo) {
         team_info.stats_factories_built = 0;
@@ -2470,16 +2484,18 @@ void UnitsManager_RecountBuiltStatistics() {
          ++it) {
         CTInfo* team_info = &UnitsManager_TeamInfo[(*it).team];
 
-        if (UnitsManager_IsFactory((*it).GetUnitType())) {
-            ++team_info->stats_factories_built;
-        }
+        if (!UnitsManager_IsExpandPending(it->Get())) {
+            if (UnitsManager_IsFactory((*it).GetUnitType())) {
+                ++team_info->stats_factories_built;
+            }
 
-        if ((*it).GetUnitType() == MININGST) {
-            ++team_info->stats_mines_built;
-        }
+            if ((*it).GetUnitType() == MININGST) {
+                ++team_info->stats_mines_built;
+            }
 
-        if (((*it).flags & BUILDING) && !((*it).flags & GROUND_COVER)) {
-            ++team_info->stats_buildings_built;
+            if (((*it).flags & BUILDING) && !((*it).flags & GROUND_COVER)) {
+                ++team_info->stats_buildings_built;
+            }
         }
     }
 
