@@ -41,23 +41,11 @@ void MissionManager::SetupMission() {
         MaxRegistryHandler::Init();
         m_mission->SetLanguage(m_language);
         m_gameruleshandler = std::make_unique<GameRulesHandler>();
-        if (m_gameruleshandler) {
-            if (!m_gameruleshandler->LoadScript(*m_mission)) {
-                m_gameruleshandler.reset();
-                m_mission.reset();
-            }
-        } else {
-            m_mission.reset();
-        }
         m_winlosshandler = std::make_unique<WinLossHandler>();
-        if (m_winlosshandler) {
-            if (!m_winlosshandler->LoadScript(*m_mission)) {
-                m_gameruleshandler.reset();
-                m_winlosshandler.reset();
-                m_mission.reset();
-            }
-        } else {
+
+        if (!m_gameruleshandler->LoadScript(*m_mission) || !m_winlosshandler->LoadScript(*m_mission)) {
             m_gameruleshandler.reset();
+            m_winlosshandler.reset();
             m_mission.reset();
         }
     }
