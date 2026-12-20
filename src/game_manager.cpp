@@ -3617,8 +3617,8 @@ void GameManager_SelectBuildSite(UnitInfo* unit) {
     GameManager_MenuUnitSelect(unit);
 }
 
-/* Ends the build site selection under way, whichever unit is selected. The selection of a dying unit, which waits
- * beneath its explosion, loses its tape and its list.
+/* Ends the build site selection under way, whichever unit is selected. The selection of a dying unit, beneath its
+ * explosion and then on top until the removal, loses its tape and its list.
  */
 void GameManager_ManagePlayerAction() {
     if (GameManager_TempTape != nullptr) {
@@ -3629,7 +3629,7 @@ void GameManager_ManagePlayerAction() {
 
         } else {
 #if !defined(NDEBUG)
-            SDL_assert(unit->GetOrder() == ORDER_EXPLODE && unit->GetPriorOrderState() == ORDER_STATE_SELECT_SITE);
+            SDL_assert(OrderGate_GetPhase(&*unit) == ORDER_PHASE_DYING);
 #endif /* !defined(NDEBUG) */
 
             UnitsManager_DestroyUnit(&*GameManager_TempTape, false);
