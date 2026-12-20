@@ -30,6 +30,7 @@
 #include "menu.hpp"
 #include "message_manager.hpp"
 #include "missionmanager.hpp"
+#include "order_gate.hpp"
 #include "remote.hpp"
 #include "reportstats.hpp"
 #include "resource_manager.hpp"
@@ -902,11 +903,15 @@ void MobileBuildMenu::Build() {
                 build_rate = max_build_rate;
             }
 
+            const bool is_site_selected = (base_unit.GetFlags() & BUILDING) || event_click_path_build;
+
             if (build_rate == 1 &&
                 unit->storage < Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) * turns_to_build) {
                 MessageManager_DrawMessage(_(c529), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODELESS);
 
-            } else {
+            } else if (OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD,
+                                              is_site_selected ? ORDER_STATE_SELECT_SITE : ORDER_STATE_INIT)) {
+                // the list, the rate and the way change only for a build that the builder takes
                 unit->GetBuildList().Clear();
                 unit->GetBuildList().PushBack(&unit_type);
 
@@ -920,7 +925,7 @@ void MobileBuildMenu::Build() {
                     Remote_SendNetPacket_38(unit);
                 }
 
-                if ((base_unit.GetFlags() & BUILDING) || event_click_path_build) {
+                if (is_site_selected) {
                     UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
 
                     GameManager_TempTape = UnitsManager_SpawnUnit((base_unit.GetFlags() & BUILDING) ? LRGTAPE : SMLTAPE,
@@ -1170,29 +1175,28 @@ int32_t FactoryBuildMenu::GetTurnsToBuild(ResourceID unit_type) {
 void FactoryBuildMenu::Build() {
     const char* const BuildMenu_EventStrings_Available2[] = {_(c4e7), _(803c), _(3346)};
 
-    unit->SetBuildList(build_queue);
+    event_click_cancel = true;
 
-    if (build_queue->GetCount()) {
+    if (build_queue->GetCount() == 0) {
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
+
+    } else if (OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_INIT)) {
         SmartString string;
         const ResourceID unit_type = *build_queue[0];
         const auto& base_unit = ResourceManager_GetUnit(unit_type);
 
-        event_click_cancel = true;
-        event_success = true;
-
+        // the list and the rate change only for a build that the factory takes
+        unit->SetBuildList(build_queue);
         unit->SetBuildRate(build_rate);
         unit->BuildOrder(ORDER_REQUEST_COMMAND, {});
+
+        event_success = true;
 
         string.Sprintf(250, BuildMenu_EventStrings_Available2[base_unit.GetGender()],
                        base_unit.GetSingularName().data(), UnitsManager_TeamInfo[unit->team].unit_counters[unit_type],
                        (unit->build_time + build_rate - 1) / build_rate);
 
         MessageManager_DrawMessage(string.GetCStr(), MESSAGE_BOX_NOTICE, unit, Point(unit->grid_x, unit->grid_y));
-
-    } else {
-        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
-
-        event_click_cancel = true;
     }
 }
 
