@@ -5313,16 +5313,19 @@ void UnitInfo::ChangeTeam(uint16_t target_team) {
     // the path goes with the old team, so a move under way stops here
     StopMove();
 
-    // the orders of the old team end and the unit rests at await; a step that ends on its own goes on first
-    if (orders != ORDER_AWAIT_SCALING && orders != ORDER_FIRE && orders != ORDER_EXPLODE) {
-        ClearOrders();
+    // the orders of the old team end and the unit rests at await, after the tape positioning that a cancel began; the
+    // steal takes no unit that scales, fires or explodes
+#if !defined(NDEBUG)
+    SDL_assert(orders != ORDER_AWAIT_SCALING && orders != ORDER_FIRE && orders != ORDER_EXPLODE);
+#endif /* !defined(NDEBUG) */
 
-        if (orders != ORDER_AWAIT_TAPE_POSITIONING) {
-            orders = ORDER_AWAIT;
-            state = ORDER_STATE_EXECUTING_ORDER;
+    ClearOrders();
 
-            ORDER_LOG_WRITE(this);
-        }
+    if (orders != ORDER_AWAIT_TAPE_POSITIONING) {
+        orders = ORDER_AWAIT;
+        state = ORDER_STATE_EXECUTING_ORDER;
+
+        ORDER_LOG_WRITE(this);
     }
 
     path = nullptr;
