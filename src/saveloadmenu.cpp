@@ -449,56 +449,11 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
                         MessageManager_DrawMessage(_(1fc6), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODAL, true);
                         GameManager_GameState = game_state;
                     } else if (save_slot_index != -1 && slots[save_slot_index].in_use) {
-                        struct SaveFileInfo save_file_info;
                         const int32_t save_slot = SaveLoadMenu_FirstSaveSlotOnPage + save_slot_index;
                         const auto save_file_category = SaveLoad_GetSaveFileCategory(mission_category);
 
-                        if (SaveLoad_GetSaveFileInfo(save_file_category, save_slot, save_file_info)) {
-                            switch (save_file_info.version) {
-                                case static_cast<uint32_t>(SmartFileFormat::V70): {
-                                    std::string hash;
-
-                                    if (save_file_info.save_file_category == MISSION_CATEGORY_CUSTOM) {
-                                        hash = "MISSION_CATEGORY_CUSTOM";
-
-                                    } else if (save_file_info.save_file_category == MISSION_CATEGORY_HOT_SEAT) {
-                                        hash = "MISSION_CATEGORY_HOT_SEAT";
-
-                                    } else if (save_file_info.save_file_category == MISSION_CATEGORY_MULTI) {
-                                        hash = "MISSION_CATEGORY_MULTI";
-
-                                    } else {
-                                        hash = save_file_info.mission;
-                                    }
-
-                                    if (ResourceManager_GetMissionManager()->LoadMission(
-                                            static_cast<MissionCategory>(save_file_info.save_file_category), hash)) {
-                                        ResourceManager_GetMissionManager()->GetMission()->SetMission(
-                                            save_file_info.file_path);
-
-                                        result = save_slot;
-                                    }
-                                } break;
-                                case static_cast<uint32_t>(SmartFileFormat::V71): {
-                                    /// \todo language
-                                    auto mission = std::make_shared<Mission>();
-
-                                    if (mission && mission->LoadBinaryBuffer(save_file_info.script)) {
-                                        if (ResourceManager_GetMissionManager()->LoadMission(mission)) {
-                                            ResourceManager_GetMissionManager()->GetMission()->SetMission(
-                                                save_file_info.file_path);
-
-                                            result = save_slot;
-                                        }
-                                    }
-                                } break;
-                            }
-
-                            const auto mission = ResourceManager_GetMissionManager()->GetMission();
-
-                            if (mission && mission->GetMission().empty()) {
-                                mission->SetMission(save_file_info.file_path);
-                            }
+                        if (SaveLoad_LoadSlotMission(save_file_category, save_slot)) {
+                            result = save_slot;
                         }
 
                         exit_loop = true;

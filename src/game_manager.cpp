@@ -2461,7 +2461,7 @@ bool GameManager_CheckDesync() {
                 const auto save_file_category = SaveLoad_GetSaveFileCategory(mission->GetCategory());
 
                 /* the restart loads the auto-save, not the file the game was started or loaded from */
-                if (!mission->SetMission(SaveLoad_GetFilePath(save_file_category, 10)) ||
+                if (!SaveLoad_LoadSlotMission(save_file_category, 10) ||
                     !GameManager_LoadGame(10, GameManager_MenuFadeOut())) {
                     GameManager_GameState = GAME_STATE_3_MAIN_MENU;
 
@@ -4092,10 +4092,12 @@ void GameManager_SaveLoadGame(bool save_load_mode) {
 
                     palette_buffer = GameManager_MenuFadeOut();
 
-                    // Update mission path to point to the save file before loading
-                    ResourceManager_GetMissionManager()->GetMission()->SetMission(save_file_info.file_path);
+                    if (SaveLoad_LoadSlotMission(save_file_category, SaveLoadMenu_SaveSlot)) {
+                        GameManager_LoadGame(SaveLoadMenu_SaveSlot, palette_buffer);
 
-                    GameManager_LoadGame(SaveLoadMenu_SaveSlot, palette_buffer);
+                    } else {
+                        GameManager_LoadGame(0, palette_buffer);
+                    }
                 }
             }
 
