@@ -27,7 +27,7 @@
 
 GameRulesHandler::GameRulesHandler() {}
 
-GameRulesHandler::~GameRulesHandler() {}
+GameRulesHandler::~GameRulesHandler() { Scripter::DestroyContext(m_interpreter); }
 
 bool GameRulesHandler::LoadScript(const Mission& mission) {
     bool result;
