@@ -442,8 +442,6 @@ void Remote_OrderProcessor1_Read(UnitInfo* unit, NetPacket& packet) {
         return;
     }
 
-    UnitsManager_NewOrderWhileScaling(unit);
-
     packet >> unit->disabled_reaction_fire;
 
     unit->SetOrder(order);
@@ -3505,8 +3503,6 @@ void Remote_ReceiveNetPacket_38(NetPacket& packet) {
         if (unit->path) {
             unit->path = nullptr;
         }
-
-        UnitsManager_NewOrderWhileScaling(unit);
 
         UnitOrderType order;
         UnitOrderStateType order_state;

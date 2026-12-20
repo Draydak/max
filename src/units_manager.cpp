@@ -2324,13 +2324,6 @@ bool UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, con
         const bool is_command =
             UnitsManager_IsWayCommand(order, state) || UnitsManager_IsInPlaceCommand(order) || order == ORDER_AWAIT;
 
-        if (unit->GetOrder() == ORDER_AWAIT_SCALING) {
-            AILOG(log, "New order ({}) issued for {} while scaling.", UnitsManager_Orders[order],
-                  ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data());
-
-            UnitsManager_NewOrderWhileScaling(unit);
-        }
-
         // a take-off gives way to a command, which then finds the move that the take-off serves
         if (unit->GetOrder() == ORDER_TAKE_OFF && is_command) {
             unit->RestoreOrders();
@@ -3060,19 +3053,6 @@ void UnitsManager_FinishUnitScaling(UnitInfo* unit) {
         unit->RefreshScreen();
 
         GameManager_RenderMinimapDisplay = true;
-    }
-}
-
-void UnitsManager_NewOrderWhileScaling(UnitInfo* unit) {
-    if (unit->GetOrder() == ORDER_AWAIT_SCALING) {
-        if (unit->GetOrderState() == ORDER_STATE_EXPAND) {
-            unit->scaler_adjust = 0;
-            UnitsManager_UpdateConnectors(unit);
-
-        } else {
-            unit->scaler_adjust = 4;
-            UnitsManager_FinishUnitScaling(unit);
-        }
     }
 }
 

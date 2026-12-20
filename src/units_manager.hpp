@@ -90,7 +90,6 @@ SmartPointer<UnitInfo> UnitsManager_SpawnUnit(ResourceID unit_type, uint16_t tea
                                               UnitInfo* parent);
 void UnitsManager_ProcessOrders();
 void UnitsManager_ProcessEconomyOrders(uint16_t team);
-void UnitsManager_NewOrderWhileScaling(UnitInfo* unit);
 
 /* A hit that the unit survives shows its effect at once, and the unit's orders go on.
  */
