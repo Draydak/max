@@ -23,51 +23,60 @@
 
 #include "unitinfo.hpp"
 
-/* Whether the unit is in an order or state that takes no order of a player. A move takes the order at the end of its
- * step.
+/* Whether the order on top is a power switch that has not run yet.
  */
-static bool OrderGate_IsBusyForPlayer(const UnitInfo* unit) noexcept {
+static bool OrderGate_IsSwitchPending(const UnitInfo* const unit) noexcept {
+    return (unit->GetOrder() == ORDER_POWER_ON || unit->GetOrder() == ORDER_POWER_OFF) &&
+           unit->GetOrderState() == ORDER_STATE_INIT;
+}
+
+/* Whether the order on top is the full cancel of a build list that has not run yet.
+ */
+static bool OrderGate_IsCancelPending(const UnitInfo* const unit) noexcept {
+    return unit->GetOrder() == ORDER_CANCEL_BUILD && unit->GetOrderState() == ORDER_STATE_BUILD_CANCEL;
+}
+
+/* Whether the order on top is a move that has not set out: it waits for its path or for its first step.
+ */
+static bool OrderGate_IsMoveBeforeSetOut(const UnitInfo* const unit) noexcept {
+    const UnitOrderStateType state = unit->GetOrderState();
+
+    return unit->HasMoveOrder() &&
+           (state == ORDER_STATE_INIT || state == ORDER_STATE_NEW_ORDER || state == ORDER_STATE_MOVE_INIT ||
+            state == ORDER_STATE_MOVE_GETTING_PATH || state == ORDER_STATE_ISSUING_PATH);
+}
+
+/* Whether the sequence on top gives way to a command: a take-off, a power switch or a full cancel that has not run.
+ */
+static bool OrderGate_IsSequenceOpen(const UnitInfo* const unit) noexcept {
+    return unit->GetOrder() == ORDER_TAKE_OFF || OrderGate_IsSwitchPending(unit) || OrderGate_IsCancelPending(unit);
+}
+
+/* Whether the player gives the unit orders: in a phase that takes a command, the order on top decides which. A held
+ * unit is chosen for its holder's activation, which the holder takes.
+ */
+static bool OrderGate_TakesPlayerOrders(const UnitInfo* const unit) noexcept {
     bool result;
 
-    if (unit->GetOrderState() == ORDER_STATE_DESTROY || unit->IsDisabled()) {
-        result = true;
+    if (unit->IsDisabled()) {
+        result = false;
 
     } else {
-        switch (unit->GetOrder()) {
-            case ORDER_FIRE:
-            case ORDER_EXPLODE:
-            case ORDER_AWAIT_DISABLE_UNIT:
-            case ORDER_AWAIT_STEAL_UNIT:
-            case ORDER_LOAD:
-            case ORDER_AWAIT_SCALING: {
+        switch (OrderGate_GetPhase(unit)) {
+            case ORDER_PHASE_REST:
+            case ORDER_PHASE_WORK:
+            case ORDER_PHASE_HELD: {
                 result = true;
+            } break;
+
+            case ORDER_PHASE_SEQUENCE: {
+                result = OrderGate_IsSequenceOpen(unit);
             } break;
 
             default: {
                 result = false;
             } break;
         }
-    }
-
-    return result;
-}
-
-/* Whether the unit is in an order or state that takes no reaction fire.
- */
-static bool OrderGate_IsBusyForReactionFire(const UnitInfo* unit) noexcept {
-    bool result;
-
-    if (unit->GetOrder() == ORDER_IDLE || unit->IsDisabled()) {
-        result = true;
-
-    } else if (unit->HasMoveOrder() && unit->GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
-        result = true;
-
-    } else if (unit->IsInSequence()) {
-        result = true;
-
-    } else {
-        result = unit->GetOrderState() == ORDER_STATE_EXPLODE;
     }
 
     return result;
@@ -80,10 +89,10 @@ bool OrderGate_Admit(const UnitInfo* unit, OrderIssuer issuer, uint16_t team) no
         result = false;
 
     } else if (issuer == ORDER_ISSUER_PLAYER) {
-        result = !OrderGate_IsBusyForPlayer(unit);
+        result = OrderGate_TakesPlayerOrders(unit);
 
     } else if (issuer == ORDER_ISSUER_REACTION_FIRE) {
-        result = !OrderGate_IsBusyForReactionFire(unit);
+        result = OrderGate_AdmitRequest(unit, ORDER_REQUEST_REACTION, ORDER_FIRE, ORDER_STATE_INIT);
 
     } else {
         result = false;
@@ -157,19 +166,6 @@ OrderPhase OrderGate_GetPhase(const UnitInfo* const unit) noexcept {
  */
 static bool OrderGate_IsPostureOrder(const UnitOrderType order) noexcept {
     return order == ORDER_POWER_ON || order == ORDER_POWER_OFF || order == ORDER_SENTRY;
-}
-
-/* Whether the order on top is a power switch that has not run yet.
- */
-static bool OrderGate_IsSwitchPending(const UnitInfo* const unit) noexcept {
-    return (unit->GetOrder() == ORDER_POWER_ON || unit->GetOrder() == ORDER_POWER_OFF) &&
-           unit->GetOrderState() == ORDER_STATE_INIT;
-}
-
-/* Whether the order on top is the full cancel of a build list that has not run yet.
- */
-static bool OrderGate_IsCancelPending(const UnitInfo* const unit) noexcept {
-    return unit->GetOrder() == ORDER_CANCEL_BUILD && unit->GetOrderState() == ORDER_STATE_BUILD_CANCEL;
 }
 
 /* A build in progress takes only its own stop, a factory's also a new build list and an upgrade, a site selection
@@ -294,7 +290,9 @@ bool OrderGate_AdmitRequest(const UnitInfo* const unit, const OrderRequest reque
         } break;
 
         case ORDER_REQUEST_PARTNER: {
-            result = phase == ORDER_PHASE_REST;
+            // a hidden unit also steps aside from a move that has not set out
+            result = phase == ORDER_PHASE_REST ||
+                     (phase == ORDER_PHASE_WORK && order == ORDER_MOVE && OrderGate_IsMoveBeforeSetOut(unit));
         } break;
 
         case ORDER_REQUEST_ECONOMY: {

@@ -398,25 +398,27 @@ UnitValues* UnitsManager_GetCurrentUnitValues(CTInfo* team_info, ResourceID unit
 }
 
 void UnitsManager_Popup_OnClick_Sentry(ButtonID bid, UnitInfo* unit) {
+    const UnitOrderStateType state = unit->IsOnSentry() ? ORDER_STATE_INACTIVE : ORDER_STATE_EXECUTING_ORDER;
+
     GameManager_DeinitPopupButtons(true);
     GameManager_UpdateDrawBounds();
 
-    unit->path = nullptr;
-    unit->disabled_reaction_fire = false;
-    unit->auto_survey = false;
+    // a unit that does not take the switch keeps its way and its other switches
+    if (OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, state)) {
+        unit->path = nullptr;
+        unit->disabled_reaction_fire = false;
+        unit->auto_survey = false;
 
-    if (Remote_IsNetworkGame) {
-        Remote_SendNetPacket_38(unit);
-    }
+        if (Remote_IsNetworkGame) {
+            Remote_SendNetPacket_38(unit);
+        }
 
-    if (unit->IsOnSentry()) {
-        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, state);
         GameManager_UpdateInfoDisplay(unit);
 
-    } else {
-        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_EXECUTING_ORDER);
-        GameManager_UpdateInfoDisplay(unit);
-        GameManager_AutoSelectNext(unit);
+        if (state == ORDER_STATE_EXECUTING_ORDER) {
+            GameManager_AutoSelectNext(unit);
+        }
     }
 }
 
@@ -467,10 +469,8 @@ void UnitsManager_Popup_OnClick_UpgradeAll(ButtonID bid, UnitInfo* unit) {
 
             cost = (*it).GetUpgradeCost();
 
-            if (*costs[index] >= cost) {
-                UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_EXECUTING_ORDER,
-                                         {.parent = it->Get()});
-
+            if (*costs[index] >= cost && UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_UPGRADE,
+                                                                  ORDER_STATE_EXECUTING_ORDER, {.parent = it->Get()})) {
                 ++unit_count;
                 material_cost += cost;
 
@@ -523,8 +523,11 @@ void UnitsManager_Popup_OnClick_Enter(ButtonID bid, UnitInfo* unit) {
 
 void UnitsManager_Popup_OnClick_Remove(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
-    if (UnitsManager_SelfDestructMenu()) {
-        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
+
+    // the self destruct is a death at work too, unless the unit died while the menu was open
+    if (UnitsManager_SelfDestructMenu() &&
+        OrderGate_AdmitRequest(unit, ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE)) {
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
     }
 }
 
@@ -549,10 +552,15 @@ void UnitsManager_Popup_OnClick_Transfer(ButtonID bid, UnitInfo* unit) {
 
 void UnitsManager_Popup_OnClick_Manual(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
-    unit->disabled_reaction_fire = !unit->disabled_reaction_fire;
 
-    if (unit->IsOnSentry()) {
-        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+    // the switch ends sentry, so a unit that does not leave sentry now keeps both
+    if (!unit->IsOnSentry() ||
+        OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE)) {
+        unit->disabled_reaction_fire = !unit->disabled_reaction_fire;
+
+        if (unit->IsOnSentry()) {
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+        }
     }
 
     GameManager_UpdateInfoDisplay(unit);
@@ -603,21 +611,37 @@ void UnitsManager_Popup_InitCommons(UnitInfo* unit, struct PopupButtons* buttons
     }
 }
 
+void UnitsManager_InitPopup(UnitInfo* unit, struct PopupButtons* buttons) {
+    if (OrderGate_GetPhase(unit) == ORDER_PHASE_HELD) {
+        if (unit->flags & STATIONARY) {
+            UnitsManager_RegisterButton(buttons, false, _(7e56), '0', &UnitsManager_Popup_OnClick_Remove);
+        }
+
+    } else {
+        unit->popup->init(unit, buttons);
+    }
+}
+
 void UnitsManager_Popup_OnClick_Done(ButtonID bid, UnitInfo* unit) { UnitsManager_PerformAction(unit); }
 
 void UnitsManager_Popup_OnClick_Auto(ButtonID bid, UnitInfo* unit) {
     GameManager_DeinitPopupButtons(true);
-    unit->auto_survey = !unit->auto_survey;
 
-    if (unit->IsOnSentry()) {
-        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
-    }
+    // the switch ends sentry, so a unit that does not leave sentry now keeps both
+    if (!unit->IsOnSentry() ||
+        OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE)) {
+        unit->auto_survey = !unit->auto_survey;
 
-    if (unit->auto_survey) {
-        Ai_EnableAutoSurvey(unit);
+        if (unit->IsOnSentry()) {
+            UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_SENTRY, ORDER_STATE_INACTIVE);
+        }
 
-    } else {
-        unit->RemoveTasks();
+        if (unit->auto_survey) {
+            Ai_EnableAutoSurvey(unit);
+
+        } else {
+            unit->RemoveTasks();
+        }
     }
 
     GameManager_UpdateInfoDisplay(unit);
@@ -2281,16 +2305,22 @@ void UnitsManager_RequestOverMove(UnitInfo* const unit, const UnitOrderType orde
     }
 }
 
-void UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+bool UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
                                  const UnitOrderStateType state, const UnitInfo::OrderContext& context) {
     ORDER_LOG_ISSUER();
 
-    // the order log reports a request that the order model's table refuses, which is carried out all the same
-    if (!OrderGate_AdmitRequest(unit, request, order, state)) {
-        ORDER_LOG_REFUSED(unit, request, order, state);
-    }
+    const bool result = OrderGate_AdmitRequest(unit, request, order, state);
 
-    if (unit->GetOrder() != ORDER_EXPLODE && unit->GetOrderState() != ORDER_STATE_DESTROY) {
+    if (!result) {
+        ORDER_LOG_REFUSED(unit, request, order, state);
+
+#if !defined(NDEBUG)
+        // the player and the tasks ask when the unit may be busy, reaction fire in every tick; every other issuer asks
+        // the order gate first
+        SDL_assert(request == ORDER_REQUEST_COMMAND || request == ORDER_REQUEST_REACTION);
+#endif /* !defined(NDEBUG) */
+
+    } else if (unit->GetOrder() != ORDER_EXPLODE && unit->GetOrderState() != ORDER_STATE_DESTROY) {
         const bool is_command =
             UnitsManager_IsWayCommand(order, state) || UnitsManager_IsInPlaceCommand(order) || order == ORDER_AWAIT;
 
@@ -2357,17 +2387,21 @@ void UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, con
             UnitsManager_PushNewOrder(unit, order, state, context);
         }
     }
+
+    return result;
 }
 
-void UnitsManager_SetNewOrder(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+bool UnitsManager_SetNewOrder(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
                               const UnitOrderStateType state, const UnitInfo::OrderContext& context) {
     ORDER_LOG_ISSUER();
 
-    UnitsManager_SetNewOrderInt(unit, request, order, state, context);
+    const bool result = UnitsManager_SetNewOrderInt(unit, request, order, state, context);
 
-    if (Remote_IsNetworkGame) {
+    if (result && Remote_IsNetworkGame) {
         Remote_SendNetPacket_08(unit);
     }
+
+    return result;
 }
 
 bool UnitsManager_IsUnitUnderWater(UnitInfo* unit) {
@@ -4500,7 +4534,9 @@ void UnitsManager_ActivateUnit(UnitInfo* unit) {
             if ((client->flags & (MOBILE_SEA_UNIT | MOBILE_LAND_UNIT)) == MOBILE_SEA_UNIT) {
                 UnitInfo* bridge_unit = Access_GetBridge(exit_cell.x, exit_cell.y);
 
-                if (bridge_unit && !bridge_unit->IsBridgeHeightFixed()) {
+                // a bridge that lowers finds the ship in its next step and rises then
+                if (bridge_unit && !bridge_unit->IsBridgeHeightFixed() &&
+                    OrderGate_AdmitRequest(bridge_unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_ELEVATE)) {
                     UnitsManager_SetNewOrderInt(bridge_unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_ELEVATE);
                 }
             }

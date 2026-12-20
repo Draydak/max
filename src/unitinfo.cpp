@@ -3532,6 +3532,10 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
                        (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION)) {
                 result = true;
 
+            } else if (!OrderGate_AdmitRequest(this, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_IN_PROGRESS)) {
+                // a unit in a step of its own keeps it, the mover has to treat it as a blocker
+                result = false;
+
             } else {
                 Point position;
                 Point best_site;

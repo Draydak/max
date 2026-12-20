@@ -2712,7 +2712,7 @@ bool GameManager_ProcessPopupMenuInput(int32_t key) {
         if (GameManager_PopupButtons.popup_count == 0) {
             flag = true;
 
-            GameManager_SelectedUnit->popup->init(&*GameManager_SelectedUnit, &GameManager_PopupButtons);
+            UnitsManager_InitPopup(&*GameManager_SelectedUnit, &GameManager_PopupButtons);
         }
 
         if (GameManager_PopupButtons.popup_count) {
@@ -2774,7 +2774,8 @@ void GameManager_PunishCheater() {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == GameManager_CheaterTeam) {
+        if ((*it).team == GameManager_CheaterTeam &&
+            OrderGate_AdmitRequest(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE)) {
             (*it).FollowUnit();
             UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
             return;
@@ -2783,7 +2784,8 @@ void GameManager_PunishCheater() {
 
     for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
          it != it_end; ++it) {
-        if ((*it).team == GameManager_CheaterTeam) {
+        if ((*it).team == GameManager_CheaterTeam &&
+            OrderGate_AdmitRequest(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE)) {
             (*it).FollowUnit();
             UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
             return;
@@ -2792,7 +2794,8 @@ void GameManager_PunishCheater() {
 
     for (auto it = UnitsManager_MobileAirUnits.Begin(), it_end = UnitsManager_MobileAirUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == GameManager_CheaterTeam) {
+        if ((*it).team == GameManager_CheaterTeam &&
+            OrderGate_AdmitRequest(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE)) {
             (*it).FollowUnit();
             UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE, ORDER_STATE_EXPLODE);
             return;
@@ -3647,7 +3650,7 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
 
     if (GameManager_IsPopupAdmitted(unit) && GameManager_IsInsideMapView(unit)) {
         GameManager_PopupButtons.popup_count = 0;
-        unit->popup->init(unit, &GameManager_PopupButtons);
+        UnitsManager_InitPopup(unit, &GameManager_PopupButtons);
 
         if (GameManager_PopupButtons.popup_count) {
             struct ImageSimpleHeader* image;
@@ -4257,13 +4260,16 @@ void GameManager_SetUnitOrder(const UnitOrderType order, const UnitOrderStateTyp
 
     order_context.move_to = Point(grid_x, grid_y);
 
-    if (order == ORDER_MOVE_TO_UNIT) {
-        unit->ClearUnitList();
-    }
+    // a unit that does not take the order keeps its group, its survey and its tasks
+    if (OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, order, state)) {
+        if (order == ORDER_MOVE_TO_UNIT) {
+            unit->ClearUnitList();
+        }
 
-    unit->auto_survey = false;
-    unit->RemoveTasks();
-    UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, order, state, order_context);
+        unit->auto_survey = false;
+        unit->RemoveTasks();
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, order, state, order_context);
+    }
 
     if (GameManager_SelectedUnit == unit) {
         GameManager_UpdateInfoDisplay(&*GameManager_SelectedUnit);
@@ -4668,9 +4674,10 @@ void GameManager_ReloadUnit(UnitInfo* unit1, UnitInfo* unit2) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
 
     } else if (unit1->storage) {
-        MessageManager_DrawMessage(_(1fd7), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
-        UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = unit2});
-        ResourceManager_GetSoundManager().PlayVoice(V_M085, V_F085);
+        if (UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT, {.parent = unit2})) {
+            MessageManager_DrawMessage(_(1fd7), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+            ResourceManager_GetSoundManager().PlayVoice(V_M085, V_F085);
+        }
 
     } else {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
@@ -4687,9 +4694,10 @@ void GameManager_RepairUnit(UnitInfo* unit1, UnitInfo* unit2) {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
 
     } else if (unit1->storage) {
-        MessageManager_DrawMessage(_(5ae3), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
-        UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = unit2});
-        ResourceManager_GetSoundManager().PlayVoice(V_M210, V_F210);
+        if (UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT, {.parent = unit2})) {
+            MessageManager_DrawMessage(_(5ae3), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+            ResourceManager_GetSoundManager().PlayVoice(V_M210, V_F210);
+        }
 
     } else {
         ResourceManager_GetSoundManager().PlaySfx(NCANC0);
@@ -4712,7 +4720,9 @@ void GameManager_TransferCargo(UnitInfo* unit1, UnitInfo* unit2) {
 
         cargo_transferred = TransferMenu_Menu(unit1, partner);
 
-        if (cargo_transferred) {
+        // the amount goes with a transfer that the unit takes
+        if (cargo_transferred &&
+            OrderGate_AdmitRequest(unit1, ORDER_REQUEST_COMMAND, ORDER_TRANSFER, ORDER_STATE_INIT)) {
             char message[200];
 
             unit1->transfer_cargo = cargo_transferred;
@@ -4747,14 +4757,15 @@ void GameManager_StealUnit(UnitInfo* unit1, UnitInfo* unit2) {
     unit2 = Access_GetAttackTarget(unit1, unit2->grid_x, unit2->grid_y);
 
     if (unit2) {
-        if (unit1->shots > 0) {
+        if (unit1->shots == 0) {
+            MessageManager_DrawMessage(_(f37a), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+
+        } else if (OrderGate_AdmitRequest(unit1, ORDER_REQUEST_COMMAND, ORDER_AWAIT_STEAL_UNIT, ORDER_STATE_INIT)) {
+            // the dice are rolled for a steal that the unit takes
             unit1->stealth_dice_roll = Randomizer_Generate(101);
 
             UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_AWAIT_STEAL_UNIT, ORDER_STATE_INIT,
                                      {.parent = unit2});
-
-        } else {
-            MessageManager_DrawMessage(_(f37a), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
         }
     }
 }
@@ -4763,14 +4774,15 @@ void GameManager_DisableUnit(UnitInfo* unit1, UnitInfo* unit2) {
     unit2 = Access_GetAttackTarget(unit1, unit2->grid_x, unit2->grid_y);
 
     if (unit2) {
-        if (unit1->shots > 0) {
+        if (unit1->shots == 0) {
+            MessageManager_DrawMessage(_(3e56), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+
+        } else if (OrderGate_AdmitRequest(unit1, ORDER_REQUEST_COMMAND, ORDER_AWAIT_DISABLE_UNIT, ORDER_STATE_INIT)) {
+            // the dice are rolled for a disable that the unit takes
             unit1->stealth_dice_roll = Randomizer_Generate(101);
 
             UnitsManager_SetNewOrder(unit1, ORDER_REQUEST_COMMAND, ORDER_AWAIT_DISABLE_UNIT, ORDER_STATE_INIT,
                                      {.parent = unit2});
-
-        } else {
-            MessageManager_DrawMessage(_(3e56), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
         }
     }
 }
@@ -5683,7 +5695,8 @@ void GameManager_ProcessKey() {
 
         case GNW_KB_KEY_LALT_D: {
 #if !defined(NDEBUG)
-            if (GameManager_SelectedUnit) {
+            if (GameManager_SelectedUnit && OrderGate_AdmitRequest(GameManager_SelectedUnit.Get(), ORDER_REQUEST_DEATH,
+                                                                   ORDER_EXPLODE, ORDER_STATE_EXPLODE)) {
                 UnitsManager_SetNewOrder(GameManager_SelectedUnit.Get(), ORDER_REQUEST_DEATH, ORDER_EXPLODE,
                                          ORDER_STATE_EXPLODE);
                 GameManager_AutoSelectNext(GameManager_SelectedUnit.Get());

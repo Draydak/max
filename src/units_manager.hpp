@@ -70,6 +70,11 @@ int32_t UnitsManager_CalculateAttackDamage(UnitInfo* attacker_unit, UnitInfo* ta
 UnitValues* UnitsManager_GetCurrentUnitValues(CTInfo* team_info, ResourceID unit_type);
 bool UnitsManager_IsMasterBuilderPlaceable(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
 void UnitsManager_InitPopupMenus();
+
+/* Fills the popup with the buttons of what the unit takes: a held unit takes only its self destruct.
+ */
+void UnitsManager_InitPopup(UnitInfo* unit, struct PopupButtons* buttons);
+
 void UnitsManager_InitDelayedReactionsTeam();
 int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitInfo* unit2, int32_t order);
 int32_t UnitsManager_GetStealthChancePercentage(UnitInfo* unit1, UnitValues* values, int32_t order);
@@ -91,16 +96,16 @@ void UnitsManager_NewOrderWhileScaling(UnitInfo* unit);
  */
 void UnitsManager_StartHitEffect(UnitInfo* unit);
 
-/* Asks the unit for an order with its partners and cells, as a request of its kind. The unit decides from its current
- * order whether the new order goes on top, takes the current one's place or waits for the end of the step that the
- * unit is taking.
+/* Asks the unit for an order with its partners and cells, as a request of its kind, and gives whether the unit takes
+ * it. A request that the order gate refuses changes nothing. The unit decides from its current order whether the new
+ * order goes on top, takes the current one's place or waits for the end of the step that the unit is taking.
  */
-void UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+bool UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
                                  const UnitOrderStateType state, const UnitInfo::OrderContext& context = {});
 
-/* Asks the unit for an order as UnitsManager_SetNewOrderInt() does, and reports it to the network peers.
+/* Asks the unit for an order as UnitsManager_SetNewOrderInt() does, and reports a taken order to the network peers.
  */
-void UnitsManager_SetNewOrder(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
+bool UnitsManager_SetNewOrder(UnitInfo* unit, const OrderRequest request, const UnitOrderType order,
                               const UnitOrderStateType state, const UnitInfo::OrderContext& context = {});
 
 /* Whether the order works on the unit's parent: the container or the site that the unit waits in, its finished unit,
