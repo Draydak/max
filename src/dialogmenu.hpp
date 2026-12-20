@@ -42,6 +42,7 @@ class DialogMenu : Window {
     bool center_align_text;
 
     void DrawText();
+    bool HasPages() const;
     bool ProcessKey(int32_t key);
 
 public:

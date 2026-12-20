@@ -69,6 +69,9 @@ void DialogMenu::DrawText() {
     win_draw_rect(window.id, &window.window);
 }
 
+/* only a text of more than one page gets the two page buttons */
+bool DialogMenu::HasPages() const { return row_count > max_row_count; }
+
 bool DialogMenu::ProcessKey(int32_t key) {
     if (key > 0 && key < GNW_INPUT_PRESS) {
         event_release = false;
@@ -127,14 +130,18 @@ bool DialogMenu::ProcessKey(int32_t key) {
         } break;
     }
 
-    if (key >= GNW_INPUT_PRESS) {
-        if (!event_release) {
-            if (key == GNW_INPUT_PRESS + GNW_KB_KEY_RETURN) {
-                button_ok->PlaySound();
-            } else {
-                button_up->PlaySound();
-            }
+    // a press sounds the button of the box that sends it; the press of another window's button can wait in the input
+    if (!event_release) {
+        if (key == GNW_INPUT_PRESS + GNW_KB_KEY_RETURN) {
+            button_ok->PlaySound();
+            event_release = true;
 
+        } else if (key == GNW_INPUT_PRESS + 1000 && HasPages()) {
+            button_up->PlaySound();
+            event_release = true;
+
+        } else if (key == GNW_INPUT_PRESS + 1001 && HasPages()) {
+            button_down->PlaySound();
             event_release = true;
         }
     }
@@ -170,7 +177,7 @@ DialogMenu::DialogMenu(const char* caption, bool mode)
 
     strings = Text_SplitText(caption, max_row_count * 3, 265, &row_count);
 
-    if (row_count > max_row_count) {
+    if (HasPages()) {
         button_up = new (std::nothrow) Button(BLDUP__U, BLDUP__D, 20, 197);
         button_up->SetRValue(1000);
         button_up->SetPValue(GNW_INPUT_PRESS + 1000);
