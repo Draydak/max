@@ -308,7 +308,6 @@ void SaveLoadMenu_EventSaveLoadSlotClick(SaveSlot* slots, int32_t save_slot_inde
 }
 
 int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool is_saving_allowed) {
-    const char* menu_team_names[] = {_(f394), _(a8a6), _(a3ee), _(319d), ""};
     SaveSlot slots[SaveLoadMenu_SaveSlotsPerPage];
     Button* buttons[7];
     Flic* flc;
@@ -414,22 +413,6 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
 
                         if (Remote_IsNetworkGame) {
                             Remote_SendNetPacket_16(slots[save_slot_index].file_name, slots[save_slot_index].save_name);
-                        }
-
-                        if (mission_category == MISSION_CATEGORY_TRAINING ||
-                            mission_category == MISSION_CATEGORY_SCENARIO ||
-                            mission_category == MISSION_CATEGORY_CAMPAIGN ||
-                            mission_category == MISSION_CATEGORY_MULTI_PLAYER_SCENARIO) {
-                            GameManager_TurnCounter = 1;
-
-                            if (mission_category == MISSION_CATEGORY_MULTI_PLAYER_SCENARIO) {
-                                for (int32_t i = 0; i < 4; ++i) {
-                                    if (UnitsManager_TeamInfo[i].team_type) {
-                                        ResourceManager_GetSettings()->SetStringValue(menu_team_name_setting[i],
-                                                                                      menu_team_names[i]);
-                                    }
-                                }
-                            }
                         }
 
                         SaveLoadMenu_Save(slots[save_slot_index].file_name, slots[save_slot_index].save_name, true);
