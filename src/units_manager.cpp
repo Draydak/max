@@ -815,7 +815,7 @@ void UnitsManager_PerformAction(UnitInfo* unit) {
         GameManager_SelectBuildSite(unit);
     }
 
-    if (unit->GetOrder() == ORDER_AWAIT && (unit->flags & STATIONARY)) {
+    if (unit->GetOrder() == ORDER_AWAIT && !(unit->flags & STATIONARY)) {
         UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_READY_TO_EXECUTE_ORDER);
     }
 
