@@ -152,6 +152,7 @@ static const std::vector<std::pair<std::string, Settings::SettingDefinition>> se
     {"channels_reversed", {0, "AUDIO_SETTINGS"}},
     {"display_index", {0, "GRAPHICS_SETTINGS"}},
     {"screen_mode", {2, "GRAPHICS_SETTINGS"}},
+    {"fullscreen_mode", {2, "GRAPHICS_SETTINGS"}},
     {"disable_ar_correction", {0, "GRAPHICS_SETTINGS"}},
     {"scale_quality", {1, "GRAPHICS_SETTINGS"}},
     {"window_width", {640, "GRAPHICS_SETTINGS"}},
@@ -316,8 +317,9 @@ static void Settings_RelaxAdditionalProperties(json& schema) {
     auto& settings_obj = jscript["settings"];
 
     if (file_existed) {
-        // Update existing settings only, and drop whatever the catalog does not define, so that a
-        // renamed or retired setting disappears from the file instead of lingering there forever.
+        // Update the settings that the file holds, add those that the game holds and the file lacks, and drop whatever
+        // the catalog does not define, so that a renamed or retired setting disappears from the file instead of
+        // lingering there forever.
         std::vector<std::string> stale_sections;
 
         for (auto& [section_name, section_data] : settings_obj.items()) {
@@ -355,6 +357,23 @@ static void Settings_RelaxAdditionalProperties(json& schema) {
         for (const auto& section_name : stale_sections) {
             settings_obj.erase(section_name);
             SDL_Log("Dropped unknown settings section \"%s\".", section_name.c_str());
+        }
+
+        for (const auto& [key, def] : *m_setting_definitions) {
+            auto it = m_loaded_settings->find(key);
+
+            if (it != m_loaded_settings->end()) {
+                auto& section = settings_obj[def.section];
+
+                if (!section.contains(key)) {
+                    if (std::holds_alternative<int32_t>(it->second)) {
+                        section[key] = std::get<int32_t>(it->second);
+
+                    } else {
+                        section[key] = std::get<std::string>(it->second);
+                    }
+                }
+            }
         }
 
     } else {

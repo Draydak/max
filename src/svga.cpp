@@ -104,6 +104,12 @@ Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds) {
     }
 
     Svga_ScreenMode = settings->GetNumericValue("screen_mode");
+
+    // a game that starts in a full screen mode comes back to that mode from a window
+    if (Svga_ScreenMode == WINDOW_MODE_FULLSCREEN || Svga_ScreenMode == WINDOW_MODE_BORDERLESS) {
+        settings->SetNumericValue("fullscreen_mode", Svga_ScreenMode);
+    }
+
     Svga_ScaleQuality = settings->GetNumericValue("scale_quality");
     Svga_ScreenWidth = settings->GetNumericValue("window_width");
     Svga_ScreenHeight = settings->GetNumericValue("window_height");
@@ -555,17 +561,20 @@ bool Svga_GetPaletteSurfaceData(uint8_t* buffer, int32_t buffer_size, uint8_t* p
     return true;
 }
 
+/* Switches between a window and the full screen mode of the settings. The next start opens in the new mode, and the
+ * full screen mode stays the one to come back to.
+ */
 void Svga_ToggleFullscreen(void) {
     if (sdlWindow) {
-        const int32_t initial_mode = ResourceManager_GetSettings()->GetNumericValue("screen_mode");
+        auto settings = ResourceManager_GetSettings();
         int32_t new_mode;
         SDL_Rect bounds;
 
-        if (initial_mode == WINDOW_MODE_FULLSCREEN) {
-            new_mode = (Svga_ScreenMode == WINDOW_MODE_FULLSCREEN) ? WINDOW_MODE_WINDOWED : WINDOW_MODE_FULLSCREEN;
+        if (Svga_ScreenMode == WINDOW_MODE_WINDOWED) {
+            new_mode = settings->GetNumericValue("fullscreen_mode");
 
         } else {
-            new_mode = (Svga_ScreenMode == WINDOW_MODE_WINDOWED) ? WINDOW_MODE_BORDERLESS : WINDOW_MODE_WINDOWED;
+            new_mode = WINDOW_MODE_WINDOWED;
         }
 
         if (!SDL_GetDisplayBounds(Svga_DisplayID, &bounds)) {
@@ -630,6 +639,7 @@ void Svga_ToggleFullscreen(void) {
         }
 
         Svga_ScreenMode = new_mode;
+        settings->SetNumericValue("screen_mode", new_mode);
 
         // Update mouse mode for fullscreen state
         mouse_set_fullscreen_mode(new_mode != WINDOW_MODE_WINDOWED);

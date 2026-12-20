@@ -619,6 +619,11 @@
 							"minimum": 0,
 							"maximum": 2
 						},
+						"fullscreen_mode": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 2
+						},
 						"disable_ar_correction": {
 							"type": "integer",
 							"minimum": 0,
