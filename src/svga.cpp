@@ -223,7 +223,7 @@ int32_t Svga_Init(void) {
         } break;
 
         case 2: {
-            // SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_PIXELART);
+            SDL_SetTextureScaleMode(sdlTexture, SDL_SCALEMODE_PIXELART);
         } break;
 
         default: {
