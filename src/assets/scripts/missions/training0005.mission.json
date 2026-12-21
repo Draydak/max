@@ -16,7 +16,7 @@
 			"it-IT": "Cerca & Distruggi",
 			"es-ES": "Buscar y destruir",
 			"ru-RU": "Иск. & Уничтож",
-			"hu-HU": "Keresés és Megsemmisítés"
+			"hu-HU": "Felkutatni és megsemmisíteni"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Cerca e distruggi \n \nObiettivo della missione: Annientare il nemico. \n \nUtilizza i tuoi Scout per individuare il Complesso del nemico, poi distruggi la sua Stazione Mineraria. \" \n \n\n",
 			"es-ES": "Objetivo: Aplastar al enemigo\n\nUse los exploradores para encontrar el complejo enemigo y destruya su estacíon minera.\n\n",
 			"ru-RU": "Цель: Уничтожьте Неприятеля.\n\nИспользуйте вашего  Разведчикв, чтобы найти вражеский  комплекс, затем уничтожьте его Шахту.\n\n",
-			"hu-HU": "Cél: Semmisítsd meg az ellenséget.\n\nHasználd a Felderítőidet, hogy megtaláld az ellenség bázisát, majd pusztítsd el a Bányászállomását.\n\n"
+			"hu-HU": "Cél: Zúzd szét az ellenséget.\n\nKeresd meg a felderítőiddel az ellenség komplexumát, majd semmisítsd meg a bányászállomását.\n\n"
 		}
 	},
 	"winloss_conditions": "SC_WT005",

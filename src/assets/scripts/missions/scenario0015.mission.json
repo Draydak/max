@@ -16,7 +16,7 @@
 			"it-IT": "Gioco al Recupero",
 			"es-ES": "A contrarreloj",
 			"ru-RU": "Поймался",
-			"hu-HU": "Lemaradásból támadni"
+			"hu-HU": "Felzárkózás"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo: Raggiungere per primi un punteggio ecosfera pari a 150. \n\nPianeta: Incudine \nClan: Musashi \n\nNote: La tua prima e unica stazione mineraria fornisce solo 4 unità di combustibile a turno. Grazie ai\nrapporti del controspionaggio ricevuti prima dell'atterraggio, ti aspettavi un problema col combustibile per \ncui hai fatto affluire riserve di combustibile con autocisterne. Non ti aspettavi però il livello di attività dei \nSacri Otto individuata solo dopo l'atterraggio. Ciò indica che sei arrivato in ritardo e il tuo nemico ora gode \ndi un certo vantaggio. \n\nAdesso devi trovare risorse di combustibile e sviluppare la tua colonia o distruggere la colonia nemica\nutilizzando la tua scorta di combustibile e impadronendoti delle loro riserve.\n\n",
 			"es-ES": "Objetivo: Ser el primero en obtener una puntuación de 150 en ecosferas.\n\nPlaneta: Cabeza de martillo\n\nClan: Musashi\n\nNotas: Tu primera y única estación minera suministra sólo cuatro unidades de combustible por turno.  Gracias a los informes de espionaje recibidos sabes que se espera que lleguen reservas de combustible en camiones externas. Lo que no te esperas era el nivel de actividad de Los Ocho Sagrados detectado desde el aterrizaje. Esto indica claramente que has llegado tarde y el enemigo goza ahora de ventaja.\n\nPuedes buscar jallamiento de combustible y construir su colonia, o elimine la colonia enemiga con las reservas y tome el control de las suyas.\n\n",
 			"ru-RU": "Цель: Первым достигнуть 150 единиц экосферы \n\nПланета: Молот-рыба\nКлан: Муссачи\n\nПримечания: без примечаний \n\n",
-			"hu-HU": "Cél: Érd el elsőként a 150-es ökoszféra értéket\n\nBolygó: Pörölyfej\nKlán: Muszasi\n\nMegjegyzés: Az első és egyetlen bányád mindössze 4 egységnyi üzemanyagot termel körönként. A partraszállás előtt szerzett hírszerzési jelentések alapján erre számítani lehetett, ezért némi üzemanyag-tartalékot is hoztatok magatokkal szállító teherautókban. Ami váratlanul ért, az a Szent Nyolcak meglepően magas aktivitása, amelyet azóta észleltetek. Egyértelmű, hogy ők előbb érkeztek, és már komoly előnyben vannak.\n\nKét lehetőséged van: vagy felfedezel új üzemanyagforrásokat, és kiépíted a kolóniádat, vagy felhasználod a meglévő tartalékot, megsemmisíted az ellenséges kolóniát, és elveszed az ő készleteiket.\n\n"
+			"hu-HU": "Cél: Érj el elsőként 150-es ökoszféra-értéket\n\nBolygó: Pörölyfej\nKlán: Muszasi\n\nMegjegyzés: Első és egyetlen bányászállomásod körönként csak 4 egység üzemanyagot ad. A leszállás előtt kapott hírszerzési jelentéseknek köszönhetően számítottál az üzemanyaghiányra, ezért van némi tartalékod, amelyet üzemanyagszállító teherautókon hoztál le. Arra viszont nem számítottál, hogy a leszállás óta ilyen élénk tevékenységet észlelsz a Szent Nyolcak részéről. Ebből világos, hogy későn érkeztél, és az ellenségnek előnye van.\n\nVagy üzemanyag-lelőhelyet kell találnod, és ki kell építened a kolóniádat, vagy a tartalékodat felhasználva meg kell semmisítened az ellenséges kolóniát, és meg kell szerezned az üzemanyag-lelőhelyeit.\n\n"
 		}
 	}
 }

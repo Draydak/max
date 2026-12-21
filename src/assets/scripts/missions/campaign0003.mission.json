@@ -16,7 +16,7 @@
 			"it-IT": "Elemento Fondamentale",
 			"es-ES": "De importación",
 			"ru-RU": "Импорт элементов",
-			"hu-HU": "Kritikus Nyersanyag"
+			"hu-HU": "Fontos elem"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo: Catturare intatti tutti e cinque degli autocarri carichi di materiali.\n\nPianeta: Tre Anelli\nClan: I sacri Otto\n\nNote: I risultati delle ricerche indicano che sono stati trovati certi minerali; da quanto ne sappiamo questi possono essere estratti solo sui Tre Anelli. L'estrazione di minerali dalla miniera della Mano di Ayer presente nella zona è solo un'attività collaterale del clan.\n\nTu devi catturare tutti e cinque degli autocarri che trasportano i  materiali. Non è tollerabile neanche la distruzione di un autocarro. Abbiamo bisogno di tutti e cinque carichi intatti.\n\n",
 			"es-ES": "Somos el Consejo Secreto para la Libertad, una organización de M.A.X. Los comandantes desean que la \nhumanidad sea miembro de pleno derecho de la Concordia. A medida que los miembros de la Concordia se \nhan hecho decadentes, han ido dejando los cargos analíticos y de responsabilidad en manos humanas. Por \nlo menos estamos en posición de actuar. Desgraciadamente, sólo cuatro clanes apoyan nuestros esfuerzos: \nSendero Carmesí, Musashi, Los Ocho Sagrados y Von Griffin. Los otros cuatro clanes prefieren seguir \nsometiéndose a la voluntad de los maestros de la Concordia.\n\nMientras la Concordia sea capaz de destruir las grandes naves que contienen la mayor parte de nuestra \npoblación y todas nuestras instalaciones principales de fabricación, tendrán rehenes a los que no podemos \nponer en peligro. Durante siglos hemos buscado la forma de sobreguardar las grandes naves. Por fin, \ncreemos que hemos encontrado la forma de proporcionarles, por lo menos, la oportunidad de luchar.\n\nEl Consejo ha recibido informes secretos según los cuales hay antiguos artefactos desconocidos a la \nConcordia en varios planetas cuya supremacía se disputa. Si conseguimos este conocimiento tendremos la \nherramienta que nos permitirá proteger las grandes naves y negociar con la Concordia desde una posición de fuerza.\n\n",
 			"ru-RU": "Цель: Захватите два важных груза за 40 ходов \n\nПланета: Три Кольца\nКлан: Восемь Проклятых\n\nПримечания: Сканирование поверхности обнаружило что эта планета богата минералами которые присутствуют из известных планет только на этой . На этой планете есть также другой клан который уже обосновался на этой планете .\n\n",
-			"hu-HU": "Cél: Foglalj el két ellátó teherautó épségben 40 körön belül\n\nBolygó: Három Gyűrű\nKlán: Szent Nyolcak\n\nMegjegyzések: Az Ayer Keze bányászati komplexuma a Három Gyűrű nevű bolygón ritka ásványokat termel ki, amelyek létfontosságúak fegyverfejlesztési kutatásainkhoz. Az előzetes felderítés öt teherautót észlelt a körzetben, mindegyik tele értékes ércszállítmánnyal. Szerezz meg legalább kettőt az ötből, sértetlen állapotban.\n\n"
+			"hu-HU": "Cél: Ejts zsákmányul sértetlenül két ellátó teherautót 40 körön belül\n\nBolygó: Három Gyűrű\nKlán: Szent Nyolcak\n\nMegjegyzés: Tudjuk, hogy az Ayer Keze bányakomplexuma a Három Gyűrű bolygón olyan ritka érceket termel ki, amelyekre fegyverkutatásainkhoz szükségünk van. Az előzetes megfigyelés 5 teherautót jelentett a körzetből, mindegyik érccel van megrakva. Ejts zsákmányul kettőt az öt teherautó közül.\n\n"
 		}
 	},
 	"winloss_conditions": "SC_WC003"

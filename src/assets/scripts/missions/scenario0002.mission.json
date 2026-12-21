@@ -16,7 +16,7 @@
 			"it-IT": "Grande Desolazione",
 			"es-ES": "Gran abandono",
 			"ru-RU": "Большой Облом",
-			"hu-HU": "A Nagy Hátraarc"
+			"hu-HU": "A nagy kivonulás"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Mossa di Sanjay \n\nIl giocatore combatte per il Clan dei Prescelti. Gli impianti delle sue unità aeree produrranno unità\nsignificativamente migliorate, ma il difficile di questa missione sta nel sopravvivere abbastanza  lungo da \nprodurle. Cominci con solo quattro scout, le uniche sue unità da combattimento all'inizio. Il mondo è un \nunico continente che lo lascia esposto anzitempo a possibili attacchi da parte dei potenti carri armati \n\nModalità di gioca raccomandata: Simultanea \nGrado di difficoltà computer raccomandato: Esperto\n\n",
 			"es-ES": "Objetivo: Ser el primero en obtener una calificación de 20 en ecosferas\n\nPlaneta: Témpanos interminables\n\nClan: Los Elegidos\n\nNotas: Luchas para Los Elegidos. Tus fábricas de aeronaves pueden producir unidades mejoradas, pero el reto es sobrevivir lo suficiente como para producirlas. Las únicas unidades de combate que tendrás al principio son cuatro exploradores. El mundo tiene un solo continente que te deja expuesto a ataques prematuros por parte de poderosas unidades terrestres, como tanques.\n\nPista: La solución se podría esconder bajo el nombre de la misión.\n\n",
 			"ru-RU": "Цель: Первым получите 20 единиц экосферы\n\nПланета: Длинная Льдина\nКлан: Избранные\n\nПримечания: Игрок сражается за Избранных. Его самолетостроение может ему очень помочь . У него есть  в начале есть только 4 скаута. Это  материк и поэтому танки очень эффективны .\n\nНамек: Ответ может быть в имени миссии!\n\n",
-			"hu-HU": "Cél: Légy te az első, aki eléri a 20-as ökoszféra értéket\n\nBolygó: Végtelen Jégmezők\nKlán: A Kiválasztottak\n\nMegjegyzés: A játékos a Kiválasztottak Klánjáért harcol. Légi járműgyárai jelentősen fejlettebb egységeket tudnak előállítani, de a küldetés igazi kihívása, hogy elég sokáig túléljünk ahhoz, hogy ezeket meg is építhessük. Kezdetben mindössze 4 felderítő áll rendelkezésre – ezek az egyetlen harci egységek. A világ egyetlen kontinensből áll, ami rendkívül sebezhetővé teszi a játékost a korai, erős szárazföldi egységek – például tankok – támadásaival szemben.\n\nTipp: A megoldás talán magában a küldetés nevében rejlik!\n\n"
+			"hu-HU": "Cél: Érj el elsőként 20-as ökoszféra-értéket\n\nBolygó: Végtelen Jégmezők\nKlán: A Kiválasztottak\n\nMegjegyzés: A játékos a Kiválasztottak klánért harcol. Légijármű-üzemei jelentősen fejlettebb egységeket tudnak gyártani, de a küldetés nehézsége éppen az, hogy elég sokáig életben kell maradnia a legyártásukhoz. Mindössze 4 felderítője van, kezdetben ezek az egyetlen harci egységei. A bolygó egyetlen kontinensből áll, ezért a játékos nagyon ki van téve az erős földi egységek, például a harckocsik korai csapásainak.\n\nTanács: A megoldás talán a küldetés nevében rejlik!\n\n"
 		}
 	}
 }

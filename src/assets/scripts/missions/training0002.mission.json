@@ -16,7 +16,7 @@
 			"it-IT": "Fabbrica & Strutture",
 			"es-ES": "Fábricas y estructuras",
 			"ru-RU": "Заводы & Структуры",
-			"hu-HU": "Gyárak és Építmények"
+			"hu-HU": "Gyár és építmények"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Fabbrica e Strutture \n \nObiettivo della missione: Costruire un impianto di Veicoli Leggeri e una Torretta con cannone. Utilizza il costruttore per edificare l'impianto di Veicoli Leggeri e l'ingegnere per costruire la Torretta con cannone.\n",
 			"es-ES": "Objetivo: Construir una fábrica de vehículos ligeros y una torreta de cañones.\n\nUse el constructor para la fábrica de vehículos ligeros, y el ingeniero para la torreta de cañones.\n\n\n",
 			"ru-RU": "Цель: Постройте Завод Легких Машин и Пушку .\n\nИспользуйте конструктора, чтобы построить Завод Легких Машин и инженера, чтобы построить Пушку .\n\n",
-			"hu-HU": "Cél: Építs egy Könnyűjármű-üzemet és egy Ágyútoronyot.\n\nHasználd az építőjárművet a Könnyűjármű-üzem megépítéséhez és a mérnökjárművet az Ágyútorony megépítéséhez.\n\n"
+			"hu-HU": "Cél: Építs egy könnyűjármű-üzemet és egy ágyútornyot.\n\nA könnyűjármű-üzemet az építőjárművel, az ágyútornyot a mérnökjárművel építsd meg.\n\n"
 		}
 	},
 	"winloss_conditions": "SC_WT002",

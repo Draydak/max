@@ -16,7 +16,7 @@
 			"it-IT": "Scenario #11",
 			"es-ES": "Escenario #11",
 			"ru-RU": "Сценарий #11",
-			"hu-HU": "Hadművelet #11"
+			"hu-HU": "11. hadművelet"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo : Avere la maggior parte di punti entro il turno 200\n\nPianeta : Mira\n\nSquadra Rossa : I Prescelti\nSquadra Verde : Asse\nSquadra Blu : I Prescelti\nSquadra Grigia : Asse \n\n",
 			"es-ES": "Objetivo: Tener la calificación más alta al cabo de 200 turnos.\n\nPlaneta: Veo, veo\n\nEquipo rojo:  Los Elegidos\nEquipo verde: Sendero Carmesí\nEquipo azul:  Los Elegidos\nEquipo gris:  Sendero Carmesí\n\n",
 			"ru-RU": "Задача: Быть лучшим через 200 ходов .\n\nПланета :  Пик-а-бу\n\nКрасный Клан: Избранные\nЗеленый Клан: Путь Кримсона\nСиний Клан  : Избранные\nСерый Клан  : Путь Кримсона\n\n",
-			"hu-HU": "Cél: A legmagasabb értékelés elérése a 200. kör végére.\n\nBolygó: Kukucs-Csúcs\n\nVörös csapat: A Kiválasztottak\nZöld csapat: Fényes Ösvény\nKék csapat: A Kiválasztottak\nSzürke csapat: Fényes Ösvény\n\n"
+			"hu-HU": "Cél: 200 kör után a tiéd legyen a legmagasabb ökoszféra-érték.\n\nBolygó: Kukucs-Csúcs\n\nVörös csapat: A Kiválasztottak\nZöld csapat: Fényes Ösvény\nKék csapat: A Kiválasztottak\nSzürke csapat: Fényes Ösvény\n\n"
 		}
 	}
 }

@@ -16,7 +16,7 @@
 			"it-IT": "La Muraglia",
 			"es-ES": "El muro",
 			"ru-RU": "Стена",
-			"hu-HU": "A Fal"
+			"hu-HU": "A fal"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo:  Conseguire il più alto punteggio ecosfera al termine di 40 turni.\n\nPianeta: Grande Muraglia\nClan: Musashi\n\nNote: Il clan dei Sette Cavalieri è asserragliato dietro una formidabile muraglia difensiva. Tu disponi di\nunità di terra e di aria, oltre a un grosso nucleo di fanteria. Non hai unità di mare. Anzi, non hai capacità di\nproduzione per costruire nuove unità mech, ma disponi di due sale d'addestramento che possono fornire\naltri fanti e infiltratori. La mancanza di unità di mare ti impedisce di attaccare sui fianchi, per cui l'unico\npiano possibile è probabilmente quello che contempla un assalto frontale.\n\n",
 			"es-ES": "Objetivo: Obtener la mayor puntuación en ecosferas al cabo de 40 turnos\n\nPlaneta: Gran frontera\n\nClan: Musashi\n\nNotas: Los Siete Caballeros está protegido por una impresionante barrera defensiva. La falta de unidades navales y aéreas imposibilita un ataque por los flancos, así que el único plan viable es el asalto frontal.\n\n",
 			"ru-RU": "Цель: Получить после 50 ходов лучшую экосферу \n\nПланета: Большой Облом\nКлан: Мусачи\n\nПримечания: Клан Семи Рыцарей тупо защищается . У вас мало авиации поэтому попробуйте отвлечь силы врага и напасть неожиданно основными силами .\n\n",
-			"hu-HU": "Cél: Legyen tiéd a legmagasabb ökoszféra-érték a 40. kör végére\n\nBolygó: Nagy Hasadék\nKlán: Muszasi\n\nMegjegyzés: A Hét Lovag klán masszív védelmi fal mögött ásta be magát. Tengeri és légi egységek hiányában a megkerülő támadás kizárt – valószínűleg az egyetlen járható út egy frontális áttörés.\n\n"
+			"hu-HU": "Cél: 40 kör végén a tiéd legyen a legmagasabb ökoszféra-érték\n\nBolygó: Nagy Hasadék\nKlán: Muszasi\n\nMegjegyzés: A Hét Lovag klán félelmetes védőfal mögé ásta be magát. Tengeri és légi egységek híján az oldaltámadás lehetetlen, ezért valószínűleg az egyetlen megvalósítható terv a fal áttörése frontális rohammal.\n\n"
 		}
 	}
 }

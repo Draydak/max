@@ -16,7 +16,7 @@
 			"it-IT": "Freddo come la Morte",
 			"es-ES": "Mortal de necesidad",
 			"ru-RU": "Каменный холод",
-			"hu-HU": "Kőkemény Halál"
+			"hu-HU": "Jéghideg halál"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo: Catturare Ghiacciaia\n\nPianeta: Ghiacciaia\nClan: Sentiero Scarlatto\n \nNote: I Prescelti hanno imposto il loro controllo sul continente centrale di Ghiacciaia.  Sfortunatamente le nostre ispezioni hanno riscontrato che Ghiacciaia è un eccellente fonte di minerali che ci servono per portare a segno il nostro progetto. Abbiamo scoperto un sostenitore della Concordia che ti permetterà di impadronirti del pianeta come se fosse una normale operazione di occupazione.\n\n",
 			"es-ES": "Objetivo: Capturar Nevera en 50 turnos.\n\nPlaneta: Nevera\n\nClan: Sendero Carmesí\n\nNotas: Los Elegidos han establecido su control en el continente central de Nevera, pero nuestras inspecciones han descubierto que Nevera es una excelente fuente de minerales necesarios para el plan maestro.\n\nHemos encontrado un patrocinador de la Concordia que te ayudará a tomar control del planeta.\n\n",
 			"ru-RU": "Цель: Захватите Кулер за 50 ходов \n\nПланета: Кулер\nКлан : Путь Кримсона\n\nПримечания: Избранные захватили Кулер .  К несчастью, наши исследования обнаружили, что Кулер - отличный источник минералов , которые нам очень нужны . Но наши консулы никак не могут договориться с Избранными .\n\n",
-			"hu-HU": "Cél: Foglald el a Fagyasztó nevű bolygót 50 körön belül\n\nBolygó: Fagyasztó\nKlán: Fényes Ösvény\n\nMegjegyzések: A Kiválasztottak átvették az uralmat a Fagyasztó bolygó központi kontinense felett. Sajnálatos módon titkos felméréseink kimutatták, hogy a Fagyasztó kiváló forrása azoknak az ásványoknak, amelyekre szükségünk van a fő terv megvalósításához. Sikerült találnunk egy közömbös Konkord szponzort, aki lehetővé teszi, hogy úgy vedd át az irányítást a bolygó felett, mintha egy szokványos megszállásról lenne szó.\n\n"
+			"hu-HU": "Cél: Foglald el a Fagyasztó bolygót 50 körön belül\n\nBolygó: Fagyasztó\nKlán: Fényes Ösvény\n\nMegjegyzés: A Kiválasztottak megszerezték az uralmat a Fagyasztó középső kontinense felett. Titkos felméréseink azonban sajnos azt mutatják, hogy a Fagyasztó kiváló forrása azoknak az ásványoknak, amelyek a nagy terv megvalósításához kellenek. Találtunk egy nem túl kíváncsi konkordbeli támogatót, akinek a révén úgy veheted birtokba a bolygót, mintha szokványos hódítás volna.\n\n"
 		}
 	},
 	"winloss_conditions": "SC_WC004"

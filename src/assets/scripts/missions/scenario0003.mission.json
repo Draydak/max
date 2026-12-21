@@ -16,7 +16,7 @@
 			"it-IT": "La lunga scorciatoia",
 			"es-ES": "El largo atajo",
 			"ru-RU": "Длинный макрос",
-			"hu-HU": "A Leghosszabb Rövid út"
+			"hu-HU": "A hosszú rövidebb út"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "La lunga scorciatoia \n \nIl gioco termina in 20 turni. Verrà dichiarata vincitrice la parte col maggior punteggio al termine di 20 turni. La squadra rossa controllata dal computer ha 2 ecosfere oltre a numerosi impianti di veicoli in funzione. Il giocatore umano dispone di una sola ecosfera funzionante e non ha capacità di produzione.\n\nIl gioco deve essere vinto con le forze disponibili. La squadra verde dispone di quattro raffinerie e di un significativo credito in oro per aggiornamenti istantanei. L'unico modo per vincere ai punti al termine del 20  turno sembra essere quello di distruggere le 2 ecosfere nemiche. Ma alla luce delle formidabili difese della squadra verde ci si chiede \"come fare?\"\n\n",
 			"es-ES": "Objetivo: Ganar en 20 turnos\n\nPlaneta: Cabeza de martillo\n\nClan: La Mano de Aye\n\nNotas: Ganará el equipo que tenga la mayor puntuación al llegar al turno 20. El equipo verde, controlado por el ordenador, tiene dos ecosferas varias fábricas de vehículos. El jugador humano tiene sólo una ecosfera, y carece de capacidad de producción.\n\nLa victoria se alcanzará usando la fuerza ya existente. El equipo rojo posee cuatro refinerías y muchos créditos de oro refinado para mejoras. La única manera de obtener la mayor puntuación en el turno 20 consiste en destruir dos ecosferas enemigas. La cuestión, dadas las considerables defensas del equipo verde, es cómo hacerlo.\n\n",
 			"ru-RU": "Цель: Выиграйте за 20 ходов \n\nПланета:  Молот-рыба\nКлан: Рука Эйера\n\nПримечания: Игрог который к 20 ходу будет иметь наилучшее положение победит .\n\n",
-			"hu-HU": "Cél: Győzz 20 körön belül\n\nBolygó: Pörölyfej\nKlán: Ayer Keze\n\nMegjegyzés: Az a fél nyer, amelyik a 20. kör végére a legtöbb pontot szerzi. A számítógép által irányított zöld csapatnak 2 ökoszférája működik, valamint több járműgyárat is üzemeltet. Az emberi oldal mindössze egy működő ökoszférával rendelkezik, és nincs termelési kapacitása.\n\nA játékot kizárólag a már meglévő egységekkel lehet megnyerni. A vörös csapat viszont rendelkezik négy finomítóval, valamint jelentős hitelkerettel a már feldolgozott aranytartalékáért cserébe amit azonnali fejlesztésekre fordíthat. Úgy tűnik, az egyetlen reális út a győzelemhez az, ha sikerül megsemmisíteni a két ellenséges ökoszférát. A kérdés csak az: hogyan — tekintettel a zöld csapat figyelemre méltó védelmi erejére?\n\n"
+			"hu-HU": "Cél: Győzz 20 kör alatt\n\nBolygó: Pörölyfej\nKlán: Ayer Keze\n\nMegjegyzés: Az a fél győz, amelynek a 20. körre a legtöbb pontja van. A számítógép irányította zöld csapatnak 2 ökoszférája és több működő járműgyára van. Az emberi félnek csak egy működő ökoszférája van, termelni pedig nem tud.\n\nA játékot a már meglévő erőkkel kell megnyerni. A vörös csapatnak van viszont négy aranyfinomítója és finomított aranyból származó jelentős hitelkerete, amelyet azonnali fejlesztésekre fordíthat. Úgy tűnik, a 20. körre csak úgy lehet több pontot szerezni, ha megsemmisíted az ellenség 2 ökoszféráját. A kérdés csak az, hogy a zöld csapat félelmetes védelmét tekintve hogyan?\n\n"
 		}
 	}
 }

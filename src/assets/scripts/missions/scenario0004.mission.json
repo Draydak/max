@@ -16,7 +16,7 @@
 			"it-IT": "Bombardieri dall'Inferno",
 			"es-ES": "Aviones del infierno",
 			"ru-RU": "Планы Ада",
-			"hu-HU": "Pokoli Gépek"
+			"hu-HU": "Pokoli repülőgépek"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Bombardieri da Inferno. \n \nLe ecosfere nemiche devono essere distrutte entro 35 turni. Vince chi ha guadagnato più punti entro il 35 turno.\n\nNon hai produzione ma disponi di crediti oro per gli aggiornamenti. Si sa che la colonia dei Prescelti possiede una terrificante forza aerea. \n\n",
 			"es-ES": "Objetivo: Tener la mayor puntuación en ecosferas en 35 turnos\n\nPlaneta: Hoyo en la arena\n\nClan: Sendero Carmesí\n\nNotas: Careces de producción, pero tienes créditos en oro para hacer mejoras tu oponente, Los Elegidos, se sabe que tiene una poderosa fuerza aérea.\n\n",
 			"ru-RU": "Цель: Получить после 50 ходов лучшую экосферу \n\nПланета: Сандспит\nКлан: Путь Кримсона \n\nПримечания: У вас нет продукции но у вас есть золотой кредит для модернизаций. Ваш оппонент, Избранный ,  имеет грозные военно-воздушные силы.\n\n",
-			"hu-HU": "Cél: Legyen tiéd a legmagasabb ökoszféra-érték 35 körön belül\n\nBolygó: Homokzátony\nKlán: Fényes Ösvény\n\nMegjegyzés: Nincs termelésed, de rendelkezel aranyfedezettel a fejlesztésekhez. Ellenfeled, a Kiválasztottak kolóniája hírhedt a légierejéről.\n\n"
+			"hu-HU": "Cél: 35 kör alatt a tiéd legyen a legmagasabb ökoszféra-érték\n\nBolygó: Homokzátony\nKlán: Fényes Ösvény\n\nMegjegyzés: Termelni nem tudsz, de van aranyból származó hiteled a fejlesztésekre. Ellenfeled, a Kiválasztottak kolóniája félelmetes légierejéről ismert.\n\n"
 		}
 	}
 }

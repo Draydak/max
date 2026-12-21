@@ -16,7 +16,7 @@
 			"it-IT": "Scenario #9",
 			"es-ES": "Escenario #9",
 			"ru-RU": "Сценарий #9",
-			"hu-HU": "Hadművelet #9"
+			"hu-HU": "9. hadművelet"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo : Avere la maggior parte di punti entro il turno 150\n\nPianeta : Critical point\n\nSquadra Rossa : Mano di Ayers \nSquadra Verde : Von Griffin\nSquadra Blu : I Prescelti\nSquadra Grigia : Mano di Ayers\n\n",
 			"es-ES": "Objetivo: Tener la mayor puntuación en el turno 150\n\nPlaneta: Punto de ignición\n\nEquipo rojo:  La Mano de Aye\nEquipo verde: Von Griffin\nEquipo azul:  Los Elegidos\nEquipo gris:  La Mano de Aye\n\n",
 			"ru-RU": "Задача: Быть лучшим после 150 ходов\n\nПланета: Флэш Поинт\n\nКрасный Клан : Рука Айера\nЗеленый Клан : Вон Гриффин\nКлан Синих   : Избранные\nКлан Серых   : Рука Айера\n\n",
-			"hu-HU": "Cél: A legtöbb pont megszerzése a 150. körre\n\nBolygó: Gyújtópont\n\nVörös Csapat: Ayer Keze\nZöld Csapat: Griff Vérvonal\nKék Csapat: A Kiválasztottak\nSzürke Csapat: Ayer Keze\n\n"
+			"hu-HU": "Cél: A 150. körre a tiéd legyen a legtöbb pont\n\nBolygó: Gyújtópont\n\nVörös csapat: Ayer Keze\nZöld csapat: Griff Vérvonal\nKék csapat: A Kiválasztottak\nSzürke csapat: Ayer Keze\n\n"
 		}
 	}
 }

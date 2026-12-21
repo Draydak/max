@@ -16,7 +16,7 @@
 			"it-IT": "Scenario #1",
 			"es-ES": "Escenario #1",
 			"ru-RU": "Сценарий #1",
-			"hu-HU": "Hadművelet #1"
+			"hu-HU": "1. hadművelet"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo : Stare in vantaggio dopo 80 turni\n\nPianeta : Grave Ostacolo\n\nTutte le squadre giocano contro \"I Sacri Otto\"\n\n",
 			"es-ES": "Objetivo: Estar en cabeza al cabo de 80 turnos\n\nPlaneta: Cuello de botella\n\nTodos los equipos juegan para Los Ocho Sagrados\n\n",
 			"ru-RU": "Задача: Быть первым через 80 ходов\n\nПланета:  Боттлнек\n\nВсе играют за Проклятую Восьмерку\n\n",
-			"hu-HU": "Cél: Vezess a 80. kör végére\n\nBolygó: Szűk Átkelő\n\nMinden csapat a Szent Nyolcak Klánt képviseli\n\n"
+			"hu-HU": "Cél: 80 kör után te állj az élen\n\nBolygó: Szűk Átkelő\n\nMinden csapat a Szent Nyolcak klánnal játszik\n\n"
 		}
 	}
 }

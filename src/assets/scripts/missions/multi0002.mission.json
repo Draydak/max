@@ -16,7 +16,7 @@
 			"it-IT": "Scenario #2",
 			"es-ES": "Escenario #2",
 			"ru-RU": "Сценарий #2",
-			"hu-HU": "Hadművelet #2"
+			"hu-HU": "2. hadművelet"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo : Avere la maggior parte di punti entro il turno 150\n\nPianeta : Croce di Ferro\n\nSquadra Rossa : I Prescelti\nSquadra Verde : Von Griffin\nSquadra Blu : Mano di Ayers\nSquadra Grigia : I Sacri Otto\n\n",
 			"es-ES": "Objetivo: Tener la mayor puntuación en el turno 150\n\nPlaneta:  Cruz de hierro\n\nEquipo rojo: Los Elegidos\n\nEquipo verde: Von Griffin\n\nEquipo azul : La Mano de Aye\n\nEquipo gris: Los Ocho Sagrados\n\n",
 			"ru-RU": "Задача: Быть лучшим после 150 ходов\n\nПланета :  Айрон Кросс\n\nКрасный Клан: Избранные\nЗеленый Клан: Вон Гриффин\nСиний Клан  : Рука Айера\nСерый Клан  : Восемь Проклятых\n\n",
-			"hu-HU": "Cél: Legyen tiéd a legtöbb pont a 150. kör végére\n\nBolygó: Vaskereszt\n\nVörös Csapat: A Kiválasztottak\nZöld Csapat: Griff Vérvonal\nKék Csapat: Ayer Keze\nSzürke Csapat: Szent Nyolcak\n\n"
+			"hu-HU": "Cél: A 150. körre a tiéd legyen a legtöbb pont\n\nBolygó: Vaskereszt\n\nVörös csapat: A Kiválasztottak\nZöld csapat: Griff Vérvonal\nKék csapat: Ayer Keze\nSzürke csapat: Szent Nyolcak\n\n"
 		}
 	}
 }

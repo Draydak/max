@@ -16,7 +16,7 @@
 			"it-IT": "Orda di Carri Armati",
 			"es-ES": "Horda de tanques",
 			"ru-RU": "Танки",
-			"hu-HU": "Tank Horda"
+			"hu-HU": "Harckocsihorda"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo: Difendere la base contro l'orda dei carri armati Musashi per 30 turni. \n\nPianeta: Ultima Thule \nClan: I Sacri Otto \n\nNote: Elementi del Clan Musashi stanno confluendo da ogni lato sulla tua postazione. Per la difesa delle tue ecosfere disponi solo di posamine, cannoni d'assalto e scout aggiornati.\n\n",
 			"es-ES": "Objetivo: Defender la base contra la horda de tanques Musashi durante 30 turnos\n\nPlaneta: Ultima Thule\n\nClan: Ocho Sagrados\n\nNotas: Ciertos elementos de Musashi avanzan hacia tu posición desde todos los flancos. Sólo tienes colocadores de minas, cañones de asalto y exploradores mejorados para defender tus ecosferas.\n\n",
 			"ru-RU": "Цель: Удержите базу 30 ходов \n\nПланета: Последняя\nКлан: Проклятые Восемь\n\nПримечания: Клан Мусачи лезет на вас со всех сторон . Вы имеете только  передвижную шахту  и еще несколько незначащих объектов .\n\n",
-			"hu-HU": "Cél: Védd meg a bázist a Muszasi Tank Horda ellen 30 körön keresztül\n\nBolygó: A Legvéső Határ\nKlán: Szent Nyolcak\n\nMegjegyzés: A Muszasi klán egységei minden irányból a pozíciód felé törnek. Csak aknászok, rohamlövegek és fejlesztett felderítők állnak rendelkezésedre, hogy megvédd az ökoszféráidat."
+			"hu-HU": "Cél: Védd meg a bázist 30 körön át a Muszasi harckocsihordája ellen\n\nBolygó: A Legvégső Határ\nKlán: Szent Nyolcak\n\nMegjegyzés: A Muszasi klán egységei minden oldalról nyomulnak az állásaid felé. Ökoszféráid védelmére csak aknászaid, rohamlövegeid és továbbfejlesztett felderítőid vannak.\n\n"
 		}
 	}
 }

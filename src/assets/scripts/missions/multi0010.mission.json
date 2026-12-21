@@ -16,7 +16,7 @@
 			"it-IT": "Scenario #10",
 			"es-ES": "Escenario #10",
 			"ru-RU": "Сценарий #10",
-			"hu-HU": "Hadművelet #10"
+			"hu-HU": "10. hadművelet"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo : Devi essere la prima squadra a raggiungere 500 punti di valutazione della Ecosfera\n\nPianeta : Incudine\n\nSquadra Rossa : Mano di Ayers\nSquadra Verde : Musashi\nSquadra Blu : I Sette Cavalieri\nSquadra Grigia : I Sacri Otto\n\n",
 			"es-ES": "Objetivo: Ser el primero en alcanzar una calificacion de 500 en ecosferas\n\nPlaneta: Cabeza de martillo\n\nEquipo rojo:  La Mano de Aye\nEquipo verde: Musashi\nEquipo azul:  Siete Caballeros\nEquipo gris:  Los Ocho Sagrados\n\n",
 			"ru-RU": "Задача: Победителем будет тот кто наберет  500 единиц в екосфере\n\nПланета:  Хаммерхед\n\nКрасный Клан: Рука Эйера\nЗеленый Клан: Мусачи\nСиний Клан  : Семь Рыцарей\nСерый Клан  : Проклятая Восьмерка\n\n",
-			"hu-HU": "Cél: Legyél az első csapat, amely eléri az 500-as ökoszféra-értékelést\n\nBolygó: Pörölyfej\n\nVörös csapat: Ayer Keze\nZöld csapat: Muszasi\nKék csapat: Hét Lovag\nSzürke csapat: Szent Nyolcak\n\n"
+			"hu-HU": "Cél: Légy az első csapat, amely 500-as ökoszféra-értéket ér el\n\nBolygó: Pörölyfej\n\nVörös csapat: Ayer Keze\nZöld csapat: Muszasi\nKék csapat: Hét Lovag\nSzürke csapat: Szent Nyolcak\n\n"
 		}
 	}
 }

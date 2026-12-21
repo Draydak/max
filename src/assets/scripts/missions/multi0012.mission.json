@@ -16,7 +16,7 @@
 			"it-IT": "Scenario #12",
 			"es-ES": "Escenario #12",
 			"ru-RU": "Сценарий #12",
-			"hu-HU": "Hadművelet #12"
+			"hu-HU": "12. hadművelet"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo : Avere la maggior parte di punti entro il turno 50\n\nPianeta : Banco di Sabbia\n\nTutte le squadre giocano contro \"I Sette Cavalieri\"\n\n",
 			"es-ES": "Objetivo: Tener la mayor puntuación en el turno 50\n\nPlaneta: Hoyo en la arena\n\nTodos los equipos juegan para el clan Siete Caballeros\n\n",
 			"ru-RU": "Задача: Быть первым после 50-го хода\n\nПланета: Сандспит\n\nВсе кланы играют за Восемь Рыцарей\n\n",
-			"hu-HU": "Cél: A legtöbb pont megszerzése az 50. kör végére\n\nBolygó: Homokzátony\n\nMinden csapat a Hét Lovag Klánt képviseli\n\n"
+			"hu-HU": "Cél: Az 50. körre a tiéd legyen a legtöbb pont\n\nBolygó: Homokzátony\n\nMinden csapat a Hét Lovag klánnal játszik\n\n"
 		}
 	}
 }

@@ -16,7 +16,7 @@
 			"it-IT": "Sommergibile Insidioso",
 			"es-ES": "Submarino escurridizo",
 			"ru-RU": "Субмарина",
-			"hu-HU": "Alattomos Tengeralattjáró"
+			"hu-HU": "Lopakodó tengeralattjáró"
 		}
 	},
 	"description": {
@@ -27,7 +27,7 @@
 			"it-IT": "Obiettivo: Vince la prima forza che raggiunge un punteggio ecosfera di 100. \n\nMondo: Banco di Sabbia \nClan: Von Griffin \n\nNote: Le tue principali risorse sono una possente forza di scanner, sommergibili e infiltratori. Non sei in grado di fronteggiare i Sette Cavalieri in un combattimento in campo aperto e a loro, per vincere, basta mantenere intatte le ecosfere di cui dispongono. Un piano basato su attacchi furtivi potrebbe funzionare.\n\n",
 			"es-ES": "Objetivo: Ganara el primero en alcanzar una calificación de 100 en ecosferas.\n\nPlaneta: Hoyo en la arena\n\nClan: Von Griffin\n\nNotas: Tu recurso principal es una potente fuerza de rastreadores, submarinos e infiltrados. No podrás resistir a los Siete Caballeros en una pelea cuerpo a cuerpo, y todo lo que necesitan es mantener intactas sus ecosferas. Se recomienda un plan basado en la fortavilidad y ataques por sorpresa.\n\n\n",
 			"ru-RU": "Цель: Первый кто получит 100 единиц экосферы выиграет \n\nПланета: Сандспит\nКлан: Вон Гриффин\n\nПримечания: Ваши главные силы - мощные сканеры, подлодки и инфильтраторы. Вы не можете встать Семи Рыцарям на дороге , и все что им нужно сделать это сохранить свои Экосферы .  План базирующийся на внезапных атаках может сработать .\n\n",
-			"hu-HU": "Cél: Az első erő, amely eléri a 100-as ökoszféra-értéket, győz\n\nBolygó: Homokzátony\nKlán: Griff Vérvonal\n\nMegjegyzés: Fő erőforrásaid egy ütőképes egységcsoport: szkennerek, tengeralattjárók és beszivárgó egységek. Nyílt harcban esélyed sincs a Hét Lovag ellen — nekik csak meg kell tartaniuk meglévő ökoszféráikat a győzelemhez. Egy, a rejtőzködésre és alattomos támadásokra építő terv azonban fordíthat a helyzeten.\n\n"
+			"hu-HU": "Cél: Az a fél győz, amelyik elsőként ér el 100-as ökoszféra-értéket\n\nBolygó: Homokzátony\nKlán: Griff Vérvonal\n\nMegjegyzés: Fő erőd a szkennerek, tengeralattjárók és beszivárgó egységek ütőképes csapata. Nyílt harcban nem állhatsz meg a Hét Lovag ellen, nekik pedig a győzelemhez elég sértetlenül megőrizniük meglévő ökoszféráikat. A rejtőzködésre és a rajtaütésekre épülő terv beválhat.\n\n"
 		}
 	}
 }
