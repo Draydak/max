@@ -64,13 +64,15 @@ struct TaskManager_Pool {
     int32_t rate;
 };
 
-/* A unit order of the team, what it still costs and the complexes that pay for it.
+/* A unit order of the team, what it still costs and the complexes that pay for it; whether it is a build or its need
+ * still wants it, and whether it stays in the list.
  */
 struct TaskManager_PlanOrder {
     SmartPointer<TaskCreateUnit> order;
     ResourceID builder_type;
     int32_t cost;
     std::vector<Complex*> complexes;
+    bool is_needed;
     bool is_kept;
 };
 
@@ -373,7 +375,7 @@ static bool TaskManager_IsSharing(const std::vector<Complex*>& complexes, const 
 }
 
 /* The unit orders of the team in the rank of the list: a build holds what it still costs at its rate in the complex
- * of its factory, an order that waits its whole cost in the complexes that build its type.
+ * of its factory, an order that waits its whole cost in the complexes that build its type, unless its need has ended.
  */
 static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Pool>& pools,
                                       std::vector<TaskManager_PlanOrder>& orders) {
@@ -383,7 +385,8 @@ static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Poo
             const ResourceID builder_type = Builder_GetBuilderType(team, order->GetUnitType());
 
             if (builder_type != INVALID_ID) {
-                TaskManager_PlanOrder plan_order{order, builder_type, 0, {}, true};
+                const bool is_needed = order->IsActivelyBuilding() || order->IsNeeded();
+                TaskManager_PlanOrder plan_order{order, builder_type, 0, {}, is_needed, is_needed};
                 UnitInfo* const factory = order->GetBuilder();
                 int32_t turns;
 
@@ -431,15 +434,17 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16
         TaskManager_GetPlanOrders(team, pools, orders);
 
         for (size_t i = 0; i < orders.size(); ++i) {
-            const int16_t rank = orders[i].order->ComparePriority(priority);
+            if (orders[i].is_needed) {
+                const int16_t rank = orders[i].order->ComparePriority(priority);
 
-            if ((rank < 0 || (rank == 0 && is_tie_held)) &&
-                TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
-                materials -= orders[i].cost;
-            }
+                if ((rank < 0 || (rank == 0 && is_tie_held)) &&
+                    TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
+                    materials -= orders[i].cost;
+                }
 
-            if (orders[i].builder_type == builder_type && !orders[i].order->IsActivelyBuilding()) {
-                is_factory_awaited = true;
+                if (orders[i].builder_type == builder_type && !orders[i].order->IsActivelyBuilding()) {
+                    is_factory_awaited = true;
+                }
             }
         }
 
@@ -886,8 +891,8 @@ SmartPointer<TaskObtainUnits> TaskManager::SelectRequest(UnitInfo& unit) {
     return result;
 }
 
-/* The list at the turn start: the unit orders that wait and that the materials no longer pay for leave, the least
- * urgent first, and the AI log shows the list.
+/* The list at the turn start: the unit orders that wait and whose need has ended leave, then those that the materials
+ * no longer pay for, the least urgent first, and the AI log shows the list.
  */
 void TaskManager::UpdatePlan(uint16_t team) {
     std::vector<TaskManager_Pool> pools;
@@ -897,7 +902,7 @@ void TaskManager::UpdatePlan(uint16_t team) {
     TaskManager_GetPlanOrders(team, pools, orders);
 
     for (size_t i = 0; i < orders.size(); ++i) {
-        if (!orders[i].order->IsActivelyBuilding()) {
+        if (orders[i].is_needed && !orders[i].order->IsActivelyBuilding()) {
             const TaskManager_Pool pool = TaskManager_GetPool(pools, team, orders[i].builder_type);
             int32_t materials = pool.materials;
 
@@ -933,7 +938,9 @@ void TaskManager::UpdatePlan(uint16_t team) {
                       ResourceManager_GetUnit(orders[i].order->GetUnitType()).GetSingularName().data(),
                       orders[i].order->IsActivelyBuilding() ? "builds" : "waits",
                       GameManager_TurnCounter - orders[i].order->GetOrderTurn(), orders[i].cost,
-                      orders[i].is_kept ? "" : ", leaves: the materials do not pay for it");
+                      orders[i].is_kept     ? ""
+                      : orders[i].is_needed ? ", leaves: the materials do not pay for it"
+                                            : ", leaves: its need has ended");
         }
 
         for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {

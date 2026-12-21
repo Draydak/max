@@ -346,6 +346,32 @@ void TaskObtainUnits::RemoveSelf() {
     TaskManager.RemoveTask(*this);
 }
 
+/* The requester's need picks the type, and the request then waits for the type picked in place of the ordered one,
+ * or no longer for the ordered one when the need takes nothing from the factory. A request that waits for nothing
+ * more tells its requester at its turn end.
+ */
+ResourceID TaskObtainUnits::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) {
+    const int64_t index = units->Find(&unit_type);
+    ResourceID result = unit_type;
+
+    if (index >= 0 && m_parent) {
+        result = m_parent->ChooseUnitType(unit_type, builder_type);
+
+        if (result != unit_type) {
+            units.Remove(static_cast<uint32_t>(index));
+
+            if (result != INVALID_ID) {
+                units.PushBack(&result);
+
+            } else if (!units.GetCount()) {
+                RemindTurnEnd();
+            }
+        }
+    }
+
+    return result;
+}
+
 void TaskObtainUnits::AddUnit(ResourceID unit_type) {
     SDL_assert(unit_type != INVALID_ID);
 

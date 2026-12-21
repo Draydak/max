@@ -711,4 +711,6 @@ void Task::EventZoneCleared(Zone* zone, bool status) {}
 
 void Task::EventTargetLost(SpottedUnit& target) {}
 
+ResourceID Task::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) { return unit_type; }
+
 uint32_t Task::GetId() const { return m_id; }

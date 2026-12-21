@@ -44,6 +44,17 @@ enum {
     CREATE_UNIT_STATE_FINISHED
 };
 
+#if !defined(NDEBUG)
+// the need that an order serves, the first task above its requests, for the AI log
+static std::string TaskCreateUnit_GetNeed(Task* task) {
+    while (task && task->GetType() == TaskType_TaskObtainUnits) {
+        task = task->GetParent();
+    }
+
+    return task ? task->WriteStatusLog() : std::string("no task");
+}
+#endif /* !defined(NDEBUG) */
+
 TaskCreateUnit::TaskCreateUnit(ResourceID unit_type, Task* task, Point site_)
     : TaskCreate(task, task->GetPriority(), unit_type), site(site_), op_state(CREATE_UNIT_STATE_INITIALIZING) {}
 
@@ -77,8 +88,12 @@ std::string TaskCreateUnit::WriteStatusLog() const {
 
 uint8_t TaskCreateUnit::GetType() const { return TaskType_TaskCreateUnit; }
 
-// a finished order asks for no factory
-bool TaskCreateUnit::IsNeeded() { return op_state != CREATE_UNIT_STATE_FINISHED && Task::IsNeeded(); }
+// an order is needed while it is not finished, its need wants it and the mission leaves the time to build it
+bool TaskCreateUnit::IsNeeded() {
+    return op_state != CREATE_UNIT_STATE_FINISHED && m_parent && m_parent->IsNeeded() &&
+           Task_EstimateTurnsTillMissionEnd() >
+               UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_TURNS);
+}
 
 void TaskCreateUnit::AddUnit(UnitInfo& unit_) {
     AILOG(log, "Task Create Unit: Add builder {}.",
@@ -319,28 +334,47 @@ bool TaskCreateUnit::IsFuelFreed(UnitInfo& factory, bool is_start) {
     return result;
 }
 
-/* Starts the build at the factory, or gives the factory back when the order cannot start there.
+/* Starts the build at the factory, or gives the factory back when the order cannot start there. The need of the order
+ * picks the type at the start, and the order leaves when its need takes nothing from the factory.
  */
 void TaskCreateUnit::StartBuild() {
     SDL_assert(op_state == CREATE_UNIT_STATE_WAITING_FOR_MATERIALS);
 
     if (IsStartable(*builder)) {
-        SmartObjectArray<ResourceID> build_list;
-        Cargo materials;
-        Cargo capacity;
+        const ResourceID need_type = m_parent ? m_parent->ChooseUnitType(unit_type, builder->GetUnitType()) : unit_type;
 
-        builder->GetComplex()->GetCargoInfo(materials, capacity);
+        if (need_type != INVALID_ID) {
+            SmartObjectArray<ResourceID> build_list;
+            Cargo materials;
+            Cargo capacity;
 
-        IsFuelFreed(*builder, true);
+            AILOG(log, "Create {}: the {} starts a {} for {}.",
+                  ResourceManager_GetUnit(unit_type).GetSingularName().data(),
+                  ResourceManager_GetUnit(builder->GetUnitType()).GetSingularName().data(),
+                  ResourceManager_GetUnit(need_type).GetSingularName().data(), TaskCreateUnit_GetNeed(m_parent.Get()));
 
-        op_state = CREATE_UNIT_STATE_BUILDING;
+            unit_type = need_type;
 
-        builder->SetBuildRate(GetBuildRate(materials.raw));
+            builder->GetComplex()->GetCargoInfo(materials, capacity);
 
-        build_list.PushBack(&unit_type);
+            IsFuelFreed(*builder, true);
 
-        builder->SetBuildList(build_list);
-        builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
+            op_state = CREATE_UNIT_STATE_BUILDING;
+
+            builder->SetBuildRate(GetBuildRate(materials.raw));
+
+            build_list.PushBack(&unit_type);
+
+            builder->SetBuildList(build_list);
+            builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
+
+        } else {
+            AILOG(log, "Create {}: the order leaves, {} takes nothing from the {}.",
+                  ResourceManager_GetUnit(unit_type).GetSingularName().data(), TaskCreateUnit_GetNeed(m_parent.Get()),
+                  ResourceManager_GetUnit(builder->GetUnitType()).GetSingularName().data());
+
+            Abort();
+        }
 
     } else {
         AILOG(log, "Create {}: the factory goes back, the build cannot start there now.",
@@ -355,10 +389,7 @@ bool TaskCreateUnit::IsUnitStillNeeded() {
 
     if (op_state <= CREATE_UNIT_STATE_BUILDING) {
         if (GameManager_IsActiveTurn(m_team)) {
-            if (Task_EstimateTurnsTillMissionEnd() >
-                    UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)
-                        ->GetAttribute(ATTRIB_TURNS) &&
-                m_parent && m_parent->IsNeeded()) {
+            if (IsNeeded()) {
                 result = true;
 
             } else if (builder && op_state == CREATE_UNIT_STATE_BUILDING &&

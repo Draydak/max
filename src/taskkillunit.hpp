@@ -54,6 +54,7 @@ class TaskKillUnit : public Task {
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
     void FindVaildTypes();
+    WeightTable GetCounterTable();
     void UpdateDemand();
     bool IsUnitSuitable(UnitInfo& unit);
     bool IsAttackShareLeft();
@@ -89,6 +90,7 @@ public:
     void RemoveUnit(UnitInfo& unit);
     void EventUnitDestroyed(UnitInfo& unit);
     void EventEnemyUnitSpotted(UnitInfo& unit);
+    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
 
     int32_t GetTotalProjectedDamage();
     bool MoveUnits();

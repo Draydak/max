@@ -587,6 +587,11 @@ public:
 
     // the team dropped the record of an enemy unit that it forgot or found gone
     virtual void EventTargetLost(SpottedUnit& target);
+
+    /* The unit type that the task's need takes when a factory of the builder type starts an order of the type for it:
+     * the ordered type, another type of the factory, or none when the need takes nothing from the factory.
+     */
+    virtual ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
 };
 
 #endif /* TASKS_HPP */

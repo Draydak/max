@@ -60,6 +60,7 @@ public:
     void EndTurn();
     bool IsEndTurnNeeded();
     void RemoveSelf();
+    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
 
     void AddUnit(ResourceID unit_type);
 };

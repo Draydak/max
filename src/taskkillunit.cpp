@@ -27,6 +27,7 @@
 #include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
+#include "builder.hpp"
 #include "game_manager.hpp"
 #include "task_manager.hpp"
 #include "taskattack.hpp"
@@ -162,6 +163,69 @@ void TaskKillUnit::FindVaildTypes() {
     }
 }
 
+/* The valid types that the task draws for its target, without the types that the mission leaves no time to build or
+ * that regenerate, weighed by range: four times for a type that outranges an armed target or that the target cannot
+ * hit, twice for a type of the target's range or against an unarmed target, once for a type that the target outranges.
+ */
+WeightTable TaskKillUnit::GetCounterTable() {
+    WeightTable result(weight_table);
+
+    if (spotted_unit) {
+        const int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
+        UnitValues* const target_values = spotted_unit->GetValues();
+        const bool is_armed = target_values->GetAttribute(ATTRIB_ATTACK) > 0;
+        const int32_t target_range = target_values->GetAttribute(ATTRIB_RANGE);
+
+        for (uint32_t i = 0; i < result.GetCount(); ++i) {
+            if (result[i].unit_type != INVALID_ID && result[i].weight > 0) {
+                UnitValues* const values =
+                    UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], result[i].unit_type);
+                const int32_t range = values->GetAttribute(ATTRIB_RANGE);
+                const bool is_out_of_reach =
+                    range > target_range ||
+                    !Access_IsValidAttackTargetType(spotted_unit->GetUnitType(), result[i].unit_type);
+
+                if (values->GetAttribute(ATTRIB_TURNS) > turns_till_mission_end ||
+                    (ResourceManager_GetUnit(result[i].unit_type).GetFlags() & REGENERATING_UNIT)) {
+                    result[i].weight = 0;
+
+                } else if (is_armed && is_out_of_reach) {
+                    result[i].weight *= 4;
+
+                } else if (!is_armed || range == target_range) {
+                    result[i].weight *= 2;
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+/* The type against the target at this moment among the types that the factory builds, none when the factory builds
+ * none of them.
+ */
+ResourceID TaskKillUnit::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) {
+    ResourceID result = unit_type;
+
+    if (spotted_unit && m_parent) {
+        FindVaildTypes();
+
+        WeightTable table(GetCounterTable());
+
+        for (uint32_t i = 0; i < table.GetCount(); ++i) {
+            if (table[i].unit_type == INVALID_ID ||
+                Builder_GetBuilderType(m_team, table[i].unit_type) != builder_type) {
+                table[i].weight = 0;
+            }
+        }
+
+        result = table.RollUnitType();
+    }
+
+    return result;
+}
+
 bool TaskKillUnit::GetNewUnits() {
     TransporterMap* map;
     bool is_found = false;
@@ -263,20 +327,9 @@ bool TaskKillUnit::GetNewUnits() {
 
                     SmartPointer<TaskObtainUnits> obtain_units_task;
                     SmartPointer<UnitInfo> unit;
-                    WeightTable table(weight_table);
-                    int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
+                    const WeightTable table(GetCounterTable());
                     int32_t remaining_hits;
                     ResourceID unit_type;
-
-                    for (uint32_t i = 0; i < table.GetCount(); ++i) {
-                        if (table[i].unit_type != INVALID_ID) {
-                            if (UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], table[i].unit_type)
-                                        ->GetAttribute(ATTRIB_TURNS) > turns_till_mission_end ||
-                                (ResourceManager_GetUnit(table[i].unit_type).GetFlags() & REGENERATING_UNIT)) {
-                                table[i].weight = 0;
-                            }
-                        }
-                    }
 
                     remaining_hits = hits - GetProjectedDamage();
 
