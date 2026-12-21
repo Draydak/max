@@ -234,20 +234,6 @@ static const char* TaskStealthOperation_GetName(uint8_t operation) {
     return result;
 }
 
-/* The transporter that carries the unit where it cannot walk, as its moves ask for one: a personnel carrier for an
- * infiltrator of a team that has one or the plant to build one.
- */
-static ResourceID TaskStealthOperation_GetFerryType(UnitInfo& unit) {
-    ResourceID result = INVALID_ID;
-
-    if (unit.GetUnitType() == COMMANDO && (TaskMove::FindUnit(&UnitsManager_MobileLandSeaUnits, unit.team, CLNTRANS) ||
-                                           TaskMove::FindUnit(&UnitsManager_StationaryUnits, unit.team, LIGHTPLT))) {
-        result = CLNTRANS;
-    }
-
-    return result;
-}
-
 static bool TaskStealthOperation_IsInWalk(const TaskStealthOperation_Walk& walk, Point site) {
     return site.x >= walk.corner.x && site.x < walk.corner.x + walk.width && site.y >= walk.corner.y &&
            site.y < walk.corner.y + walk.height;
@@ -336,7 +322,7 @@ static bool TaskStealthOperation_FindUnsearchedCell(UnitInfo& unit, Point* cell)
     const AiPlayer& player = AiPlayer_Teams[unit.team];
     const World* const world = ResourceManager_GetActiveWorld();
     const uint32_t surfaces = ResourceManager_GetUnit(unit.GetUnitType()).GetLandType();
-    TransporterMap transporter_map(&unit, 0x01, CAUTION_LEVEL_NONE, TaskStealthOperation_GetFerryType(unit));
+    TransporterMap transporter_map(&unit, 0x01, CAUTION_LEVEL_NONE, TaskMove::GetFerryType(unit));
     int32_t best_distance = INT32_MAX;
     bool result = false;
 
@@ -758,7 +744,7 @@ bool TaskStealthOperation::FindSite(UnitInfo& unit, Point center, int32_t radius
     uint8_t** const info_map = player.GetInfoMap();
     const std::vector<Point> claimed_sites = TaskMove::GetClaimedSites(&unit);
     const Point position(unit.grid_x, unit.grid_y);
-    TransporterMap transporter_map(&unit, 0x01, CAUTION_LEVEL_NONE, TaskStealthOperation_GetFerryType(unit));
+    TransporterMap transporter_map(&unit, 0x01, CAUTION_LEVEL_NONE, TaskMove::GetFerryType(unit));
     TaskStealthOperation_Walk walk;
     ZoneWalker walker(center, radius);
     bool best_is_seen = true;

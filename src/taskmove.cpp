@@ -416,9 +416,7 @@ void TaskMove::AttemptTransport() {
         Finished(TASKMOVE_RESULT_BLOCKED);
 
     } else {
-        if ((passenger->GetUnitType() == COMMANDO || passenger->GetUnitType() == INFANTRY) &&
-            (FindUnit(&UnitsManager_MobileLandSeaUnits, m_team, CLNTRANS) ||
-             FindUnit(&UnitsManager_StationaryUnits, m_team, LIGHTPLT))) {
+        if (GetFerryType(*passenger) == CLNTRANS) {
             const ThreatModel* const model = AiPlayer_Teams[m_team].GetThreatModel();
 
             if (!model || !model->IsInSight(Point(passenger->grid_x, passenger->grid_y))) {
@@ -1980,6 +1978,18 @@ UnitInfo* TaskMove::FindUnit(SmartList<UnitInfo>* units, uint16_t team, Resource
     }
 
     return nullptr;
+}
+
+ResourceID TaskMove::GetFerryType(UnitInfo& unit) {
+    ResourceID result = INVALID_ID;
+
+    if ((unit.GetUnitType() == COMMANDO || unit.GetUnitType() == INFANTRY) &&
+        (FindUnit(&UnitsManager_MobileLandSeaUnits, unit.team, CLNTRANS) ||
+         FindUnit(&UnitsManager_StationaryUnits, unit.team, LIGHTPLT))) {
+        result = CLNTRANS;
+    }
+
+    return result;
 }
 
 int32_t TaskMove::GetSideStepReserve(UnitInfo* unit) {

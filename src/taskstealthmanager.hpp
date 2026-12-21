@@ -85,7 +85,8 @@ class TaskStealthManager : public Task {
     int32_t CountStrikeSubmarines() const;
 
     /* Sends the infiltrators on reconnaissance beyond the quota after the armed enemy units that infiltrators counter
-     * within four turns of their speed, the targets nearest to the team's bases first.
+     * within four turns of their speed, the more dangerous first, then those of more worth, then those nearest to the
+     * team's bases. A personnel carrier brings an infiltrator where it cannot walk.
      */
     void PlanSabotage(int32_t recon_infiltrators);
 
@@ -117,8 +118,8 @@ public:
      */
     static bool IsReconUnitType(uint16_t team, ResourceID unit_type);
 
-    /* Starts a sabotage of the infiltrator against the target within its reach for two turns that pays best and is
-     * worth the risk, a disabled target first; false when there is none.
+    /* Starts a sabotage of the infiltrator against the target within its reach for two turns, on foot or by personnel
+     * carrier, that pays best and is worth the risk, a disabled target first; false when there is none.
      */
     bool StartSabotage(UnitInfo& unit);
 
