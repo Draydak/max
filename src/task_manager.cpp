@@ -77,7 +77,10 @@ struct TaskManager_PlanOrder {
 
 static bool TaskManager_IsReadyToReact(UnitInfo* unit);
 
-TaskManager::TaskManager() : reminder_counter(0) { memset(urgent_takes, 0, sizeof(urgent_takes)); }
+TaskManager::TaskManager() : reminder_counter(0) {
+    memset(urgent_takes, 0, sizeof(urgent_takes));
+    memset(is_production_limited, false, sizeof(is_production_limited));
+}
 
 TaskManager::~TaskManager() {}
 
@@ -418,7 +421,6 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16
         std::vector<TaskManager_PlanOrder> orders;
         const TaskManager_Pool pool = TaskManager_GetPool(pools, team, builder_type);
         int32_t materials = pool.materials;
-        bool is_factory_awaited = false;
         int32_t turns;
 
         const int32_t price = std::max(
@@ -427,26 +429,16 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16
         TaskManager_GetPlanOrders(team, pools, orders);
 
         for (size_t i = 0; i < orders.size(); ++i) {
-            if (orders[i].is_needed) {
-                const int16_t rank = orders[i].order->ComparePriority(priority);
+            const int16_t rank = orders[i].order->ComparePriority(priority);
 
-                if ((rank < 0 || (rank == 0 && is_tie_held)) &&
-                    TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
-                    materials -= orders[i].cost;
-                }
-
-                if (orders[i].builder_type == builder_type && !orders[i].order->IsActivelyBuilding()) {
-                    is_factory_awaited = true;
-                }
+            if (orders[i].is_needed && (rank < 0 || (rank == 0 && is_tie_held)) &&
+                TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
+                materials -= orders[i].cost;
             }
         }
 
         materials = std::max(materials, 0);
         result = materials / price;
-
-        if (!pool.has_factory) {
-            result = (result > 0 && !is_factory_awaited) ? 1 : 0;
-        }
 
         AILOG(log, "Production plan: {} of {} raw materials pay for {} {} at 0x{:04X}, at {} each{}.", materials,
               pool.materials, result, ResourceManager_GetUnit(unit_type).GetPluralName().data(), priority, price,
@@ -456,9 +448,46 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16
     return result;
 }
 
-bool TaskManager::IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority) {
-    return CountPaidOrders(unit_type, team, priority, true) > 0;
+/* Whether an order of the team already waits for a factory of the type that the team lacks.
+ */
+static bool TaskManager_IsFactoryAwaited(uint16_t team, ResourceID builder_type) {
+    std::vector<TaskManager_Pool> pools;
+    std::vector<TaskManager_PlanOrder> orders;
+    bool result = false;
+
+    if (!TaskManager_GetPool(pools, team, builder_type).has_factory) {
+        TaskManager_GetPlanOrders(team, pools, orders);
+
+        for (size_t i = 0; i < orders.size() && !result; ++i) {
+            result =
+                orders[i].is_needed && orders[i].builder_type == builder_type && !orders[i].order->IsActivelyBuilding();
+        }
+    }
+
+    return result;
 }
+
+bool TaskManager::IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority) {
+    const ResourceID builder_type = Builder_GetBuilderType(team, unit_type);
+    bool result = false;
+
+    if (builder_type != INVALID_ID) {
+        if (CountPaidOrders(unit_type, team, priority, true) <= 0) {
+            is_production_limited[team] = true;
+
+        } else if (TaskManager_IsFactoryAwaited(team, builder_type)) {
+            AILOG(log, "Production plan: an order already waits for the first {}.",
+                  ResourceManager_GetUnit(builder_type).GetSingularName().data());
+
+        } else {
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+bool TaskManager::IsProductionLimited(uint16_t team) const { return is_production_limited[team]; }
 
 /* The raw materials that the pool holds beyond the reserve for the team's other orders: what the builds under way still
  * cost, what the orders cost that could start now, those with a free factory and the buildings whose builder lacks
@@ -731,6 +760,7 @@ void TaskManager::Clear() {
     reminder_counter = 0;
 
     memset(urgent_takes, 0, sizeof(urgent_takes));
+    memset(is_production_limited, false, sizeof(is_production_limited));
 }
 
 void TaskManager::ClearUnitTasksAndRemindAvailable(UnitInfo* unit, bool priority) {
@@ -999,6 +1029,8 @@ void TaskManager::UpdatePlan(uint16_t team) {
     std::vector<TaskManager_PlanOrder> orders;
     std::vector<ResourceID> awaited_factories;
 
+    is_production_limited[team] = false;
+
     TaskManager_GetPlanOrders(team, pools, orders);
 
     for (size_t i = 0; i < orders.size(); ++i) {
@@ -1014,6 +1046,7 @@ void TaskManager::UpdatePlan(uint16_t team) {
 
             if (materials < orders[i].cost) {
                 orders[i].is_kept = false;
+                is_production_limited[team] = true;
 
             } else if (!pool.has_factory) {
                 if (std::find(awaited_factories.begin(), awaited_factories.end(), orders[i].builder_type) !=

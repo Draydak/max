@@ -68,6 +68,22 @@
 AiPlayer AiPlayer_Teams[PLAYER_TEAM_MAX - 1];
 std::unique_ptr<TerrainDistanceField> AiPlayer_TerrainDistanceField;
 
+#if !defined(NDEBUG)
+/* The name of an attribute that upgrades or research raise, for the AI log.
+ */
+static const char* AiPlayer_GetAttributeName(const int32_t attribute) {
+    static constexpr const char* names[RESEARCH_TOPIC_COUNT] = {"attack", "rounds", "range", "armor",
+                                                                "hits",   "speed",  "scan",  "cost"};
+    const char* result = "unknown";
+
+    if (attribute >= 0 && attribute < RESEARCH_TOPIC_COUNT) {
+        result = names[attribute];
+    }
+
+    return result;
+}
+#endif /* !defined(NDEBUG) */
+
 void AiPlayer::AddBuilding(UnitInfo* unit) { FindManager(Point(unit->grid_x, unit->grid_y))->AddUnit(*unit); }
 
 void AiPlayer::RebuildWeightTable(WeightTable& table, ResourceID unit_type, int32_t factor) {
@@ -316,13 +332,20 @@ bool AiPlayer::IsKeyFacility(ResourceID unit_type) {
            unit_type == LANDPLT || unit_type == AIRPLT;
 }
 
+/* The research centers of the team work on the topic with the fewest turns left, with Range preferred and Shots and
+ * Speed put back. Cost, which makes every unit cheaper, is a choice only while the materials do not pay for the
+ * team's orders.
+ */
 void AiPlayer::DetermineResearchProjects() {
+    const bool is_production_limited = TaskManager.IsProductionLimited(player_team);
+    const int32_t topic_count = is_production_limited ? RESEARCH_TOPIC_COUNT : RESEARCH_TOPIC_COST;
     int32_t best_research_topic = RESEARCH_TOPIC_ATTACK;
     int32_t best_turns_to_complete =
         UnitsManager_TeamInfo[player_team].research_topics[best_research_topic].turns_to_complete;
     int32_t turns_to_complete;
+    [[maybe_unused]] int32_t center_count = 0;
 
-    for (int32_t research_topic = RESEARCH_TOPIC_SHOTS; research_topic < RESEARCH_TOPIC_COST; ++research_topic) {
+    for (int32_t research_topic = RESEARCH_TOPIC_SHOTS; research_topic < topic_count; ++research_topic) {
         turns_to_complete = UnitsManager_TeamInfo[player_team].research_topics[research_topic].turns_to_complete;
 
         if (research_topic == RESEARCH_TOPIC_RANGE) {
@@ -346,13 +369,22 @@ void AiPlayer::DetermineResearchProjects() {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == player_team && (*it).GetUnitType() == RESEARCH && (*it).IsPowered() &&
-            (*it).research_topic != best_research_topic) {
-            ResearchMenu_UpdateResearchProgress(player_team, (*it).research_topic, -1);
-            (*it).research_topic = best_research_topic;
-            ResearchMenu_UpdateResearchProgress(player_team, (*it).research_topic, 1);
+        if ((*it).team == player_team && (*it).GetUnitType() == RESEARCH && (*it).IsPowered()) {
+            ++center_count;
+
+            if ((*it).research_topic != best_research_topic) {
+                ResearchMenu_UpdateResearchProgress(player_team, (*it).research_topic, -1);
+                (*it).research_topic = best_research_topic;
+                ResearchMenu_UpdateResearchProgress(player_team, (*it).research_topic, 1);
+            }
         }
     }
+
+    AILOG(log, "Research: {} centers on {}, level {}, {} turns left{}.", center_count,
+          AiPlayer_GetAttributeName(best_research_topic),
+          UnitsManager_TeamInfo[player_team].research_topics[best_research_topic].research_level,
+          UnitsManager_TeamInfo[player_team].research_topics[best_research_topic].turns_to_complete,
+          is_production_limited ? ", the materials limit the production" : "");
 
     if (Remote_IsNetworkGame) {
         Remote_SendNetPacket_09(player_team);
@@ -4490,22 +4522,6 @@ void AiPlayer::ChooseUpgrade(SmartObjectArray<BuildOrder> build_orders1, SmartOb
         }
     }
 }
-
-#if !defined(NDEBUG)
-/* The name of an attribute that upgrades raise, for the AI log.
- */
-static const char* AiPlayer_GetAttributeName(const int32_t attribute) {
-    static constexpr const char* names[RESEARCH_TOPIC_COUNT] = {"attack", "rounds", "range", "armor",
-                                                                "hits",   "speed",  "scan",  "turns"};
-    const char* result = "unknown";
-
-    if (attribute >= 0 && attribute < RESEARCH_TOPIC_COUNT) {
-        result = names[attribute];
-    }
-
-    return result;
-}
-#endif /* !defined(NDEBUG) */
 
 /* Pays for the chosen upgrade from the team's gold and applies it.
  */

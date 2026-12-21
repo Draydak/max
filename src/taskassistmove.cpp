@@ -130,7 +130,8 @@ void TaskAssistMove::BeginTurn() {
                 }
             }
 
-            if (unit_count_transport < (unit_count_client + 10) / 20) {
+            if (unit_count_transport < (unit_count_client + 10) / 20 &&
+                TaskManager.IsOrderPaid(AIRTRANS, m_team, GetPriority())) {
                 TaskCreateUnit* create_unit_task = new (std::nothrow)
                     TaskCreateUnit(AIRTRANS, this, Point(ResourceManager_MapSize.x / 2, ResourceManager_MapSize.y / 2));
 

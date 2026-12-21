@@ -69,6 +69,8 @@ class TaskManager {
     uint32_t reminder_counter;
     // per team and factory or builder type, the orders served by urgency since the last one served by its wait
     uint8_t urgent_takes[PLAYER_TEAM_MAX][UNIT_END];
+    // per team, whether the materials did not pay for an order since the team's last turn start
+    bool is_production_limited[PLAYER_TEAM_MAX];
 
     bool IsUnitNeeded(ResourceID unit_type, uint16_t team, uint16_t task_priority);
     SmartPointer<TaskObtainUnits> SelectRequest(UnitInfo& unit);
@@ -143,15 +145,21 @@ public:
     void CreateUnit(ResourceID unit_type, uint16_t team, Point site, Task* task);
 
     /* The orders of the unit type at the priority that the team's materials pay for: the raw materials of the
-     * complexes with a factory of the type, less what the unit orders ranked before hold, over the price of one at the
-     * team's build turns and 1x. Orders of the same priority rank before when ties are held. While the team has no such
-     * factory, the raw materials of all its complexes pay for one order, which asks for the factory.
+     * complexes with a factory of the type, or of all its complexes while the team has no such factory, less what the
+     * unit orders ranked before hold, over the price of one at the team's build turns and 1x. Orders of the same
+     * priority rank before when ties are held.
      */
     int32_t CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held);
 
-    /* Whether the materials pay for one more order of the unit type at the priority.
+    /* Whether the materials pay for one more order of the unit type at the priority. While the team has no factory
+     * for it, only one order waits, which asks for the factory. When the materials do not pay, the production of the
+     * team is limited until its next turn start.
      */
     bool IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority);
+
+    /* Whether the materials of the team did not pay for an order since its last turn start.
+     */
+    bool IsProductionLimited(uint16_t team) const;
 
     /* The rate at which the factory or builder of a computer team starts the order's build. From an average opponent on
      * an urgent order gets the fastest rate at which the materials pay for the whole build, and a master or tougher one

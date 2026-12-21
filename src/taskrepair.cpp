@@ -221,7 +221,7 @@ void TaskRepair::CreateUnitIfNeeded(ResourceID unit_type) {
     if (ResourceManager_GetUnit(unit_type).GetFlags() & STATIONARY) {
         AiPlayer_Teams[m_team].CreateBuilding(unit_type, Point(target_unit->grid_x, target_unit->grid_y), this);
 
-    } else {
+    } else if (TaskManager.IsOrderPaid(unit_type, m_team, GetPriority())) {
         SmartPointer<Task> task(new (std::nothrow)
                                     TaskCreateUnit(unit_type, this, Point(target_unit->grid_x, target_unit->grid_y)));
 
