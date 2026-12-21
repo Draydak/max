@@ -33,8 +33,10 @@
 #include "gnw.h"
 #include "heatmap.hpp"
 #include "input.h"
+#include "message_manager.hpp"
 #include "text.hpp"
 #include "palette_lookup_dxil.hpp"
+#include "renderer_3d.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "units_manager.hpp"
@@ -62,6 +64,8 @@ static SDL_Surface* sdlPaletteSurface;
 static SDL_Texture* sdlTexture;
 static SDL_Texture* sdlAlphaMaskTexture;
 static SDL_Texture* sdlRgbaTexture;
+static SDL_Texture* sdlCoordHudTex;
+static SDL_Texture* sdlPopupHudTex;
 static std::vector<uint8_t> sdlAlphaMaskBuffer;
 static bool Svga_GpuPaletteEnabled;
 static bool Svga_GpuPaletteActive;
@@ -603,6 +607,7 @@ int32_t Svga_Init(void) {
     }
 
     if (sdlWindowSurface && sdlTexture && sdlPaletteSurface) {
+        Renderer3D_Init(sdlGpuDevice, sdlRenderer);
         sdl_win_init_flag = 1;
         Svga_BackgroundTimer = timer_get();
         Svga_MainMapFogEnabled = (ResourceManager_GetSettings()->GetNumericValue("main_map_fog") != 0);
@@ -625,6 +630,7 @@ int32_t Svga_Init(void) {
 
 void Svga_Deinit(void) {
     if (sdl_win_init_flag) {
+        Renderer3D_Shutdown();
         Svga_TrueColorLayers.clear();
         Svga_DialogZoomStack.clear();
         Svga_PanelOverlays.clear();
@@ -649,6 +655,14 @@ void Svga_Deinit(void) {
         if (sdlRgbaTexture) {
             SDL_DestroyTexture(sdlRgbaTexture);
             sdlRgbaTexture = nullptr;
+        }
+        if (sdlCoordHudTex) {
+            SDL_DestroyTexture(sdlCoordHudTex);
+            sdlCoordHudTex = nullptr;
+        }
+        if (sdlPopupHudTex) {
+            SDL_DestroyTexture(sdlPopupHudTex);
+            sdlPopupHudTex = nullptr;
         }
 
         for (auto& ov : Svga_TextOverlays) {
@@ -1594,6 +1608,200 @@ void Svga_BackgroundProcess(void) {
             if (!SDL_RenderTexture(sdlRenderer, sdlTexture, use_zoom ? &zoom_src : nullptr,
                                    use_zoom ? &zoom_dst : nullptr)) {
                 SDL_Log("SDL_RenderTexture failed: %s.", SDL_GetError());
+            }
+        }
+
+        if (!use_zoom && Renderer3D_IsEnabled() && GameManager_GameState >= GAME_STATE_8_IN_GAME) {
+            if (WindowInfo* map_win = WindowManager_GetWindow(WINDOW_MAIN_MAP)) {
+                const int32_t win_w = map_win->window.lrx - map_win->window.ulx + 1;
+                const int32_t win_h = map_win->window.lry - map_win->window.uly + 1;
+                if (SDL_Texture* tex_3d = Renderer3D_RenderMainMap(win_w, win_h)) {
+                    const uint8_t fade = Svga_ComputeFadeBrightness();
+                    const SDL_FRect dst_3d = {
+                        static_cast<float>(map_win->window.ulx),
+                        static_cast<float>(map_win->window.uly),
+                        static_cast<float>(win_w),
+                        static_cast<float>(win_h),
+                    };
+                    SDL_SetTextureColorMod(tex_3d, fade, fade, fade);
+                    SDL_RenderTexture(sdlRenderer, tex_3d, nullptr, &dst_3d);
+                    Renderer3D_RenderOverlays2D(sdlRenderer);
+
+                    // Re-draw 2D HUD display boxes that sit inside WINDOW_MAIN_MAP (without container gaps)
+                    static const uint8_t kHudOver3DWindows[] = {
+                        WINDOW_TURN_COUNTER_DISPLAY,     WINDOW_TURN_TIMER_DISPLAY,
+                        WINDOW_COORDINATES_DISPLAY,      WINDOW_UNIT_DESCRIPTION_DISPLAY,
+                    };
+                    auto blit_coord_hud_masked = [&](WindowInfo* hw) {
+                        const int32_t w = hw->window.lrx - hw->window.ulx + 1;
+                        const int32_t h = hw->window.lry - hw->window.uly + 1;
+                        const auto* hdr = reinterpret_cast<const ImageSimpleHeader*>(ResourceManager_LoadResource(XYPOS));
+                        if (!hdr || hdr->width <= 0 || hdr->height <= 0 || !sdlPaletteSurface) {
+                            return false;
+                        }
+                        const SDL_Palette* pal = SDL_GetSurfacePalette(sdlPaletteSurface);
+                        if (!pal || !pal->colors) {
+                            return false;
+                        }
+                        if (sdlCoordHudTex) {
+                            float tw = 0.0f, th = 0.0f;
+                            if (!SDL_GetTextureSize(sdlCoordHudTex, &tw, &th) || static_cast<int32_t>(tw) != w ||
+                                static_cast<int32_t>(th) != h) {
+                                SDL_DestroyTexture(sdlCoordHudTex);
+                                sdlCoordHudTex = nullptr;
+                            }
+                        }
+                        if (!sdlCoordHudTex) {
+                            sdlCoordHudTex = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_RGBA8888,
+                                                               SDL_TEXTUREACCESS_STREAMING, w, h);
+                            if (!sdlCoordHudTex) {
+                                return false;
+                            }
+                            SDL_SetTextureBlendMode(sdlCoordHudTex, SDL_BLENDMODE_BLEND);
+                            SDL_SetTextureScaleMode(sdlCoordHudTex, SDL_SCALEMODE_NEAREST);
+                        }
+                        static std::vector<uint32_t> rgba;
+                        rgba.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+                        const uint8_t* mask_px = reinterpret_cast<const uint8_t*>(hdr + 1);
+                        const uint8_t* pal_px = static_cast<const uint8_t*>(sdlPaletteSurface->pixels);
+                        const int32_t pal_pitch = sdlPaletteSurface->pitch;
+                        for (int32_t dy = 0; dy < h; ++dy) {
+                            const int32_t sy = (dy * hdr->height) / h;
+                            const uint8_t* mask_row = mask_px + sy * hdr->width;
+                            const uint8_t* src_row = pal_px + (hw->window.uly + dy) * pal_pitch + hw->window.ulx;
+                            uint32_t* dst_row = rgba.data() + static_cast<size_t>(dy) * w;
+                            for (int32_t dx = 0; dx < w; ++dx) {
+                                const int32_t sx = (dx * hdr->width) / w;
+                                if (mask_row[sx] == hdr->transparent_color) {
+                                    dst_row[dx] = 0u;
+                                } else {
+                                    const SDL_Color& c = pal->colors[src_row[dx]];
+                                    dst_row[dx] = (static_cast<uint32_t>(c.r) << 24) |
+                                                  (static_cast<uint32_t>(c.g) << 16) |
+                                                  (static_cast<uint32_t>(c.b) << 8) | 0xFFu;
+                                }
+                            }
+                        }
+                        SDL_UpdateTexture(sdlCoordHudTex, nullptr, rgba.data(), w * static_cast<int32_t>(sizeof(uint32_t)));
+                        const SDL_FRect r = {static_cast<float>(hw->window.ulx), static_cast<float>(hw->window.uly),
+                                             static_cast<float>(w), static_cast<float>(h)};
+                        SDL_RenderTexture(sdlRenderer, sdlCoordHudTex, nullptr, &r);
+                        return true;
+                    };
+                    auto blit_hud_win = [&](uint8_t wid) {
+                        WindowInfo* hw = WindowManager_GetWindow(wid);
+                        if (!hw || hw->window.lrx < hw->window.ulx || hw->window.lry < hw->window.uly) {
+                            return;
+                        }
+                        if (wid == WINDOW_COORDINATES_DISPLAY && blit_coord_hud_masked(hw)) {
+                            return;
+                        }
+                        const SDL_FRect r = {
+                            static_cast<float>(hw->window.ulx),
+                            static_cast<float>(hw->window.uly),
+                            static_cast<float>(hw->window.lrx - hw->window.ulx + 1),
+                            static_cast<float>(hw->window.lry - hw->window.uly + 1),
+                        };
+                        if (Svga_GpuPaletteEnabled && Svga_GpuPaletteActive && sdlGpuPaletteState) {
+                            SDL_SetGPURenderState(sdlRenderer, sdlGpuPaletteState);
+                            SDL_RenderTexture(sdlRenderer, sdlTexture, &r, &r);
+                            SDL_SetGPURenderState(sdlRenderer, nullptr);
+                        } else if (Svga_GpuPaletteEnabled && !Svga_GpuPaletteActive && sdlRgbaTexture) {
+                            SDL_RenderTexture(sdlRenderer, sdlRgbaTexture, &r, &r);
+                        } else {
+                            SDL_RenderTexture(sdlRenderer, sdlTexture, &r, &r);
+                        }
+                    };
+                    for (uint8_t wid : kHudOver3DWindows) {
+                        blit_hud_win(wid);
+                    }
+                    if (const int32_t popup_count = GameManager_GetPopupButtonCount(); popup_count > 0) {
+                        if (WindowInfo* pw = WindowManager_GetWindow(WINDOW_POPUP_BUTTONS)) {
+                            const int32_t total_w = pw->window.lrx - pw->window.ulx;
+                            const int32_t total_h = pw->window.lry - pw->window.uly;
+                            const auto* btn_hdr =
+                                reinterpret_cast<const ImageSimpleHeader*>(ResourceManager_LoadResource(UNTBTN_U));
+                            const SDL_Palette* pal = sdlPaletteSurface ? SDL_GetSurfacePalette(sdlPaletteSurface) : nullptr;
+                            if (total_w > 0 && total_h > 0 && btn_hdr && btn_hdr->width > 0 && btn_hdr->height > 0 &&
+                                pal && pal->colors) {
+                                if (sdlPopupHudTex) {
+                                    float tw = 0.0f, th = 0.0f;
+                                    if (!SDL_GetTextureSize(sdlPopupHudTex, &tw, &th) ||
+                                        static_cast<int32_t>(tw) != total_w || static_cast<int32_t>(th) != total_h) {
+                                        SDL_DestroyTexture(sdlPopupHudTex);
+                                        sdlPopupHudTex = nullptr;
+                                    }
+                                }
+                                if (!sdlPopupHudTex) {
+                                    sdlPopupHudTex = SDL_CreateTexture(sdlRenderer, SDL_PIXELFORMAT_RGBA8888,
+                                                                       SDL_TEXTUREACCESS_STREAMING, total_w, total_h);
+                                    if (sdlPopupHudTex) {
+                                        SDL_SetTextureBlendMode(sdlPopupHudTex, SDL_BLENDMODE_BLEND);
+                                        SDL_SetTextureScaleMode(sdlPopupHudTex, SDL_SCALEMODE_NEAREST);
+                                    }
+                                }
+                                if (sdlPopupHudTex) {
+                                    static std::vector<uint32_t> popup_rgba;
+                                    popup_rgba.assign(static_cast<size_t>(total_w) * static_cast<size_t>(total_h), 0u);
+                                    const uint8_t* mask_px = reinterpret_cast<const uint8_t*>(btn_hdr + 1);
+                                    const uint8_t* pal_px = static_cast<const uint8_t*>(sdlPaletteSurface->pixels);
+                                    const int32_t pal_pitch = sdlPaletteSurface->pitch;
+                                    const int32_t pad = std::max<int32_t>(1, (total_w - btn_hdr->width) / 2);
+                                    for (int32_t i = 0; i < popup_count; ++i) {
+                                        const int32_t by0 = pad + i * (btn_hdr->height + pad);
+                                        for (int32_t dy = 0; dy < btn_hdr->height; ++dy) {
+                                            const int32_t py = by0 + dy;
+                                            if (py < 0 || py >= total_h) {
+                                                continue;
+                                            }
+                                            const uint8_t* mask_row = mask_px + dy * btn_hdr->width;
+                                            const uint8_t* src_row =
+                                                pal_px + (pw->window.uly + py) * pal_pitch + pw->window.ulx + pad;
+                                            uint32_t* dst_row = popup_rgba.data() + static_cast<size_t>(py) * total_w + pad;
+                                            for (int32_t dx = 0; dx < btn_hdr->width; ++dx) {
+                                                if (pad + dx >= total_w) {
+                                                    break;
+                                                }
+                                                if (mask_row[dx] != btn_hdr->transparent_color) {
+                                                    const SDL_Color& c = pal->colors[src_row[dx]];
+                                                    dst_row[dx] = (static_cast<uint32_t>(c.r) << 24) |
+                                                                  (static_cast<uint32_t>(c.g) << 16) |
+                                                                  (static_cast<uint32_t>(c.b) << 8) | 0xFFu;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    SDL_UpdateTexture(sdlPopupHudTex, nullptr, popup_rgba.data(),
+                                                      total_w * static_cast<int32_t>(sizeof(uint32_t)));
+                                    const SDL_FRect pr = {
+                                        static_cast<float>(pw->window.ulx),
+                                        static_cast<float>(pw->window.uly),
+                                        static_cast<float>(total_w),
+                                        static_cast<float>(total_h),
+                                    };
+                                    SDL_RenderTexture(sdlRenderer, sdlPopupHudTex, nullptr, &pr);
+                                }
+                            }
+                        }
+                    }
+                    if (MessageManager_MessageBox_IsActive) {
+                        if (WindowInfo* mw = WindowManager_GetWindow(WINDOW_MESSAGE_BOX)) {
+                            if (mw->window.lrx >= mw->window.ulx && mw->window.lry >= mw->window.uly) {
+                                const SDL_FRect mr = {
+                                    static_cast<float>(mw->window.ulx),
+                                    static_cast<float>(mw->window.uly),
+                                    static_cast<float>(mw->window.lrx - mw->window.ulx + 1),
+                                    static_cast<float>(mw->window.lry - mw->window.uly + 1),
+                                };
+                                SDL_SetRenderDrawBlendMode(sdlRenderer, SDL_BLENDMODE_BLEND);
+                                SDL_SetRenderDrawColor(sdlRenderer, 10, 14, 20, 195);
+                                SDL_RenderFillRect(sdlRenderer, &mr);
+                                SDL_SetRenderDrawColor(sdlRenderer, 85, 100, 115, 220);
+                                SDL_RenderRect(sdlRenderer, &mr);
+                            }
+                        }
+                    }
+                }
             }
         }
 

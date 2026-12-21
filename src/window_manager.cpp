@@ -114,7 +114,8 @@ static WindowInfo windows[WINDOW_COUNT] = {
     WINDOW_ITEM(WINDOW_RECT(384, 0, 639, 24), WINDOW_WIDTH, 0, nullptr, WINDOW_TOP_INSTRUMENTS_WINDOW),
     WINDOW_ITEM(WINDOW_RECT(240, 456, 585, 479), WINDOW_WIDTH, 0, nullptr, WINDOW_BOTTOM_INSTRUMENTS_WINDOW),
     WINDOW_ITEM(WINDOW_RECT(0, 0, 178, 238), WINDOW_WIDTH, 0, nullptr, WINDOW_INTERFACE_PANEL_TOP),
-    WINDOW_ITEM(WINDOW_RECT(0, 239, 178, 479), WINDOW_WIDTH, 0, nullptr, WINDOW_INTERFACE_PANEL_BOTTOM)};
+    WINDOW_ITEM(WINDOW_RECT(0, 239, 178, 479), WINDOW_WIDTH, 0, nullptr, WINDOW_INTERFACE_PANEL_BOTTOM),
+    WINDOW_ITEM(WINDOW_RECT(136, 440, 162, 466), WINDOW_WIDTH, 0, nullptr, WINDOW_3D_MINIMAP)};
 
 void WindowManager_ResizeSimpleImage(ResourceID id, double scale) {
     uint8_t* resource = ResourceManager_LoadResource(id);
@@ -440,6 +441,7 @@ void WindowManager_ScaleWindows() {
         WindowManager_ScaleWindow(WINDOW_LOCK_BUTTON, scale);
         WindowManager_ScaleWindow(WINDOW_2X_MINIMAP, scale);
         WindowManager_ScaleWindow(WINDOW_TNT_MINIMAP, scale);
+        WindowManager_ScaleWindow(WINDOW_3D_MINIMAP, scale);
     }
 
     {

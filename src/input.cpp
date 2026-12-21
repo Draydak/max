@@ -265,7 +265,7 @@ void GNW_process_message(void) {
                     const char* text = ev.text.text;
 
                     if (text && text[0]) {
-                        if ((unsigned char)text[0] < 128 && !text[1]) {
+                        if ((unsigned char)text[0] < 128 && !text[1] && text[0] != ' ') {
                             GNW_add_input_buffer((unsigned char)text[0]);
                         }
                     }
@@ -314,7 +314,19 @@ void GNW_process_key(SDL_KeyboardEvent* key_data) {
         input_key_states[key_data->scancode] = (key_data->type == SDL_EVENT_KEY_DOWN) ? 1 : 0;
     }
 
+    if (key_data->type == SDL_EVENT_KEY_UP && key_data->key == SDLK_SPACE) {
+        const int32_t game_key = input_sdl_to_game_key(key_data->key, key_data->mod);
+
+        if (game_key != 0) {
+            GNW_add_input_buffer(game_key);
+        }
+        return;
+    }
+
     if (key_data->type == SDL_EVENT_KEY_DOWN) {
+        if (key_data->key == SDLK_SPACE) {
+            return;
+        }
         if ((key_data->mod & SDL_KMOD_LALT) && (key_data->key == SDLK_RETURN || key_data->key == SDLK_KP_ENTER)) {
             Svga_ToggleFullscreen();
             return;

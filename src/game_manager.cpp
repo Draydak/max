@@ -53,6 +53,7 @@
 #include "production_manager.hpp"
 #include "quickbuild.hpp"
 #include "randomizer.hpp"
+#include "renderer_3d.hpp"
 #include "remote.hpp"
 #include "reportmenu.hpp"
 #include "reportstats.hpp"
@@ -105,6 +106,7 @@
 #define MENU_GUI_ITEM_2X_MINIMAP_BUTTON 21
 #define MENU_GUI_ITEM_TNT_MINIMAP_BUTTON 22
 #define MENU_GUI_ITEM_ENDTURN_BUTTON 23
+#define MENU_GUI_ITEM_3D_MINIMAP_BUTTON 24
 
 #define MENU_DISPLAY_CONTROL_COORDINATES 0
 #define MENU_DISPLAY_CONTROL_UNIT_DESCRIPTION 1
@@ -280,11 +282,12 @@ static struct MenuGuiItem GameManager_MenuItems[] = {
     MENU_GUI_ITEM_DEF(WINDOW_2X_MINIMAP, MIN2X_OF, nullptr, nullptr, false, MENUOP),
     MENU_GUI_ITEM_DEF(WINDOW_TNT_MINIMAP, MINFL_OF, nullptr, nullptr, false, MENUOP),
     MENU_GUI_ITEM_DEF(WINDOW_ENDTURN_BUTTON, ENDTRN_U, nullptr, nullptr, false, MENUOP),
+    MENU_GUI_ITEM_DEF(WINDOW_3D_MINIMAP, MINFL_OF, "3D", nullptr, false, MENUOP),
 };
 
 static Point GameManager_MenuItemLabelOffsets[] = {
     {0, 2}, {0, 2}, {0, 0}, {0, 0}, {0, 0}, {-10, 2}, {0, 3}, {10, 2}, {0, 0}, {0, 3}, {0, 3}, {2, 2},
-    {2, 2}, {2, 4}, {2, 2}, {2, 2}, {2, 4}, {2, 2},   {2, 2}, {2, 4},  {0, 0}, {0, 0}, {0, 0}, {0, 4},
+    {2, 2}, {2, 4}, {2, 2}, {2, 2}, {2, 4}, {2, 2},   {2, 2}, {2, 4},  {0, 0}, {0, 0}, {0, 0}, {0, 4}, {0, 0},
 };
 
 static struct MenuDisplayControl GameManager_MenuDisplayControls[] = {
@@ -3756,6 +3759,8 @@ bool GameManager_InitPopupButtons(UnitInfo* unit) {
     return result;
 }
 
+int32_t GameManager_GetPopupButtonCount() { return GameManager_PopupButtons.popup_count; }
+
 void GameManager_DeinitPopupButtons(bool clear_mouse_events) {
     if (GameManager_PopupButtons.popup_count) {
         WindowInfo* popups;
@@ -3946,6 +3951,25 @@ void GameManager_MenuClickMinimapTntButton(bool rest_state) {
     GameManager_MenuItems[MENU_GUI_ITEM_TNT_MINIMAP_BUTTON].disabled = rest_state;
     GameManager_MenuItems[MENU_GUI_ITEM_TNT_MINIMAP_BUTTON].button->SetRestState(rest_state);
     GameManager_UpdateDrawBounds();
+}
+
+static void GameManager_Toggle3DView() {
+    if (!Renderer3D_IsAvailable()) {
+        const char* err = Renderer3D_GetLastError();
+        std::string msg = std::string("2.5D View unavailable: ") + (err && *err ? err : "no GPU device");
+        MessageManager_DrawMessage(msg.c_str(), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+        if (GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button) {
+            GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button->SetRestState(false);
+        }
+        return;
+    }
+
+    Renderer3D_Toggle();
+    const bool enabled = Renderer3D_IsEnabled();
+    if (GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button) {
+        GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button->SetRestState(enabled);
+    }
+    MessageManager_DrawMessage(enabled ? "2.5D View: ON" : "2.5D View: OFF", MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
 }
 
 void GameManager_MenuClickHelpButton() {
@@ -5641,6 +5665,16 @@ void GameManager_ProcessKey() {
         case GNW_KB_KEY_SPACE: {
             if (GameManager_DemoMode) {
                 GameManager_GameState = GAME_STATE_3_MAIN_MENU;
+            } else if (GameManager_GameState >= GAME_STATE_8_IN_GAME) {
+                GameManager_Toggle3DView();
+            }
+        } break;
+
+        case GNW_KB_KEY_F9: {
+            if (Renderer3D_IsEnabled() && GameManager_GameState >= GAME_STATE_8_IN_GAME) {
+                Renderer3D_CycleDebugMode();
+                std::string msg = std::string("3D Debug View: ") + Renderer3D_GetDebugModeName();
+                MessageManager_DrawMessage(msg.c_str(), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
             }
         } break;
 
@@ -5961,6 +5995,11 @@ void GameManager_ProcessKey() {
         case 1037: {
             ResourceManager_GetSoundManager().PlaySfx(IAMMO0);
             GameManager_MenuClickMinimapTntButton(!GameManager_DisplayButtonMinimapTnt);
+        } break;
+
+        case 1000 + WINDOW_3D_MINIMAP: {
+            ResourceManager_GetSoundManager().PlaySfx(IAMMO0);
+            GameManager_Toggle3DView();
         } break;
 
         default: {
@@ -6515,6 +6554,17 @@ void GameManager_SetGridOffset(int32_t grid_x_offset, int32_t grid_y_offset) {
     }
 }
 
+static void GameManager_ScreenToMapPixels(WindowInfo* window, int32_t sx, int32_t sy, int32_t& out_mx,
+                                          int32_t& out_my) {
+    if (Renderer3D_ScreenToMapPixels(sx, sy, out_mx, out_my)) {
+        return;
+    }
+    out_mx = (((sx - window->window.ulx) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
+             GameManager_MapWindowDrawBounds.ulx;
+    out_my = (((sy - window->window.uly) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
+             GameManager_MapWindowDrawBounds.uly;
+}
+
 void GameManager_ProcessInput() {
     WindowInfo* window;
     uint8_t window_index;
@@ -6608,18 +6658,14 @@ void GameManager_ProcessInput() {
     window_cursor = Cursor_GetDefaultWindowCursor(window_index);
 
     if (window_index == WINDOW_MAIN_MAP) {
-        int32_t grid_x;
-        int32_t grid_y;
+        int32_t map_px;
+        int32_t map_py;
 
         window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
+        GameManager_ScreenToMapPixels(window, GameManager_MouseX, GameManager_MouseY, map_px, map_py);
 
-        grid_x = ((((GameManager_MouseX - window->window.ulx) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
-                  GameManager_MapWindowDrawBounds.ulx) /
-                 GFX_MAP_TILE_SIZE;
-
-        grid_y = ((((GameManager_MouseY - window->window.uly) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
-                  GameManager_MapWindowDrawBounds.uly) /
-                 GFX_MAP_TILE_SIZE;
+        const int32_t grid_x = map_px / GFX_MAP_TILE_SIZE;
+        const int32_t grid_y = map_py / GFX_MAP_TILE_SIZE;
 
         window_cursor = GameManager_GetWindowCursor(grid_x, grid_y);
     }
@@ -6640,13 +6686,11 @@ void GameManager_ProcessInput() {
                 GameManager_MousePosition2.x = GameManager_MouseX;
                 GameManager_MousePosition2.y = GameManager_MouseY;
 
-                GameManager_ScaledMousePosition.x =
-                    (((GameManager_MouseX - window->window.ulx) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
-                    GameManager_MapWindowDrawBounds.ulx;
-
-                GameManager_ScaledMousePosition.y =
-                    (((GameManager_MouseY - window->window.uly) * Gfx_MapScalingFactor) / GFX_SCALE_DENOMINATOR) +
-                    GameManager_MapWindowDrawBounds.uly;
+                int32_t map_px;
+                int32_t map_py;
+                GameManager_ScreenToMapPixels(window, GameManager_MouseX, GameManager_MouseY, map_px, map_py);
+                GameManager_ScaledMousePosition.x = map_px;
+                GameManager_ScaledMousePosition.y = map_py;
 
                 GameManager_MultiSelectBounds.ulx = GameManager_ScaledMousePosition.x;
                 GameManager_MultiSelectBounds.lrx = GameManager_ScaledMousePosition.x;

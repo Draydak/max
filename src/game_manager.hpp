@@ -65,6 +65,7 @@ void GameManager_MenuInitButtons(bool mode);
 void GameManager_MenuDeinitButtons();
 void GameManager_InitLandingSequenceMenu(bool enable_controls);
 void GameManager_DeinitPopupButtons(bool clear_mouse_events);
+int32_t GameManager_GetPopupButtonCount();
 SmartString GameManager_GetUnitStatusMessage(UnitInfo* unit);
 uint8_t GameManager_GetDialogWindowCenterMode();
 

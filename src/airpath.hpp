@@ -24,6 +24,13 @@
 
 #include "unitpath.hpp"
 
+struct AirPathMarker {
+    float world_x;
+    float world_z;
+    int32_t angle;
+    bool is_turn_end;
+};
+
 class AirPath : public UnitPath {
     int16_t m_length;
     char m_angle;
@@ -51,6 +58,7 @@ public:
     bool Execute(UnitInfo* unit);
     void Draw(UnitInfo* unit, WindowInfo* window);
     void GetCells(UnitInfo* unit, std::vector<Point>& cells) const;
+    void GetDrawMarkers(UnitInfo* unit, std::vector<AirPathMarker>& markers) const;
 };
 
 #endif /* AIRPATH_HPP */

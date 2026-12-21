@@ -12,6 +12,8 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/mvelib32.c
 	${CMAKE_CURRENT_SOURCE_DIR}/crc16.c
     ${CMAKE_CURRENT_SOURCE_DIR}/svga.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/renderer_3d.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/model_loader_3d.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/screendump.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/asset_exporter.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/custom_assets.cpp

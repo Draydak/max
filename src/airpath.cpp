@@ -366,6 +366,33 @@ void AirPath::Draw(UnitInfo* unit, WindowInfo* window) {
     }
 }
 
+void AirPath::GetDrawMarkers(UnitInfo* unit, std::vector<AirPathMarker>& markers) const {
+    const int32_t steps = m_length / unit->max_velocity;
+    if (steps == 0) {
+        return;
+    }
+    int32_t grid_x = (unit->grid_x << 6) + 32;
+    int32_t grid_y = (unit->grid_y << 6) + 32;
+    int32_t step_x = m_step_x;
+    int32_t step_y = m_step_y;
+    int32_t max_speed = unit->group_speed ? (unit->group_speed - 1) : unit->speed;
+    const int32_t base_speed = unit->GetBaseValues()->GetAttribute(ATTRIB_SPEED);
+
+    markers.reserve(static_cast<size_t>(steps) + 1);
+    for (int32_t i = 0; i <= steps; ++i) {
+        markers.push_back({static_cast<float>(grid_x) / 64.0f, static_cast<float>(grid_y) / 64.0f,
+                           static_cast<int32_t>(m_angle), max_speed == 0});
+        if (max_speed == 0) {
+            max_speed = base_speed;
+        }
+        --max_speed;
+        step_x += unit->max_velocity * m_delta_x;
+        step_y += unit->max_velocity * m_delta_y;
+        grid_x = (step_x >> 16) + m_start_x;
+        grid_y = (step_y >> 16) + m_start_y;
+    }
+}
+
 void AirPath::GetCells(UnitInfo* unit, std::vector<Point>& cells) const {
     Point position(unit->grid_x, unit->grid_y);
     const Point end(m_end_x, m_end_y);
