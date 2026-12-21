@@ -25,6 +25,8 @@
 #include "taskcreate.hpp"
 
 class TaskCreateUnit : public TaskCreate {
+    // the factory type that the order asks for
+    ResourceID builder_type;
     Point site;
     uint8_t op_state;
 
@@ -53,8 +55,10 @@ public:
     bool IsActivelyBuilding();
     bool HasCommittedToSite();
 
+    ResourceID GetBuilderType() const;
+
     /* Whether the order, waiting for a factory, starts its build at the factory now: the complex holds the raw
-     * materials for the first turn and the fuel for the power, and a builder order leaves the team's raw reserve
+     * materials for the first turn at 1x and the fuel for the power, and a builder order leaves the team's raw reserve
      * alone. A waiting order holds no factory.
      */
     bool IsStartable(UnitInfo& factory);
@@ -62,11 +66,6 @@ public:
     /* The order leaves the list: a build is cancelled and the factory goes back.
      */
     void Abort();
-
-    /* The rate at which a factory of a computer builds while its complex holds the raw materials: 2x above a hundred
-     * against an average or tougher opponent, otherwise 1x.
-     */
-    static int32_t GetBuildRate(int32_t raw_materials);
 };
 
 #endif /* TASKCREATEUNIT_HPP */

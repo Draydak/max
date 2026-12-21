@@ -481,6 +481,17 @@ uint8_t TaskTransport::GetType() const { return TaskType_TaskTransport; }
  */
 bool TaskTransport::IsNeeded() { return !unit_transporter; }
 
+// a transport has no parent, it is as urgent as the units that wait for it
+bool TaskTransport::IsUrgent() {
+    bool result = false;
+
+    for (auto it = move_tasks.Begin(), it_end = move_tasks.End(); it != it_end && !result; ++it) {
+        result = (*it).IsUrgent();
+    }
+
+    return result;
+}
+
 void TaskTransport::AddUnit(UnitInfo& unit) {
     AILOG(log, "Transport: Add {}.", ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data());
 

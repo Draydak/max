@@ -223,8 +223,8 @@ static bool TaskStealthManager_HasFactory(uint16_t team, ResourceID unit_type) {
 
 /* The submarines that the strikes of the team may take in all: those that the team has and those that the raw
  * materials of its complexes with a shipyard pay for beyond the orders more urgent than the manager's, less those that
- * it keeps for reconnaissance. The price is what the shipyard spends on the build at the team's build turns and at the
- * rate of the build, so it follows Cost research and the rate.
+ * it keeps for reconnaissance. The price is what the shipyard spends on the build at the team's build turns and 1x, so
+ * it follows Cost research.
  */
 static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, uint16_t priority, int32_t recon_submarines) {
     const int32_t submarines = TaskStealthManager_CountLiveUnits(team, SUBMARNE);

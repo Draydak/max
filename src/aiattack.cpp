@@ -344,6 +344,35 @@ bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team) {
     return result;
 }
 
+bool AiAttack_IsTurretUrgent(ResourceID turret_type, uint16_t team, Point site) {
+    const int32_t range =
+        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], turret_type)->GetAttribute(ATTRIB_RANGE);
+    SmartList<SpottedUnit>& records = AiPlayer_Teams[team].GetSpottedUnits();
+    std::vector<UnitInfo*> buildings;
+    bool result = false;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == team && Access_GetSquaredDistance(it->Get(), site) <= range * range) {
+            buildings.push_back(it->Get());
+        }
+    }
+
+    for (auto it = records.Begin(), it_end = records.End(); it != it_end && !result; ++it) {
+        if ((*it).GetUnitTeam() != PLAYER_TEAM_ALIEN &&
+            Access_IsValidAttackTargetType(turret_type, (*it).GetUnitType())) {
+            const Point position = (*it).GetLastPosition();
+            const int32_t reach = AiAttack_GetReach((*it).GetValues());
+
+            for (size_t i = 0; i < buildings.size() && !result; ++i) {
+                result = Access_GetSquaredDistance(buildings[i], position) <= reach * reach;
+            }
+        }
+    }
+
+    return result;
+}
+
 /* Whether a unit of the type and team finds the unit: a unit that is not stealthy, one that the team has found, and one
  * whose stealth the type detects.
  */

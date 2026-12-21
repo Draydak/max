@@ -592,6 +592,10 @@ public:
      * the ordered type, another type of the factory, or none when the need takes nothing from the factory.
      */
     virtual ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
+
+    /* Whether the task serves an urgent need, so that its orders are built faster. A task is as urgent as its parent.
+     */
+    virtual bool IsUrgent();
 };
 
 #endif /* TASKS_HPP */

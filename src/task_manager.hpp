@@ -26,6 +26,8 @@
 #include "taskobtainunits.hpp"
 #include "unitinfo.hpp"
 
+class TaskCreate;
+
 /**
  * \class TaskManager
  * \brief Central coordinator for AI task execution and scheduling.
@@ -142,14 +144,22 @@ public:
 
     /* The orders of the unit type at the priority that the team's materials pay for: the raw materials of the
      * complexes with a factory of the type, less what the unit orders ranked before hold, over the price of one at the
-     * team's build turns and the rate. Orders of the same priority rank before when ties are held. While the team has
-     * no such factory, the raw materials of all its complexes pay for one order, which asks for the factory.
+     * team's build turns and 1x. Orders of the same priority rank before when ties are held. While the team has no such
+     * factory, the raw materials of all its complexes pay for one order, which asks for the factory.
      */
     int32_t CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held);
 
     /* Whether the materials pay for one more order of the unit type at the priority.
      */
     bool IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority);
+
+    /* The rate at which the factory or builder of a computer team starts the order's build. From an average opponent on
+     * an urgent order gets the fastest rate at which the materials pay for the whole build, and a master or tougher one
+     * builds any other order as fast as its type allows when they pay for that. Everything else builds at 1x. The
+     * materials are what the factory's complex holds beyond the reserve for the team's other orders. A builder needs
+     * the whole build in its own store, and for an order that is not urgent in the team's complexes as well.
+     */
+    int32_t GetBuildRate(TaskCreate& order, UnitInfo& builder);
 
     /**
      * \brief Adds a task to the active task list.

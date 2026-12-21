@@ -234,6 +234,9 @@ uint8_t TaskAttack::GetType() const { return TaskType_TaskAttack; }
 
 bool TaskAttack::IsNeeded() { return primary_targets.GetCount() > 0; }
 
+// an attack on a threat that reaches the team's buildings, or that is about to find a hidden unit, is urgent
+bool TaskAttack::IsUrgent() { return m_base_priority == TASK_PRIORITY_ATTACK_MOBILE; }
+
 void TaskAttack::AddUnit(UnitInfo& unit) {
     auto unit_type{unit.GetUnitType()};
     int32_t unit_index = managed_unit_types->Find(&unit_type);

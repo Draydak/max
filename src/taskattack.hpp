@@ -124,6 +124,7 @@ public:
     Rect* GetBounds(Rect* bounds);
     uint8_t GetType() const;
     bool IsNeeded();
+    bool IsUrgent();
     void AddUnit(UnitInfo& unit);
     void Init();
     void BeginTurn();

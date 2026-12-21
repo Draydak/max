@@ -54,14 +54,13 @@ class TaskManager TaskManager;
 static constexpr uint8_t TaskManager_RoundRobinTakes{4};
 
 /* The complexes whose raw materials pay for the builds of a factory type: those with a factory of the type, or all of
- * the team's while it has none; their raw materials and the rate of a build in the richest of them.
+ * the team's while it has none, and their raw materials.
  */
 struct TaskManager_Pool {
     ResourceID builder_type;
     bool has_factory;
     std::vector<Complex*> complexes;
     int32_t materials;
-    int32_t rate;
 };
 
 /* A unit order of the team, what it still costs and the complexes that pay for it; whether it is a build or its need
@@ -293,7 +292,7 @@ void TaskManager::CreateUnit(ResourceID unit_type, uint16_t team, Point site, Ta
 
 static TaskManager_Pool TaskManager_GetPool(std::vector<TaskManager_Pool>& pools, uint16_t team,
                                             ResourceID builder_type) {
-    TaskManager_Pool result{builder_type, false, {}, 0, 1};
+    TaskManager_Pool result{builder_type, false, {}, 0};
     bool is_found = false;
 
     for (size_t i = 0; i < pools.size() && !is_found; ++i) {
@@ -304,8 +303,6 @@ static TaskManager_Pool TaskManager_GetPool(std::vector<TaskManager_Pool>& pools
     }
 
     if (!is_found) {
-        int32_t richest_materials = 0;
-
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
             if ((*it).team == team && (*it).GetUnitType() == builder_type && (*it).hits > 0 && (*it).GetComplex() &&
@@ -332,10 +329,7 @@ static TaskManager_Pool TaskManager_GetPool(std::vector<TaskManager_Pool>& pools
             complex->GetCargoInfo(materials, capacity);
 
             result.materials += materials.raw;
-            richest_materials = std::max(richest_materials, static_cast<int32_t>(materials.raw));
         }
-
-        result.rate = TaskCreateUnit::GetBuildRate(richest_materials);
 
         pools.push_back(result);
     }
@@ -375,14 +369,15 @@ static bool TaskManager_IsSharing(const std::vector<Complex*>& complexes, const 
 }
 
 /* The unit orders of the team in the rank of the list: a build holds what it still costs at its rate in the complex
- * of its factory, an order that waits its whole cost in the complexes that build its type, unless its need has ended.
+ * of its factory, an order that waits its whole cost at 1x in the complexes that build its type, unless its need has
+ * ended.
  */
 static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Pool>& pools,
                                       std::vector<TaskManager_PlanOrder>& orders) {
     for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
         if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateUnit) {
             TaskCreateUnit* const order = dynamic_cast<TaskCreateUnit*>(it->Get());
-            const ResourceID builder_type = Builder_GetBuilderType(team, order->GetUnitType());
+            const ResourceID builder_type = order->GetBuilderType();
 
             if (builder_type != INVALID_ID) {
                 const bool is_needed = order->IsActivelyBuilding() || order->IsNeeded();
@@ -401,9 +396,8 @@ static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Poo
                 } else {
                     const TaskManager_Pool pool = TaskManager_GetPool(pools, team, builder_type);
 
-                    plan_order.cost =
-                        BuildMenu_GetBuildCost(builder_type, BuildMenu_GetTurnsToBuild(order->GetUnitType(), team),
-                                               pool.rate, INT16_MAX, &turns);
+                    plan_order.cost = BuildMenu_GetBuildCost(
+                        builder_type, BuildMenu_GetTurnsToBuild(order->GetUnitType(), team), 1, INT16_MAX, &turns);
                     plan_order.complexes = pool.complexes;
                 }
 
@@ -427,9 +421,8 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16
         bool is_factory_awaited = false;
         int32_t turns;
 
-        const int32_t price = std::max(BuildMenu_GetBuildCost(builder_type, BuildMenu_GetTurnsToBuild(unit_type, team),
-                                                              pool.rate, INT16_MAX, &turns),
-                                       1);
+        const int32_t price = std::max(
+            BuildMenu_GetBuildCost(builder_type, BuildMenu_GetTurnsToBuild(unit_type, team), 1, INT16_MAX, &turns), 1);
 
         TaskManager_GetPlanOrders(team, pools, orders);
 
@@ -465,6 +458,113 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16
 
 bool TaskManager::IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority) {
     return CountPaidOrders(unit_type, team, priority, true) > 0;
+}
+
+/* The raw materials that the pool holds beyond the reserve for the team's other orders: what the builds under way still
+ * cost, what the orders cost that could start now, those with a free factory and the buildings whose builder lacks
+ * materials, and for an order that is not urgent also what the urgent ones cost that wait for a factory.
+ */
+static int32_t TaskManager_GetSpareMaterials(TaskCreate& order, const TaskManager_Pool& pool, bool is_urgent) {
+    const uint16_t team = order.GetTeam();
+    std::vector<TaskManager_Pool> pools;
+    std::vector<TaskManager_PlanOrder> orders;
+    int32_t free_factories[UNIT_END]{};
+    int32_t result = pool.materials;
+    int32_t turns;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == team && (*it).hits > 0 && (*it).GetOrder() == ORDER_AWAIT && !(*it).IsDisabled() &&
+            !(*it).GetTask()) {
+            ++free_factories[(*it).GetUnitType()];
+        }
+    }
+
+    TaskManager_GetPlanOrders(team, pools, orders);
+
+    for (size_t i = 0; i < orders.size(); ++i) {
+        TaskCreateUnit& other = *orders[i].order;
+
+        if (&other != &order && orders[i].is_needed) {
+            const bool is_building = other.IsActivelyBuilding();
+            const bool is_startable = !is_building && free_factories[orders[i].builder_type] > 0;
+
+            if (is_startable) {
+                --free_factories[orders[i].builder_type];
+            }
+
+            if ((is_building || is_startable || (!is_urgent && other.IsUrgent())) &&
+                TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
+                result -= orders[i].cost;
+            }
+        }
+    }
+
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateBuilding && it->Get() != &order) {
+            TaskCreate* const building = dynamic_cast<TaskCreate*>(it->Get());
+            UnitInfo* const builder = building->GetBuilder();
+
+            if (builder && !building->IsActivelyBuilding()) {
+                const int32_t cost = BuildMenu_GetBuildCost(builder->GetUnitType(),
+                                                            BuildMenu_GetTurnsToBuild(building->GetUnitType(), team), 1,
+                                                            INT16_MAX, &turns);
+
+                result -= std::max(cost - builder->storage, 0);
+            }
+        }
+    }
+
+    return result;
+}
+
+int32_t TaskManager::GetBuildRate(TaskCreate& order, UnitInfo& builder) {
+    const int32_t opponent = ResourceManager_GetSettings()->GetNumericValue("opponent");
+    const ResourceID builder_type = builder.GetUnitType();
+    const bool is_factory = builder.flags & STATIONARY;
+    const bool is_urgent = order.IsUrgent();
+    const int32_t storage = is_factory ? INT16_MAX : builder.storage;
+    const int32_t turns_to_build = BuildMenu_GetTurnsToBuild(order.GetUnitType(), builder.team);
+    const int32_t fastest_rate = BuildMenu_GetMaxPossibleBuildRate(builder_type, turns_to_build, storage);
+    int32_t result = 1;
+
+    AILOG(log, "Production plan: rate of {}, {}.",
+          ResourceManager_GetUnit(order.GetUnitType()).GetSingularName().data(), is_urgent ? "urgent" : "not urgent");
+
+    if (fastest_rate > 1 && opponent >= (is_urgent ? OPPONENT_TYPE_AVERAGE : OPPONENT_TYPE_MASTER)) {
+        int32_t materials = storage;
+
+        if (is_factory) {
+            Cargo cargo;
+            Cargo capacity;
+
+            builder.GetComplex()->GetCargoInfo(cargo, capacity);
+
+            materials = TaskManager_GetSpareMaterials(order, {builder_type, true, {builder.GetComplex()}, cargo.raw},
+                                                      is_urgent);
+
+        } else if (!is_urgent) {
+            std::vector<TaskManager_Pool> pools;
+
+            materials =
+                TaskManager_GetSpareMaterials(order, TaskManager_GetPool(pools, builder.team, builder_type), is_urgent);
+        }
+
+        for (int32_t rate = fastest_rate; rate > 1 && result == 1; rate /= 2) {
+            int32_t turns;
+            const int32_t cost = BuildMenu_GetBuildCost(builder_type, turns_to_build, rate, storage, &turns);
+
+            AILOG_LOG(log, "{}x costs {} of {} spare raw materials.", rate, cost, materials);
+
+            if (cost <= materials && (is_urgent || rate == fastest_rate)) {
+                result = rate;
+            }
+        }
+    }
+
+    AILOG_LOG(log, "Builds at {}x.", result);
+
+    return result;
 }
 
 void TaskManager::AppendTask(Task& task) {

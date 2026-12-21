@@ -37,6 +37,11 @@ int32_t AiAttack_GetReach(UnitInfo* unit);
 int32_t AiAttack_GetReach(UnitValues* values);
 bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team);
 
+/* Whether a unit that the team knows of and that the turret type attacks reaches a building of the team which a turret
+ * of the type would cover from the site.
+ */
+bool AiAttack_IsTurretUrgent(ResourceID turret_type, uint16_t team, Point site);
+
 /* The danger of the target to the team: the damage that it can deal in one turn to the team's units and buildings
  * within its speed plus its range, for each one that it can attack and find its shots times its damage, up to the hits
  * of that one, summed. Ground cover does not count.

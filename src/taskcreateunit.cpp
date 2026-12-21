@@ -28,7 +28,6 @@
 #include "builder.hpp"
 #include "buildmenu.hpp"
 #include "game_manager.hpp"
-#include "settings.hpp"
 #include "task_manager.hpp"
 #include "taskactivate.hpp"
 #include "taskescort.hpp"
@@ -56,10 +55,16 @@ static std::string TaskCreateUnit_GetNeed(Task* task) {
 #endif /* !defined(NDEBUG) */
 
 TaskCreateUnit::TaskCreateUnit(ResourceID unit_type, Task* task, Point site_)
-    : TaskCreate(task, task->GetPriority(), unit_type), site(site_), op_state(CREATE_UNIT_STATE_INITIALIZING) {}
+    : TaskCreate(task, task->GetPriority(), unit_type),
+      builder_type(Builder_GetBuilderType(m_team, unit_type)),
+      site(site_),
+      op_state(CREATE_UNIT_STATE_INITIALIZING) {}
 
 TaskCreateUnit::TaskCreateUnit(UnitInfo* unit_, Task* task)
-    : TaskCreate(task, unit_), site(unit_->grid_x, unit_->grid_y), op_state(CREATE_UNIT_STATE_BUILDING) {}
+    : TaskCreate(task, unit_),
+      builder_type(unit_->GetUnitType()),
+      site(unit_->grid_x, unit_->grid_y),
+      op_state(CREATE_UNIT_STATE_BUILDING) {}
 
 TaskCreateUnit::~TaskCreateUnit() {}
 
@@ -80,7 +85,7 @@ std::string TaskCreateUnit::WriteStatusLog() const {
     std::string result = std::format("Create a {}", ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
     if (builder && builder->GetBuildRate() > 1) {
-        result += " at x2 rate";
+        result += std::format(" at x{} rate", builder->GetBuildRate());
     }
 
     return result;
@@ -162,8 +167,6 @@ void TaskCreateUnit::EndTurn() {
     AILOG(log, "Create {}: End Turn.", ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
     if (op_state == CREATE_UNIT_STATE_INITIALIZING) {
-        const auto builder_type = Builder_GetBuilderType(m_team, unit_type);
-
         if (builder_type != INVALID_ID) {
             SmartPointer<TaskObtainUnits> task_obtain_units = new (std::nothrow) TaskObtainUnits(this, site);
             op_state = CREATE_UNIT_STATE_OBTAININING_BUILDER;
@@ -210,16 +213,6 @@ void TaskCreateUnit::EventZoneCleared(Zone* zone, bool status) {}
 
 bool TaskCreateUnit::IsActivelyBuilding() { return op_state >= CREATE_UNIT_STATE_BUILDING; }
 
-int32_t TaskCreateUnit::GetBuildRate(int32_t raw_materials) {
-    int32_t result = 1;
-
-    if (raw_materials > 100 && ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
-        result = 2;
-    }
-
-    return result;
-}
-
 bool TaskCreateUnit::IsStartable(UnitInfo& factory) {
     bool result = false;
 
@@ -230,7 +223,7 @@ bool TaskCreateUnit::IsStartable(UnitInfo& factory) {
 
         factory.GetComplex()->GetCargoInfo(materials, capacity);
 
-        if (materials.raw >= Cargo_GetRawConsumptionRate(factory.GetUnitType(), GetBuildRate(materials.raw)) &&
+        if (materials.raw >= Cargo_GetRawConsumptionRate(factory.GetUnitType(), 1) &&
             ((unit_type != ENGINEER && unit_type != CONSTRCT) || Task_GetReadyUnitsCount(m_team, unit_type) <= 0 ||
              !TaskManager_NeedToReserveRawMaterials(m_team))) {
             result = IsFuelFreed(factory, false);
@@ -345,8 +338,6 @@ void TaskCreateUnit::StartBuild() {
 
         if (need_type != INVALID_ID) {
             SmartObjectArray<ResourceID> build_list;
-            Cargo materials;
-            Cargo capacity;
 
             AILOG(log, "Create {}: the {} starts a {} for {}.",
                   ResourceManager_GetUnit(unit_type).GetSingularName().data(),
@@ -355,13 +346,11 @@ void TaskCreateUnit::StartBuild() {
 
             unit_type = need_type;
 
-            builder->GetComplex()->GetCargoInfo(materials, capacity);
-
             IsFuelFreed(*builder, true);
 
-            op_state = CREATE_UNIT_STATE_BUILDING;
+            builder->SetBuildRate(TaskManager.GetBuildRate(*this, *builder));
 
-            builder->SetBuildRate(GetBuildRate(materials.raw));
+            op_state = CREATE_UNIT_STATE_BUILDING;
 
             build_list.PushBack(&unit_type);
 
@@ -435,3 +424,5 @@ void TaskCreateUnit::Abort() {
 }
 
 bool TaskCreateUnit::HasCommittedToSite() { return op_state >= CREATE_UNIT_STATE_BUILDING; }
+
+ResourceID TaskCreateUnit::GetBuilderType() const { return builder_type; }

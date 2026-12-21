@@ -21,11 +21,13 @@
 
 #include "taskcreatebuilding.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "access.hpp"
 #include "accessmap.hpp"
 #include "ai.hpp"
+#include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "builder.hpp"
@@ -235,22 +237,19 @@ void TaskCreateBuilding::BeginBuilding() {
                                                 if (UnitsManager_IsBuildSiteAccessible(
                                                         &*builder, unit_type, site.x, site.y,
                                                         AccessModifier_SameClassBlocks)) {
+                                                    int32_t build_rate = TaskManager.GetBuildRate(*this, *builder);
+
+                                                    if (unit_type == MININGST &&
+                                                        ResourceManager_GetSettings()->GetNumericValue("opponent") >=
+                                                            OPPONENT_TYPE_AVERAGE) {
+                                                        build_rate = std::max(build_rate, 2);
+                                                    }
+
                                                     build_list.Clear();
 
                                                     build_list.PushBack(&unit_type);
 
-                                                    if (ResourceManager_GetSettings()->GetNumericValue("opponent") >=
-                                                            OPPONENT_TYPE_AVERAGE &&
-                                                        (unit_type == MININGST ||
-                                                         ((builder->storage >=
-                                                           builder->GetBaseValues()->GetAttribute(ATTRIB_STORAGE) -
-                                                               2) &&
-                                                          !TaskManager_NeedToReserveRawMaterials(m_team)))) {
-                                                        builder->SetBuildRate(2);
-
-                                                    } else {
-                                                        builder->SetBuildRate(1);
-                                                    }
+                                                    builder->SetBuildRate(build_rate);
 
                                                     builder->path = nullptr;
 
@@ -591,7 +590,7 @@ std::string TaskCreateBuilding::WriteStatusLog() const {
         }
 
         if (builder && builder->GetBuildRate() > 1) {
-            result += " at x2 rate";
+            result += std::format(" at x{} rate", builder->GetBuildRate());
         }
 
         return result;
@@ -622,6 +621,9 @@ Rect* TaskCreateBuilding::GetBounds(Rect* bounds) {
 uint8_t TaskCreateBuilding::GetType() const { return TaskType_TaskCreateBuilding; }
 
 bool TaskCreateBuilding::IsNeeded() { return op_state < CREATE_BUILDING_STATE_BUILDING && IsWantedByParent(); }
+
+// a turret is urgent while a threat reaches what it would cover, any other building only for an urgent parent
+bool TaskCreateBuilding::IsUrgent() { return AiAttack_IsTurretUrgent(unit_type, m_team, site) || Task::IsUrgent(); }
 
 // a boardwalk stays wanted after its building is begun or finished, until the building is given up or moves away;
 // other tasks are wanted while their parent needs them
