@@ -41,11 +41,12 @@ enum : uint8_t {
  * takes those aboard to their destinations.
  */
 class TaskStealthOperation : public Task {
-    /* A submarine of the volley, its ammunition when the volley began and the cell it fires from.
+    /* A submarine of the volley, its ammunition when the volley began, the shots it fires and the cell it fires from.
      */
     struct Striker {
         SmartPointer<UnitInfo> unit;
         int32_t ammo;
+        int32_t shots;
         Point site;
         bool has_moved;
     };
@@ -70,10 +71,10 @@ class TaskStealthOperation : public Task {
 
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
-    /* The speed that a unit of the values with the speed and shots has left after it walks the steps and fires one
-     * shot; -1 when it cannot fire there.
+    /* The speed that a unit of the values with the speed and shots has left after it walks the steps and fires the
+     * count of shots; -1 when it cannot fire them there.
      */
-    static int32_t GetSpeedAfterShot(UnitValues* values, int32_t speed, int32_t shots, int32_t steps);
+    static int32_t GetSpeedAfterShots(UnitValues* values, int32_t speed, int32_t shots, int32_t steps, int32_t count);
 
     /* The least speed that a unit of the values keeps after its shot to move away: half of what a shot from a
      * standstill leaves it.
@@ -84,6 +85,11 @@ class TaskStealthOperation : public Task {
      * speed; -1 when it cannot.
      */
     static int32_t GetApproachSteps(UnitValues* values);
+
+    /* The most shots that a unit of the values with the speed and shots fires after it walks the steps and still keeps
+     * its escape speed; zero when it cannot fire one.
+     */
+    static int32_t GetVolleyShots(UnitValues* values, int32_t speed, int32_t shots, int32_t steps);
 
     /* The distance from the target within which a unit of the values starts a volley, and the distance within which
      * the submarines of a strike gather first, a turn of its speed farther out.
@@ -158,9 +164,9 @@ class TaskStealthOperation : public Task {
     bool PlanVolley();
 
     /* The cell within range of the target that the unit reaches with the fewest steps, fires from and still keeps its
-     * escape speed, other than the claimed sites.
+     * escape speed, other than the claimed sites, and the shots that it fires there.
      */
-    bool FindFiringSite(UnitInfo& unit, const std::vector<Point>& claimed_sites, Point* site);
+    bool FindFiringSite(UnitInfo& unit, const std::vector<Point>& claimed_sites, Point* site, int32_t* shots);
 
     /* Whether every submarine that the strike wants has joined and lies within its gathering radius of the target,
      * while the target is one to strike.
@@ -173,10 +179,6 @@ class TaskStealthOperation : public Task {
     bool Stage(UnitInfo& unit);
 
 public:
-    /* The most submarines that strike one target.
-     */
-    static constexpr int32_t MaxStrikeSize{4};
-
     TaskStealthOperation(Task* manager, uint8_t operation, SpottedUnit* target);
     ~TaskStealthOperation();
 
@@ -185,8 +187,19 @@ public:
      */
     static bool HoldsFire(UnitInfo* unit);
 
-    /* The submarines of the team that destroy the target in one volley of a shot each, zero when submarines cannot
-     * fire at the target.
+    /* The shots that each submarine of the team fires in a volley: those that it fires after its whole approach and
+     * still keeps its escape speed, at least one.
+     */
+    static int32_t GetStrikerShots(uint16_t team);
+
+    /* The submarines of the team whose shots destroy the target in one volley, zero when submarines cannot fire at
+     * the target.
+     */
+    static int32_t GetVolleySize(uint16_t team, const SpottedUnit& target);
+
+    /* The submarines that a strike of the team against the target takes: those of its volley and a quarter more as
+     * spares, rounded up, so that one that cannot reach its cell or is found on its way leaves no target alive. Zero
+     * when submarines cannot fire at the target or its volley takes more than a few.
      */
     static int32_t GetStrikeSize(uint16_t team, const SpottedUnit& target);
 

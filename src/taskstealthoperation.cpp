@@ -48,6 +48,12 @@
  */
 static constexpr int32_t TaskStealthOperation_ScatterSteps{3};
 
+/* The most submarines whose shots a strike counts on to destroy its target, its spares aside, and the submarines of a
+ * volley for which a strike takes one spare.
+ */
+static constexpr int32_t TaskStealthOperation_MaxVolleySize{4};
+static constexpr int32_t TaskStealthOperation_VolleyPerSpare{4};
+
 /* The radius around the center of a post within which a unit takes its cell, and the cells beyond the radius of a base
  * within which it looks for one.
  */
@@ -289,7 +295,8 @@ bool TaskStealthOperation::HoldsFire(UnitInfo* unit) {
     return unit->GetUnitType() != COMMANDO && UnitInfo_IsStealthUnitType(unit->GetUnitType());
 }
 
-int32_t TaskStealthOperation::GetSpeedAfterShot(UnitValues* values, int32_t speed, int32_t shots, int32_t steps) {
+int32_t TaskStealthOperation::GetSpeedAfterShots(UnitValues* values, int32_t speed, int32_t shots, int32_t steps,
+                                                 int32_t count) {
     const int32_t base_speed = values->GetAttribute(ATTRIB_SPEED);
     const int32_t base_rounds = values->GetAttribute(ATTRIB_ROUNDS);
     const bool is_move_and_fire = values->GetAttribute(ATTRIB_MOVE_AND_FIRE) != 0;
@@ -302,11 +309,13 @@ int32_t TaskStealthOperation::GetSpeedAfterShot(UnitValues* values, int32_t spee
             shots = std::min(shots, (base_rounds * speed) / base_speed);
         }
 
-        if (shots > 0) {
-            --shots;
+        if (count > 0 && shots >= count) {
+            for (int32_t i = 0; i < count; ++i) {
+                --shots;
 
-            if (!is_move_and_fire) {
-                speed -= ((shots + 1) * base_speed) / base_rounds - (shots * base_speed) / base_rounds;
+                if (!is_move_and_fire) {
+                    speed -= ((shots + 1) * base_speed) / base_rounds - (shots * base_speed) / base_rounds;
+                }
             }
 
             result = std::max(speed, 0);
@@ -318,7 +327,7 @@ int32_t TaskStealthOperation::GetSpeedAfterShot(UnitValues* values, int32_t spee
 
 int32_t TaskStealthOperation::GetEscapeSpeed(UnitValues* values) {
     const int32_t speed =
-        GetSpeedAfterShot(values, values->GetAttribute(ATTRIB_SPEED), values->GetAttribute(ATTRIB_ROUNDS), 0);
+        GetSpeedAfterShots(values, values->GetAttribute(ATTRIB_SPEED), values->GetAttribute(ATTRIB_ROUNDS), 0, 1);
 
     return (speed > 0) ? (speed + 1) / 2 : 0;
 }
@@ -330,7 +339,7 @@ int32_t TaskStealthOperation::GetApproachSteps(UnitValues* values) {
     int32_t result = -1;
 
     if (escape_speed > 0) {
-        for (int32_t steps = 0; steps <= speed && GetSpeedAfterShot(values, speed, shots, steps) >= escape_speed;
+        for (int32_t steps = 0; steps <= speed && GetSpeedAfterShots(values, speed, shots, steps, 1) >= escape_speed;
              ++steps) {
             result = steps;
         }
@@ -339,15 +348,52 @@ int32_t TaskStealthOperation::GetApproachSteps(UnitValues* values) {
     return result;
 }
 
-int32_t TaskStealthOperation::GetStrikeSize(uint16_t team, const SpottedUnit& target) {
+int32_t TaskStealthOperation::GetVolleyShots(UnitValues* values, int32_t speed, int32_t shots, int32_t steps) {
+    const int32_t escape_speed = GetEscapeSpeed(values);
+    int32_t result = 0;
+
+    if (escape_speed > 0) {
+        while (result < shots && GetSpeedAfterShots(values, speed, shots, steps, result + 1) >= escape_speed) {
+            ++result;
+        }
+    }
+
+    return result;
+}
+
+int32_t TaskStealthOperation::GetStrikerShots(uint16_t team) {
+    UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], SUBMARNE);
+    const int32_t shots = std::min(values->GetAttribute(ATTRIB_ROUNDS), values->GetAttribute(ATTRIB_AMMO));
+    const int32_t steps = std::max(GetApproachSteps(values), 0);
+
+    return std::max(GetVolleyShots(values, values->GetAttribute(ATTRIB_SPEED), shots, steps), 1);
+}
+
+int32_t TaskStealthOperation::GetVolleySize(uint16_t team, const SpottedUnit& target) {
     int32_t result = 0;
 
     if (Access_IsValidAttackTarget(SUBMARNE, target.GetUnitType(), target.GetLastPosition())) {
         UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], SUBMARNE);
         const int32_t damage =
-            UnitsManager_GetAttackDamage(SUBMARNE, values, target.GetUnitType(), target.GetValues(), 0);
+            UnitsManager_GetAttackDamage(SUBMARNE, values, target.GetUnitType(), target.GetValues(), 0) *
+            GetStrikerShots(team);
 
         result = (target.GetHits() + damage - 1) / damage;
+    }
+
+    return result;
+}
+
+int32_t TaskStealthOperation::GetStrikeSize(uint16_t team, const SpottedUnit& target) {
+    const int32_t volley_size = GetVolleySize(team, target);
+    int32_t result;
+
+    if (volley_size > 0 && volley_size <= TaskStealthOperation_MaxVolleySize) {
+        result =
+            volley_size + (volley_size + TaskStealthOperation_VolleyPerSpare - 1) / TaskStealthOperation_VolleyPerSpare;
+
+    } else {
+        result = 0;
     }
 
     return result;
@@ -360,7 +406,7 @@ bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& targ
     bool result;
 
     if (target.GetUnitTeam() == team || target.GetUnitTeam() == PLAYER_TEAM_ALIEN || target.GetHits() <= 0 ||
-        target.IsArea() || !is_ship_or_building || size <= 0 || size > MaxStrikeSize) {
+        target.IsArea() || !is_ship_or_building || size <= 0) {
         result = false;
 
     } else {
@@ -842,15 +888,15 @@ TaskStealthOperation::Striker* TaskStealthOperation::FindStriker(UnitInfo& unit)
     return result;
 }
 
-bool TaskStealthOperation::FindFiringSite(UnitInfo& unit, const std::vector<Point>& claimed_sites, Point* site) {
+bool TaskStealthOperation::FindFiringSite(UnitInfo& unit, const std::vector<Point>& claimed_sites, Point* site,
+                                          int32_t* shots) {
     UnitValues* const values = unit.GetBaseValues();
     const int32_t approach_steps = GetApproachSteps(values);
     bool result = false;
 
     if (approach_steps >= 0) {
         const int32_t range = values->GetAttribute(ATTRIB_RANGE);
-        const int32_t escape_speed = GetEscapeSpeed(values);
-        const int32_t shots = std::min<int32_t>(unit.shots, unit.ammo);
+        const int32_t unit_shots = std::min<int32_t>(unit.shots, unit.ammo);
         const Point center = target->GetLastPosition();
         const Point position(unit.grid_x, unit.grid_y);
         const std::vector<Point> moving_sites = TaskMove::GetClaimedSites(&unit);
@@ -874,10 +920,11 @@ bool TaskStealthOperation::FindFiringSite(UnitInfo& unit, const std::vector<Poin
                  Access_IsAccessible(unit.GetUnitType(), m_team, cell.x, cell.y, AccessModifier_SameClassBlocks))) {
                 const int32_t steps = TaskStealthOperation_GetWalkSpeed(unit, cost);
                 const int32_t distance = Access_GetSquaredDistance(cell, center);
+                const int32_t volley_shots = GetVolleyShots(values, unit.speed, unit_shots, steps);
 
-                if (GetSpeedAfterShot(values, unit.speed, shots, steps) >= escape_speed &&
-                    (cost < best_cost || (cost == best_cost && distance > best_distance))) {
+                if (volley_shots > 0 && (cost < best_cost || (cost == best_cost && distance > best_distance))) {
                     *site = cell;
+                    *shots = volley_shots;
                     best_cost = cost;
                     best_distance = distance;
                     result = true;
@@ -893,6 +940,7 @@ bool TaskStealthOperation::PlanVolley() {
     std::vector<Striker> planned;
     std::vector<Point> claimed_sites;
     int32_t damage = 0;
+    int32_t shot_count = 0;
     bool result = false;
 
     if (target->IsVisible()) {
@@ -900,25 +948,29 @@ bool TaskStealthOperation::PlanVolley() {
 
         for (auto it = units.Begin(), it_end = units.End(); it != it_end && damage < target->GetHits(); ++it) {
             Point site;
+            int32_t shots;
 
-            if (Task_IsReadyToTakeOrders(it->Get()) && (*it).ammo > 0 && FindFiringSite(*it, claimed_sites, &site)) {
+            if (Task_IsReadyToTakeOrders(it->Get()) && (*it).ammo > 0 &&
+                FindFiringSite(*it, claimed_sites, &site, &shots)) {
                 Striker striker;
 
                 striker.unit = *it;
                 striker.ammo = (*it).ammo;
+                striker.shots = shots;
                 striker.site = site;
                 striker.has_moved = false;
 
                 planned.push_back(striker);
                 claimed_sites.push_back(site);
 
-                damage += UnitsManager_GetAttackDamage(it->Get(), enemy, 0);
+                damage += UnitsManager_GetAttackDamage(it->Get(), enemy, 0) * shots;
+                shot_count += shots;
             }
         }
 
         if (damage >= target->GetHits()) {
-            AILOG(log, "Stealth strike: volley of {} submarines at {} at [{},{}].", planned.size(),
-                  ResourceManager_GetUnit(target->GetUnitType()).GetSingularName().data(),
+            AILOG(log, "Stealth strike: volley of {} submarines with {} shots at {} at [{},{}].", planned.size(),
+                  shot_count, ResourceManager_GetUnit(target->GetUnitType()).GetSingularName().data(),
                   target->GetLastPositionX() + 1, target->GetLastPositionY() + 1);
 
             strikers = planned;
@@ -989,7 +1041,7 @@ bool TaskStealthOperation::ExecuteStrike(UnitInfo& unit) {
     bool result;
 
     if (striker) {
-        if (unit.ammo < striker->ammo || !IsTargetKept()) {
+        if (striker->ammo - unit.ammo >= striker->shots || unit.shots == 0 || !IsTargetKept()) {
             result = Hide(unit);
 
         } else if (target->IsVisible() && UnitsManager_IsWithinAttackRange(&unit, target->GetVisibleUnit())) {

@@ -108,8 +108,8 @@ static int32_t TaskStealthManager_GetBaseInfiltrators(uint16_t team) {
     return (enemy_bases + TaskStealthManager_BasesPerInfiltrator - 1) / TaskStealthManager_BasesPerInfiltrator;
 }
 
-/* The units of the type that one operation against the target takes: the submarines of a volley that destroys it, or
- * one infiltrator for a unit that it can sabotage. Zero when the type does not fight the target.
+/* The units of the type that one operation against the target takes: the submarines of a strike that destroys it,
+ * spares included, or one infiltrator for a unit that it can sabotage. Zero when the type does not fight the target.
  */
 static int32_t TaskStealthManager_GetCounterSize(uint16_t team, ResourceID unit_type, const SpottedUnit& target) {
     const uint32_t unit_flags = target.GetUnitFlags();
@@ -117,10 +117,6 @@ static int32_t TaskStealthManager_GetCounterSize(uint16_t team, ResourceID unit_
 
     if (unit_type == SUBMARNE) {
         result = TaskStealthOperation::GetStrikeSize(team, target);
-
-        if (result > TaskStealthOperation::MaxStrikeSize) {
-            result = 0;
-        }
 
     } else if (unit_type == COMMANDO && (unit_flags & ELECTRONIC_UNIT) && !(unit_flags & HOVERING)) {
         result = 1;
@@ -492,10 +488,13 @@ void TaskStealthManager::PlanStrikes() {
                 SpottedUnit* const best_target = targets[best_index].target;
                 const int32_t size = targets[best_index].size;
 
-                AILOG(log, "Stealth manager: strike {} at [{},{}], its submarines within {} cells.",
+                AILOG(log,
+                      "Stealth manager: strike {} at [{},{}], party {}, spares {}, shots per submarine {}, its "
+                      "submarines within {} cells.",
                       ResourceManager_GetUnit(best_target->GetUnitType()).GetSingularName().data(),
-                      best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1,
-                      static_cast<int32_t>(std::sqrt(best_distance)));
+                      best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1, size,
+                      size - TaskStealthOperation::GetVolleySize(m_team, *best_target),
+                      TaskStealthOperation::GetStrikerShots(m_team), static_cast<int32_t>(std::sqrt(best_distance)));
 
                 StartOperation(STEALTH_OPERATION_STRIKE, best_target, nullptr);
 
