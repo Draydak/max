@@ -488,12 +488,13 @@ int32_t Text_GetSizeTTF(const char* str) { return Text_GetWidth(str) * Text_GetH
 SmartString* Text_SplitText(const char* text, int32_t max_row_count, int32_t width, int32_t* row_count) {
     SmartString* string_array{nullptr};
 
+    *row_count = 0;
+
     if (max_row_count > 0 && text) {
         const std::vector<std::string> rows =
             TextWrap_SplitText(text, ResourceManager_GetSystemLocale(), max_row_count, width, Text_GetGlyphWidth);
 
         string_array = new (std::nothrow) SmartString[rows.size()];
-        *row_count = 0;
 
         if (string_array) {
             for (const std::string& row : rows) {
