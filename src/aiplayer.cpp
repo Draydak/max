@@ -3167,6 +3167,30 @@ WeightTable AiPlayer::GetFilteredWeightTable(ResourceID unit_type, uint16_t flag
     return table;
 }
 
+int32_t AiPlayer::GetCounterShare(ResourceID unit_type, ResourceID target_type) {
+    const WeightTable table(GetWeightTable(target_type));
+    int32_t weight = 0;
+    int32_t total_weight = 0;
+    int32_t result = 0;
+
+    for (uint32_t i = 0; i < table.GetCount(); ++i) {
+        if (table[i].unit_type != INVALID_ID &&
+            !(ResourceManager_GetUnit(table[i].unit_type).GetFlags() & STATIONARY)) {
+            total_weight += table[i].weight;
+
+            if (table[i].unit_type == unit_type) {
+                weight += table[i].weight;
+            }
+        }
+    }
+
+    if (total_weight > 0) {
+        result = (weight * 1000) / total_weight;
+    }
+
+    return result;
+}
+
 void AiPlayer::SetInfoMapPoint(Point site) {
     if (info_map) {
         info_map[site.x][site.y] |= INFO_MAP_EXPLORED;

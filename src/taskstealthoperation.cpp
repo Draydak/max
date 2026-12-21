@@ -44,9 +44,8 @@
 #include "world.hpp"
 #include "zonewalker.hpp"
 
-/* The most submarines that strike one target, and the steps that a submarine moves away after its shot.
+/* The steps that a submarine moves away after its shot.
  */
-static constexpr int32_t TaskStealthOperation_MaxStrikeSize{4};
 static constexpr int32_t TaskStealthOperation_ScatterSteps{3};
 
 /* The radius around the center of a post within which a unit takes its cell, and the cells beyond the radius of a base
@@ -361,7 +360,7 @@ bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& targ
     bool result;
 
     if (target.GetUnitTeam() == team || target.GetUnitTeam() == PLAYER_TEAM_ALIEN || target.GetHits() <= 0 ||
-        target.IsArea() || !is_ship_or_building || size <= 0 || size > TaskStealthOperation_MaxStrikeSize) {
+        target.IsArea() || !is_ship_or_building || size <= 0 || size > MaxStrikeSize) {
         result = false;
 
     } else {

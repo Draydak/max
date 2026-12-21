@@ -173,6 +173,10 @@ class TaskStealthOperation : public Task {
     bool Stage(UnitInfo& unit);
 
 public:
+    /* The most submarines that strike one target.
+     */
+    static constexpr int32_t MaxStrikeSize{4};
+
     TaskStealthOperation(Task* manager, uint8_t operation, SpottedUnit* target);
     ~TaskStealthOperation();
 

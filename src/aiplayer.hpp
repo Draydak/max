@@ -273,6 +273,12 @@ public:
      * for flag 1 and regenerating units for flag 2.
      */
     WeightTable GetFilteredWeightTable(ResourceID unit_type, uint16_t flags);
+
+    /* The share in thousandths of the unit type among the mobile units of the weight table of the target type, with
+     * the weights of the team's strategy: how much of the effort against such a target falls to the unit type.
+     */
+    int32_t GetCounterShare(ResourceID unit_type, ResourceID target_type);
+
     void SetInfoMapPoint(Point site);
 
     /* Whether the team searches for an enemy team in play of which it holds no record.

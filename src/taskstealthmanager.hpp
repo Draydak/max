@@ -27,8 +27,10 @@
 #include "taskstealthoperation.hpp"
 
 /* The planner of the stealth units of a team: infiltrators, submarines and personnel carriers. Each unit serves one
- * operation. The planner starts captures of alien units, sabotage near infiltrators and submarine strikes, has the
- * enemies attacked that could find its hidden units, and has the stealth units built that the team lacks.
+ * operation. The planner starts captures of alien units, sabotage near infiltrators and against the enemy units that
+ * infiltrators counter, and submarine strikes, has the enemies attacked that could find its hidden units, and has the
+ * stealth units built that the team lacks: a reconnaissance quota, and the units that the weight tables of the team's
+ * strategy set against the armed enemy units it knows.
  */
 class TaskStealthManager : public Task {
     /* A target that an operation gave up on as its unit found no way there, and the turn it gave up.
@@ -71,9 +73,16 @@ class TaskStealthManager : public Task {
      */
     void PlanCaptures();
 
-    /* Starts a submarine strike against the best target on water, enemy corvettes first, one strike at a time.
+    /* Starts submarine strikes against targets on water, enemy corvettes first, then the targets that submarines
+     * counter most, then the nearest: as many as the submarines that no strike holds fill, and one that waits for
+     * submarines still to be built.
      */
     void PlanStrikes();
+
+    /* Sends the infiltrators on reconnaissance beyond the quota after the armed enemy units that infiltrators counter
+     * within four turns of their speed, the targets nearest to the team's bases first.
+     */
+    void PlanSabotage(int32_t recon_infiltrators);
 
     /* Whether a build order of the planner for the type still waits for its factory or materials.
      */
