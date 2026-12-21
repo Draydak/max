@@ -21,11 +21,15 @@
 
 #include "production_manager.hpp"
 
+#include <algorithm>
+#include <vector>
+
 #include "access.hpp"
 #include "allocmenu.hpp"
 #include "game_manager.hpp"
 #include "message_manager.hpp"
 #include "remote.hpp"
+#include "task.hpp"
 #include "text.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -58,6 +62,7 @@ class ProductionManager {
     void SatisfyPowerDemand(int32_t amount);
     void UpdateUnitLifeConsumption(UnitInfo* unit);
     bool ValidateAuxilaryIndustry(UnitInfo* const unit, const bool forceful_shutoff);
+    bool IsIndustryStoppable(UnitInfo* const unit, const bool mode);
     bool ValidateIndustry(UnitInfo* const unit, const bool mode);
     static void ComposeResourceMessage(char* buffer, const size_t buffer_size, int32_t new_value, int32_t old_value,
                                        const char* format1, const char* format2);
@@ -665,13 +670,35 @@ void ProductionManager::UpdateLifeConsumption() {
     }
 }
 
+/* The rank of the unit's build among its team's orders, the least urgent highest. Builds that no order of a computer
+ * holds rank last, in the order of the list.
+ */
+static uint64_t ProductionManager_GetBuildRank(UnitInfo* const unit) {
+    Task* const task = unit->GetTask();
+    uint64_t result = UINT64_MAX;
+
+    if (task) {
+        result = (static_cast<uint64_t>(task->GetPriority()) << 32) | task->GetId();
+    }
+
+    return result;
+}
+
+static bool ProductionManager_IsMoreUrgent(const SmartPointer<UnitInfo>& unit, const SmartPointer<UnitInfo>& other) {
+    return ProductionManager_GetBuildRank(unit.Get()) < ProductionManager_GetBuildRank(other.Get());
+}
+
+bool ProductionManager::IsIndustryStoppable(UnitInfo* const unit, const bool mode) {
+    return complex == unit->GetComplex() && unit->GetOrder() == ORDER_BUILD &&
+           unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL && unit->GetOrderState() != ORDER_STATE_BUILD_ABORT &&
+           unit->GetOrderState() != ORDER_STATE_UNIT_READY && Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) > 0 &&
+           (mode || total.raw < 0);
+}
+
 bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) {
     bool result;
 
-    if (complex == unit->GetComplex() && unit->GetOrder() == ORDER_BUILD &&
-        unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL && unit->GetOrderState() != ORDER_STATE_BUILD_ABORT &&
-        unit->GetOrderState() != ORDER_STATE_UNIT_READY && Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) > 0 &&
-        (mode || total.raw < 0)) {
+    if (IsIndustryStoppable(unit, mode)) {
         Cargo cargo = Cargo_GetNetProduction(unit, true);
 
         if (cargo.life < 0 && total.life < 0) {
@@ -701,20 +728,30 @@ bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) 
     return result;
 }
 
+/* Stops the least urgent build, the selected unit's first among equals.
+ */
 bool ProductionManager::OptimizeIndustry(const bool mode) {
-    if (selected_unit && ValidateIndustry(selected_unit.Get(), mode)) {
-        return true;
+    UnitInfo* build = nullptr;
+    uint64_t build_rank = 0;
 
-    } else {
-        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-             ++it) {
-            if (ValidateIndustry(it->Get(), mode)) {
-                return true;
+    if (selected_unit && IsIndustryStoppable(selected_unit.Get(), mode)) {
+        build = selected_unit.Get();
+        build_rank = ProductionManager_GetBuildRank(build);
+    }
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if (IsIndustryStoppable(it->Get(), mode)) {
+            const uint64_t rank = ProductionManager_GetBuildRank(it->Get());
+
+            if (!build || rank > build_rank) {
+                build = it->Get();
+                build_rank = rank;
             }
         }
     }
 
-    return false;
+    return build && ValidateIndustry(build, mode);
 }
 
 bool ProductionManager::OptimizeMiningIndustry() {
@@ -793,20 +830,32 @@ void ProductionManager::DrawResourceMessage() {
     MessageManager_DrawMessage(buffer, MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS, false, true);
 }
 
+/* Restarts the starved builds of the complex that the materials allow, the most urgent first.
+ */
 bool ProductionManager_UpdateIndustryOrders(const uint16_t team, Complex* const complex) {
     ProductionManager manager(team, complex);
+    std::vector<SmartPointer<UnitInfo>> builds;
     bool is_found = false;
 
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
-         it != it_end && manager.total.raw > 0; ++it) {
-        if ((*it).GetComplex() == complex && (*it).IsBuildStarved() && !(*it).IsDisabled() && (*it).storage == 0 &&
-            Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate()) <= manager.total.raw &&
-            Cargo_GetLifeConsumptionRate((*it).GetUnitType()) <= manager.total.life &&
-            manager.CheckPowerNeed(Cargo_GetPowerConsumptionRate((*it).GetUnitType()))) {
-            manager.total.raw -= Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate());
-            manager.total.life -= Cargo_GetLifeConsumptionRate((*it).GetUnitType());
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).GetComplex() == complex && (*it).IsBuildStarved() && !(*it).IsDisabled() && (*it).storage == 0) {
+            builds.push_back(*it);
+        }
+    }
 
-            (*it).BuildOrder(ORDER_REQUEST_ECONOMY, {});
+    std::stable_sort(builds.begin(), builds.end(), ProductionManager_IsMoreUrgent);
+
+    for (size_t i = 0; i < builds.size() && manager.total.raw > 0; ++i) {
+        UnitInfo* const unit = builds[i].Get();
+
+        if (Cargo_GetRawConsumptionRate(unit->GetUnitType(), unit->GetMaxAllowedBuildRate()) <= manager.total.raw &&
+            Cargo_GetLifeConsumptionRate(unit->GetUnitType()) <= manager.total.life &&
+            manager.CheckPowerNeed(Cargo_GetPowerConsumptionRate(unit->GetUnitType()))) {
+            manager.total.raw -= Cargo_GetRawConsumptionRate(unit->GetUnitType(), unit->GetMaxAllowedBuildRate());
+            manager.total.life -= Cargo_GetLifeConsumptionRate(unit->GetUnitType());
+
+            unit->BuildOrder(ORDER_REQUEST_ECONOMY, {});
 
             is_found = true;
         }

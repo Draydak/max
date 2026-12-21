@@ -65,8 +65,12 @@ class TaskManager {
     // units whose reaction check waits until they can act
     SmartList<UnitInfo> units_awaiting_reaction;
     uint32_t reminder_counter;
+    // per team and factory or builder type, the orders served by urgency since the last one served by its wait
+    uint8_t urgent_takes[PLAYER_TEAM_MAX][UNIT_END];
 
     bool IsUnitNeeded(ResourceID unit_type, uint16_t team, uint16_t task_priority);
+    SmartPointer<TaskObtainUnits> SelectRequest(UnitInfo& unit);
+    void UpdatePlan(uint16_t team);
 
 public:
     /**
@@ -135,6 +139,17 @@ public:
      * \param task Pointer to the task requesting the unit creation.
      */
     void CreateUnit(ResourceID unit_type, uint16_t team, Point site, Task* task);
+
+    /* The orders of the unit type at the priority that the team's materials pay for: the raw materials of the
+     * complexes with a factory of the type, less what the unit orders ranked before hold, over the price of one at the
+     * team's build turns and the rate. Orders of the same priority rank before when ties are held. While the team has
+     * no such factory, the raw materials of all its complexes pay for one order, which asks for the factory.
+     */
+    int32_t CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held);
+
+    /* Whether the materials pay for one more order of the unit type at the priority.
+     */
+    bool IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority);
 
     /**
      * \brief Adds a task to the active task list.

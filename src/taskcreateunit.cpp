@@ -77,6 +77,9 @@ std::string TaskCreateUnit::WriteStatusLog() const {
 
 uint8_t TaskCreateUnit::GetType() const { return TaskType_TaskCreateUnit; }
 
+// a finished order asks for no factory
+bool TaskCreateUnit::IsNeeded() { return op_state != CREATE_UNIT_STATE_FINISHED && Task::IsNeeded(); }
+
 void TaskCreateUnit::AddUnit(UnitInfo& unit_) {
     AILOG(log, "Task Create Unit: Add builder {}.",
           ResourceManager_GetUnit(unit_.GetUnitType()).GetSingularName().data());
@@ -87,7 +90,7 @@ void TaskCreateUnit::AddUnit(UnitInfo& unit_) {
 
         if (IsUnitStillNeeded()) {
             builder->AddTask(this);
-            WaitForMaterials();
+            StartBuild();
         }
 
     } else if (op_state == CREATE_UNIT_STATE_FINISHED && (unit_.flags & STATIONARY)) {
@@ -124,7 +127,7 @@ void TaskCreateUnit::BeginTurn() {
     AILOG(log, "Task Create Unit: Begin Turn.");
 
     if (op_state == CREATE_UNIT_STATE_WAITING_FOR_MATERIALS) {
-        WaitForMaterials();
+        StartBuild();
     }
 
     if (op_state == CREATE_UNIT_STATE_BUILDING && builder->GetOrderState() == ORDER_STATE_UNIT_READY) {
@@ -202,124 +205,148 @@ int32_t TaskCreateUnit::GetBuildRate(int32_t raw_materials) {
     return result;
 }
 
-void TaskCreateUnit::WaitForMaterials() {
+bool TaskCreateUnit::IsStartable(UnitInfo& factory) {
+    bool result = false;
+
+    if ((op_state == CREATE_UNIT_STATE_OBTAININING_BUILDER || op_state == CREATE_UNIT_STATE_WAITING_FOR_MATERIALS) &&
+        GameManager_IsActiveTurn(m_team) && factory.GetComplex()) {
+        Cargo materials;
+        Cargo capacity;
+
+        factory.GetComplex()->GetCargoInfo(materials, capacity);
+
+        if (materials.raw >= Cargo_GetRawConsumptionRate(factory.GetUnitType(), GetBuildRate(materials.raw)) &&
+            ((unit_type != ENGINEER && unit_type != CONSTRCT) || Task_GetReadyUnitsCount(m_team, unit_type) <= 0 ||
+             !TaskManager_NeedToReserveRawMaterials(m_team))) {
+            result = IsFuelFreed(factory, false);
+        }
+    }
+
+    return result;
+}
+
+/* Whether the fuel of the factory's complex lets a build start: below 10 fuel, greenhouses and communication towers go
+ * off first as far as the team's mining stations ask for it, or the build waits. Only a start switches them off.
+ */
+bool TaskCreateUnit::IsFuelFreed(UnitInfo& factory, bool is_start) {
+    Cargo materials;
+    Cargo capacity;
+    bool result = true;
+
+    factory.GetComplex()->GetCargoInfo(materials, capacity);
+
+    if (materials.fuel < 10) {
+        int32_t mining_station_count = 0;
+        int32_t buildings_count = 0;
+        int32_t switched_on_count = 0;
+        int32_t power_consumption = 0;
+        int32_t required_mining_stations;
+
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+             ++it) {
+            if ((*it).team == m_team) {
+                if ((*it).GetUnitType() == MININGST) {
+                    ++mining_station_count;
+
+                } else if ((*it).GetUnitType() == GREENHSE || (*it).GetUnitType() == COMMTWR) {
+                    ++buildings_count;
+
+                    if ((*it).IsSwitchedOn()) {
+                        ++switched_on_count;
+                    }
+
+                } else if ((*it).GetOrder() == ORDER_BUILD && (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
+                    int32_t consumption = Cargo_GetPowerConsumptionRate((*it).GetUnitType());
+
+                    if (consumption > 0) {
+                        power_consumption += consumption;
+                    }
+                }
+            }
+        }
+
+        required_mining_stations = 6 - (mining_station_count % 6);
+
+        if (required_mining_stations > 3) {
+            required_mining_stations = 0;
+        }
+
+        required_mining_stations -= power_consumption;
+
+        if (buildings_count >= required_mining_stations) {
+            if (buildings_count > 0) {
+                int32_t buildings_to_shut_down = buildings_count - required_mining_stations + 1;
+
+                result = switched_on_count >= buildings_to_shut_down;
+
+                if (result && is_start) {
+                    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+                         it != it_end && buildings_to_shut_down > 0; ++it) {
+                        if ((*it).team == m_team && (*it).GetUnitType() == GREENHSE && (*it).IsSwitchedOn()) {
+                            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF,
+                                                     ORDER_STATE_INIT);
+
+                            --buildings_to_shut_down;
+                        }
+                    }
+
+                    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+                         it != it_end && buildings_to_shut_down > 0; ++it) {
+                        if ((*it).team == m_team && (*it).GetUnitType() == COMMTWR && (*it).IsSwitchedOn()) {
+                            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF,
+                                                     ORDER_STATE_INIT);
+
+                            --buildings_to_shut_down;
+                        }
+                    }
+                }
+
+            } else {
+                Cargo mining_production;
+                Cargo mining_capacity;
+
+                /* consider corner case where there is plenty of available raw materials but there are no fuel
+                 * reserves even if production capacity is available */
+
+                factory.GetComplex()->GetCargoMining(mining_production, mining_capacity);
+
+                result = materials.raw >= (capacity.raw / 2) && materials.fuel == 0 &&
+                         mining_capacity.fuel != mining_production.fuel;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Starts the build at the factory, or gives the factory back when the order cannot start there.
+ */
+void TaskCreateUnit::StartBuild() {
     SDL_assert(op_state == CREATE_UNIT_STATE_WAITING_FOR_MATERIALS);
 
-    if (GameManager_IsActiveTurn(m_team)) {
+    if (IsStartable(*builder)) {
+        SmartObjectArray<ResourceID> build_list;
         Cargo materials;
         Cargo capacity;
 
         builder->GetComplex()->GetCargoInfo(materials, capacity);
 
-        if (materials.raw >= 10) {
-            if ((unit_type == ENGINEER || unit_type == CONSTRCT) && Task_GetReadyUnitsCount(m_team, unit_type) > 0 &&
-                TaskManager_NeedToReserveRawMaterials(m_team)) {
-                return;
-            }
+        IsFuelFreed(*builder, true);
 
-            if (materials.fuel < 10) {
-                int32_t mining_station_count = 0;
-                int32_t buildings_count = 0;
-                int32_t power_consumption = 0;
-                int32_t required_mining_stations;
+        op_state = CREATE_UNIT_STATE_BUILDING;
 
-                for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
-                     it != it_end; ++it) {
-                    if ((*it).team == m_team) {
-                        if ((*it).GetUnitType() == MININGST) {
-                            ++mining_station_count;
+        builder->SetBuildRate(GetBuildRate(materials.raw));
 
-                        } else if ((*it).GetUnitType() == GREENHSE || (*it).GetUnitType() == COMMTWR) {
-                            ++buildings_count;
+        build_list.PushBack(&unit_type);
 
-                        } else if ((*it).GetOrder() == ORDER_BUILD && (*it).GetOrderState() != ORDER_STATE_UNIT_READY) {
-                            int32_t consumption = Cargo_GetPowerConsumptionRate((*it).GetUnitType());
+        builder->SetBuildList(build_list);
+        builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
 
-                            if (consumption > 0) {
-                                power_consumption += consumption;
-                            }
-                        }
-                    }
-                }
+    } else {
+        AILOG(log, "Create {}: the factory goes back, the build cannot start there now.",
+              ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
-                required_mining_stations = 6 - (mining_station_count % 6);
-
-                if (required_mining_stations > 3) {
-                    required_mining_stations = 0;
-                }
-
-                required_mining_stations -= power_consumption;
-
-                if (buildings_count >= required_mining_stations) {
-                    if (buildings_count > 0) {
-                        auto buildings_to_shut_down = buildings_count - required_mining_stations + 1;
-
-                        for (auto it = UnitsManager_StationaryUnits.Begin(),
-                                  it_end = UnitsManager_StationaryUnits.End();
-                             it != it_end; ++it) {
-                            if (buildings_to_shut_down > 0) {
-                                if ((*it).team == m_team && (*it).GetUnitType() == GREENHSE && (*it).IsSwitchedOn()) {
-                                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF,
-                                                             ORDER_STATE_INIT);
-
-                                    --buildings_to_shut_down;
-                                }
-
-                            } else {
-                                break;
-                            }
-                        }
-
-                        for (auto it = UnitsManager_StationaryUnits.Begin(),
-                                  it_end = UnitsManager_StationaryUnits.End();
-                             it != it_end; ++it) {
-                            if (buildings_to_shut_down > 0) {
-                                if ((*it).team == m_team && (*it).GetUnitType() == COMMTWR && (*it).IsSwitchedOn()) {
-                                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF,
-                                                             ORDER_STATE_INIT);
-
-                                    --buildings_to_shut_down;
-                                }
-
-                            } else {
-                                break;
-                            }
-                        }
-
-                        if (buildings_to_shut_down > 0) {
-                            return;
-                        }
-
-                    } else {
-                        Cargo mining_production;
-                        Cargo mining_capacity;
-
-                        /* consider corner case where there is plenty of available raw materials but there are no fuel
-                         * reserves even if production capacity is available */
-
-                        builder->GetComplex()->GetCargoMining(mining_production, mining_capacity);
-
-                        if (materials.raw < (capacity.raw / 2) || materials.fuel != 0 ||
-                            mining_capacity.fuel == mining_production.fuel) {
-                            return;
-                        }
-                    }
-                }
-            }
-
-            {
-                SmartObjectArray<ResourceID> build_list;
-
-                op_state = CREATE_UNIT_STATE_BUILDING;
-
-                builder->SetBuildRate(GetBuildRate(materials.raw));
-
-                build_list.PushBack(&unit_type);
-
-                builder->SetBuildList(build_list);
-                builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
-            }
-        }
+        TaskManager.ClearUnitTasksAndRemindAvailable(&*builder);
     }
 }
 
@@ -343,21 +370,7 @@ bool TaskCreateUnit::IsUnitStillNeeded() {
                 AILOG(log, "Create {}: aborting, no longer needed.",
                       ResourceManager_GetUnit(unit_type).GetSingularName().data());
 
-                if (op_state == CREATE_UNIT_STATE_BUILDING && builder) {
-                    UnitsManager_SetNewOrder(&*builder, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD,
-                                             ORDER_STATE_BUILD_CANCEL);
-                }
-
-                op_state = CREATE_UNIT_STATE_FINISHED;
-
-                if (builder) {
-                    TaskManager.ClearUnitTasksAndRemindAvailable(&*builder);
-                }
-
-                builder = nullptr;
-                m_parent = nullptr;
-
-                TaskManager.RemoveTask(*this);
+                Abort();
 
                 result = false;
             }
@@ -371,6 +384,23 @@ bool TaskCreateUnit::IsUnitStillNeeded() {
     }
 
     return result;
+}
+
+void TaskCreateUnit::Abort() {
+    if (op_state == CREATE_UNIT_STATE_BUILDING && builder) {
+        UnitsManager_SetNewOrder(&*builder, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
+    }
+
+    op_state = CREATE_UNIT_STATE_FINISHED;
+
+    if (builder) {
+        TaskManager.ClearUnitTasksAndRemindAvailable(&*builder);
+    }
+
+    builder = nullptr;
+    m_parent = nullptr;
+
+    TaskManager.RemoveTask(*this);
 }
 
 bool TaskCreateUnit::HasCommittedToSite() { return op_state >= CREATE_UNIT_STATE_BUILDING; }

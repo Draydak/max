@@ -46,6 +46,10 @@ public:
     UnitInfo* FindUnit(ResourceID unit_type, bool mode);
     Point GetSite() const;
 
+    /* Whether the requester takes the unit now: an order takes a factory only when it can start its build there.
+     */
+    bool IsUnitTaken(UnitInfo& unit);
+
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;
     uint8_t GetType() const;

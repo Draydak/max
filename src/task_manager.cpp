@@ -21,11 +21,17 @@
 
 #include "task_manager.hpp"
 
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
 #include "access.hpp"
 #include "ai.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "builder.hpp"
+#include "buildmenu.hpp"
+#include "cargo.hpp"
 #include "game_manager.hpp"
 #include "missionmanager.hpp"
 #include "reminders.hpp"
@@ -36,15 +42,41 @@
 #include "taskreload.hpp"
 #include "taskrepair.hpp"
 #include "taskupgrade.hpp"
+#include "teamunits.hpp"
 #include "ticktimer.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
 
 class TaskManager TaskManager;
 
+/* Every fourth time, a free factory or builder serves the order below the most urgent one that has waited longest.
+ */
+static constexpr uint8_t TaskManager_RoundRobinTakes{4};
+
+/* The complexes whose raw materials pay for the builds of a factory type: those with a factory of the type, or all of
+ * the team's while it has none; their raw materials and the rate of a build in the richest of them.
+ */
+struct TaskManager_Pool {
+    ResourceID builder_type;
+    bool has_factory;
+    std::vector<Complex*> complexes;
+    int32_t materials;
+    int32_t rate;
+};
+
+/* A unit order of the team, what it still costs and the complexes that pay for it.
+ */
+struct TaskManager_PlanOrder {
+    SmartPointer<TaskCreateUnit> order;
+    ResourceID builder_type;
+    int32_t cost;
+    std::vector<Complex*> complexes;
+    bool is_kept;
+};
+
 static bool TaskManager_IsReadyToReact(UnitInfo* unit);
 
-TaskManager::TaskManager() : reminder_counter(0) {}
+TaskManager::TaskManager() : reminder_counter(0) { memset(urgent_takes, 0, sizeof(urgent_takes)); }
 
 TaskManager::~TaskManager() {}
 
@@ -250,11 +282,184 @@ void TaskManager::CreateBuilding(ResourceID unit_type, uint16_t team, Point site
 }
 
 void TaskManager::CreateUnit(ResourceID unit_type, uint16_t team, Point site, Task* task) {
-    if (IsUnitNeeded(unit_type, team, task->GetPriority())) {
+    if (IsUnitNeeded(unit_type, team, task->GetPriority()) && IsOrderPaid(unit_type, team, task->GetPriority())) {
         SmartPointer<TaskCreateUnit> create_unit_task(new (std::nothrow) TaskCreateUnit(unit_type, task, site));
 
         AppendTask(*create_unit_task);
     }
+}
+
+static TaskManager_Pool TaskManager_GetPool(std::vector<TaskManager_Pool>& pools, uint16_t team,
+                                            ResourceID builder_type) {
+    TaskManager_Pool result{builder_type, false, {}, 0, 1};
+    bool is_found = false;
+
+    for (size_t i = 0; i < pools.size() && !is_found; ++i) {
+        if (pools[i].builder_type == builder_type) {
+            result = pools[i];
+            is_found = true;
+        }
+    }
+
+    if (!is_found) {
+        int32_t richest_materials = 0;
+
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+             ++it) {
+            if ((*it).team == team && (*it).GetUnitType() == builder_type && (*it).hits > 0 && (*it).GetComplex() &&
+                std::find(result.complexes.begin(), result.complexes.end(), (*it).GetComplex()) ==
+                    result.complexes.end()) {
+                result.complexes.push_back((*it).GetComplex());
+            }
+        }
+
+        result.has_factory = !result.complexes.empty();
+
+        if (!result.has_factory) {
+            auto& complexes = UnitsManager_TeamInfo[team].team_units->GetComplexes();
+
+            for (auto it = complexes.Begin(), it_end = complexes.End(); it != it_end; ++it) {
+                result.complexes.push_back(it->Get());
+            }
+        }
+
+        for (Complex* const complex : result.complexes) {
+            Cargo materials;
+            Cargo capacity;
+
+            complex->GetCargoInfo(materials, capacity);
+
+            result.materials += materials.raw;
+            richest_materials = std::max(richest_materials, static_cast<int32_t>(materials.raw));
+        }
+
+        result.rate = TaskCreateUnit::GetBuildRate(richest_materials);
+
+        pools.push_back(result);
+    }
+
+    return result;
+}
+
+/* Whether the task ranks before the other in the list: the more urgent first, then the older.
+ */
+static bool TaskManager_IsRankedBefore(Task* task, Task* other) {
+    bool result;
+
+    if (task->GetPriority() != other->GetPriority()) {
+        result = task->GetPriority() < other->GetPriority();
+
+    } else {
+        result = task->GetId() < other->GetId();
+    }
+
+    return result;
+}
+
+static bool TaskManager_IsPlannedBefore(const TaskManager_PlanOrder& order, const TaskManager_PlanOrder& other) {
+    return TaskManager_IsRankedBefore(order.order.Get(), other.order.Get());
+}
+
+/* Whether the lists share a complex.
+ */
+static bool TaskManager_IsSharing(const std::vector<Complex*>& complexes, const std::vector<Complex*>& others) {
+    bool result = false;
+
+    for (size_t i = 0; i < complexes.size() && !result; ++i) {
+        result = std::find(others.begin(), others.end(), complexes[i]) != others.end();
+    }
+
+    return result;
+}
+
+/* The unit orders of the team in the rank of the list: a build holds what it still costs at its rate in the complex
+ * of its factory, an order that waits its whole cost in the complexes that build its type.
+ */
+static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Pool>& pools,
+                                      std::vector<TaskManager_PlanOrder>& orders) {
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateUnit) {
+            TaskCreateUnit* const order = dynamic_cast<TaskCreateUnit*>(it->Get());
+            const ResourceID builder_type = Builder_GetBuilderType(team, order->GetUnitType());
+
+            if (builder_type != INVALID_ID) {
+                TaskManager_PlanOrder plan_order{order, builder_type, 0, {}, true};
+                UnitInfo* const factory = order->GetBuilder();
+                int32_t turns;
+
+                if (order->IsActivelyBuilding() && factory) {
+                    plan_order.cost = BuildMenu_GetBuildCost(factory->GetUnitType(), factory->build_time,
+                                                             factory->GetBuildRate(), INT16_MAX, &turns);
+
+                    if (factory->GetComplex()) {
+                        plan_order.complexes.push_back(factory->GetComplex());
+                    }
+
+                } else {
+                    const TaskManager_Pool pool = TaskManager_GetPool(pools, team, builder_type);
+
+                    plan_order.cost =
+                        BuildMenu_GetBuildCost(builder_type, BuildMenu_GetTurnsToBuild(order->GetUnitType(), team),
+                                               pool.rate, INT16_MAX, &turns);
+                    plan_order.complexes = pool.complexes;
+                }
+
+                orders.push_back(plan_order);
+            }
+        }
+    }
+
+    std::sort(orders.begin(), orders.end(), TaskManager_IsPlannedBefore);
+}
+
+int32_t TaskManager::CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held) {
+    const ResourceID builder_type = Builder_GetBuilderType(team, unit_type);
+    int32_t result = 0;
+
+    if (builder_type != INVALID_ID) {
+        std::vector<TaskManager_Pool> pools;
+        std::vector<TaskManager_PlanOrder> orders;
+        const TaskManager_Pool pool = TaskManager_GetPool(pools, team, builder_type);
+        int32_t materials = pool.materials;
+        bool is_factory_awaited = false;
+        int32_t turns;
+
+        const int32_t price = std::max(BuildMenu_GetBuildCost(builder_type, BuildMenu_GetTurnsToBuild(unit_type, team),
+                                                              pool.rate, INT16_MAX, &turns),
+                                       1);
+
+        TaskManager_GetPlanOrders(team, pools, orders);
+
+        for (size_t i = 0; i < orders.size(); ++i) {
+            const int16_t rank = orders[i].order->ComparePriority(priority);
+
+            if ((rank < 0 || (rank == 0 && is_tie_held)) &&
+                TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
+                materials -= orders[i].cost;
+            }
+
+            if (orders[i].builder_type == builder_type && !orders[i].order->IsActivelyBuilding()) {
+                is_factory_awaited = true;
+            }
+        }
+
+        materials = std::max(materials, 0);
+        result = materials / price;
+
+        if (!pool.has_factory) {
+            result = (result > 0 && !is_factory_awaited) ? 1 : 0;
+        }
+
+        AILOG(log, "Production plan: {} of {} raw materials pay for {} {} at 0x{:04X}, at {} each{}.", materials,
+              pool.materials, result, ResourceManager_GetUnit(unit_type).GetPluralName().data(), priority, price,
+              pool.has_factory ? "" : ", no factory of the type");
+    }
+
+    return result;
+}
+
+bool TaskManager::IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority) {
+    return CountPaidOrders(unit_type, team, priority, true) > 0;
 }
 
 void TaskManager::AppendTask(Task& task) {
@@ -343,6 +548,8 @@ bool TaskManager::ExecuteReminders() {
 void TaskManager::BeginTurn(uint16_t team) {
     AILOG(log, "Task Manager: begin turn.");
 
+    UpdatePlan(team);
+
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
         if ((*it).GetTeam() == team && (*it).GetType() != TaskType_TaskTransport) {
             (*it).SetProcessingNeeded(true);
@@ -417,6 +624,8 @@ void TaskManager::Clear() {
     units_awaiting_reaction.Clear();
 
     reminder_counter = 0;
+
+    memset(urgent_takes, 0, sizeof(urgent_takes));
 }
 
 void TaskManager::ClearUnitTasksAndRemindAvailable(UnitInfo* unit, bool priority) {
@@ -450,7 +659,6 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
                 }
 
                 SmartPointer<TaskObtainUnits> obtain_units_task;
-                uint16_t task_priority{UINT16_MAX};
 
 #if !defined(NDEBUG)
                 if (AiLog_IsEnabled()) {
@@ -565,28 +773,7 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
                     }
                 }
 
-                const bool is_builder =
-                    !(unit->flags & STATIONARY) && !Builder_GetBuildableUnits(unit->team, unit->GetUnitType()).empty();
-                int32_t request_distance{INT32_MAX};
-
-                for (auto it = unit_requests.Begin(), it_end = unit_requests.End(); it != it_end; ++it) {
-                    if ((*it).GetTeam() == unit->team) {
-                        /* a request whose parent no longer needs units takes none, it drops itself at its turn end */
-                        if ((*it).CountInstancesOfUnitType(unit->GetUnitType()) && (*it).IsNeeded()) {
-                            const Point site = (*it).GetSite();
-                            const int32_t distance =
-                                Access_GetApproximateDistance(site.x - unit->grid_x, site.y - unit->grid_y);
-
-                            if (!obtain_units_task || (*it).ComparePriority(task_priority) < 0 ||
-                                (is_builder && (*it).ComparePriority(task_priority) == 0 &&
-                                 distance < request_distance)) {
-                                obtain_units_task = *it;
-                                task_priority = obtain_units_task->GetPriority();
-                                request_distance = distance;
-                            }
-                        }
-                    }
-                }
+                obtain_units_task = SelectRequest(*unit);
 
                 if (obtain_units_task) {
                     obtain_units_task->AddUnit(*unit);
@@ -633,6 +820,157 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
 
     } else {
         unit->RemoveTasks();
+    }
+}
+
+/* Whether the request takes the unit: a request of the unit's team that still wants units of its type, whose requester
+ * takes the unit now. A request whose parent no longer needs units takes none, it drops itself at its turn end.
+ */
+static bool TaskManager_IsServed(TaskObtainUnits& request, UnitInfo& unit) {
+    return request.GetTeam() == unit.team && request.CountInstancesOfUnitType(unit.GetUnitType()) &&
+           request.IsNeeded() && request.IsUnitTaken(unit);
+}
+
+/* The request that the free unit serves: the most urgent one, for a builder the nearest of the most urgent. A factory
+ * or builder that served three orders by urgency serves the order below that has waited longest instead, if there is
+ * one.
+ */
+SmartPointer<TaskObtainUnits> TaskManager::SelectRequest(UnitInfo& unit) {
+    const bool is_producer = !Builder_GetBuildableUnits(unit.team, unit.GetUnitType()).empty();
+    const bool is_builder = is_producer && !(unit.flags & STATIONARY);
+    SmartPointer<TaskObtainUnits> result;
+    uint16_t priority{UINT16_MAX};
+    int32_t request_distance{INT32_MAX};
+
+    for (auto it = unit_requests.Begin(), it_end = unit_requests.End(); it != it_end; ++it) {
+        if (TaskManager_IsServed(*it, unit)) {
+            const Point site = (*it).GetSite();
+            const int32_t distance = Access_GetApproximateDistance(site.x - unit.grid_x, site.y - unit.grid_y);
+
+            if (!result || (*it).ComparePriority(priority) < 0 ||
+                (is_builder && (*it).ComparePriority(priority) == 0 && distance < request_distance)) {
+                result = *it;
+                priority = result->GetPriority();
+                request_distance = distance;
+            }
+        }
+    }
+
+    if (result && is_producer) {
+        uint8_t& takes = urgent_takes[unit.team][unit.GetUnitType()];
+
+        if (takes + 1 >= TaskManager_RoundRobinTakes) {
+            SmartPointer<TaskObtainUnits> oldest;
+
+            for (auto it = unit_requests.Begin(), it_end = unit_requests.End(); it != it_end; ++it) {
+                if (TaskManager_IsServed(*it, unit) && (*it).ComparePriority(priority) > 0 &&
+                    (!oldest || (*it).GetParent()->GetId() < oldest->GetParent()->GetId())) {
+                    oldest = *it;
+                }
+            }
+
+            if (oldest) {
+                AILOG(log, "Task manager: {} serves the order that has waited longest below 0x{:04X}: {} at 0x{:04X}.",
+                      ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data(), priority,
+                      Task_GetName(oldest->GetParent()), oldest->GetPriority());
+
+                result = oldest;
+                takes = 0;
+            }
+
+        } else {
+            ++takes;
+        }
+    }
+
+    return result;
+}
+
+/* The list at the turn start: the unit orders that wait and that the materials no longer pay for leave, the least
+ * urgent first, and the AI log shows the list.
+ */
+void TaskManager::UpdatePlan(uint16_t team) {
+    std::vector<TaskManager_Pool> pools;
+    std::vector<TaskManager_PlanOrder> orders;
+    std::vector<ResourceID> awaited_factories;
+
+    TaskManager_GetPlanOrders(team, pools, orders);
+
+    for (size_t i = 0; i < orders.size(); ++i) {
+        if (!orders[i].order->IsActivelyBuilding()) {
+            const TaskManager_Pool pool = TaskManager_GetPool(pools, team, orders[i].builder_type);
+            int32_t materials = pool.materials;
+
+            for (size_t j = 0; j < i; ++j) {
+                if (orders[j].is_kept && TaskManager_IsSharing(orders[j].complexes, pool.complexes)) {
+                    materials -= orders[j].cost;
+                }
+            }
+
+            if (materials < orders[i].cost) {
+                orders[i].is_kept = false;
+
+            } else if (!pool.has_factory) {
+                if (std::find(awaited_factories.begin(), awaited_factories.end(), orders[i].builder_type) !=
+                    awaited_factories.end()) {
+                    orders[i].is_kept = false;
+
+                } else {
+                    awaited_factories.push_back(orders[i].builder_type);
+                }
+            }
+        }
+    }
+
+#if !defined(NDEBUG)
+    if (AiLog_IsEnabled()) {
+        std::vector<TaskCreate*> building_orders;
+
+        AILOG(log, "Production plan: {} unit orders.", orders.size());
+
+        for (size_t i = 0; i < orders.size(); ++i) {
+            AILOG_LOG(log, "0x{:04X} {}: {} for {} turns, {} raw materials{}.", orders[i].order->GetPriority(),
+                      ResourceManager_GetUnit(orders[i].order->GetUnitType()).GetSingularName().data(),
+                      orders[i].order->IsActivelyBuilding() ? "builds" : "waits",
+                      GameManager_TurnCounter - orders[i].order->GetOrderTurn(), orders[i].cost,
+                      orders[i].is_kept ? "" : ", leaves: the materials do not pay for it");
+        }
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateBuilding) {
+                building_orders.push_back(dynamic_cast<TaskCreate*>(it->Get()));
+            }
+        }
+
+        std::sort(building_orders.begin(), building_orders.end(), TaskManager_IsRankedBefore);
+
+        AILOG_LOG(log, "{} building orders.", building_orders.size());
+
+        for (size_t i = 0; i < building_orders.size(); ++i) {
+            AILOG_LOG(log, "0x{:04X} {}: {} for {} turns.", building_orders[i]->GetPriority(),
+                      ResourceManager_GetUnit(building_orders[i]->GetUnitType()).GetSingularName().data(),
+                      building_orders[i]->IsActivelyBuilding() ? "builds" : "waits",
+                      GameManager_TurnCounter - building_orders[i]->GetOrderTurn());
+        }
+    }
+#endif /* !defined(NDEBUG) */
+
+    for (size_t i = 0; i < orders.size(); ++i) {
+        if (!orders[i].is_kept) {
+            SmartList<TaskObtainUnits> requests;
+
+            for (auto it = unit_requests.Begin(), it_end = unit_requests.End(); it != it_end; ++it) {
+                if ((*it).GetParent() == orders[i].order.Get()) {
+                    requests.PushBack(*it);
+                }
+            }
+
+            orders[i].order->Abort();
+
+            for (auto it = requests.Begin(), it_end = requests.End(); it != it_end; ++it) {
+                (*it).RemoveSelf();
+            }
+        }
     }
 }
 

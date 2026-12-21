@@ -28,6 +28,7 @@ class TaskCreate : public Task {
 protected:
     ResourceID unit_type;
     SmartPointer<UnitInfo> builder;
+    int32_t order_turn;
 
 public:
     TaskCreate(Task* task, uint16_t priority, ResourceID unit_type);
@@ -40,6 +41,12 @@ public:
     virtual bool HasCommittedToSite() = 0;
 
     ResourceID GetUnitType() const;
+
+    // the factory or builder that works on the order
+    UnitInfo* GetBuilder() const;
+
+    // the turn on which the order was placed
+    int32_t GetOrderTurn() const;
 };
 
 #endif /* TASKCREATE_HPP */

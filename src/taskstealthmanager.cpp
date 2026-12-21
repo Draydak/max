@@ -34,8 +34,6 @@
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "builder.hpp"
-#include "buildmenu.hpp"
-#include "cargo.hpp"
 #include "game_manager.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
@@ -215,44 +213,27 @@ static int32_t TaskStealthManager_GetCounterInfiltrators(uint16_t team) {
     return (total_share + 999) / 1000;
 }
 
-/* The submarines that the strikes of the team may take in all: those that the team has and those that the raw
- * materials of its complexes with a shipyard pay for, at a submarine's price there, less those that it keeps for
- * reconnaissance. The price is what the shipyard spends on the build at the team's build turns and at the rate of the
- * build, so it follows Cost research and the rate.
+/* Whether the team has a factory that builds the type.
  */
-static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, int32_t recon_submarines) {
-    const ResourceID builder_type = Builder_GetBuilderType(team, SUBMARNE);
-    const int32_t build_time = BuildMenu_GetTurnsToBuild(SUBMARNE, team);
+static bool TaskStealthManager_HasFactory(uint16_t team, ResourceID unit_type) {
+    const ResourceID builder_type = Builder_GetBuilderType(team, unit_type);
+
+    return builder_type != INVALID_ID && TaskMove::FindUnit(&UnitsManager_StationaryUnits, team, builder_type);
+}
+
+/* The submarines that the strikes of the team may take in all: those that the team has and those that the raw
+ * materials of its complexes with a shipyard pay for beyond the orders more urgent than the manager's, less those that
+ * it keeps for reconnaissance. The price is what the shipyard spends on the build at the team's build turns and at the
+ * rate of the build, so it follows Cost research and the rate.
+ */
+static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, uint16_t priority, int32_t recon_submarines) {
     const int32_t submarines = TaskStealthManager_CountLiveUnits(team, SUBMARNE);
-    std::vector<Complex*> complexes;
     int32_t paid_submarines = 0;
 
     AILOG(log, "Stealth manager: strike cap.");
 
-    if (builder_type != INVALID_ID) {
-        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-             ++it) {
-            if ((*it).team == team && (*it).GetUnitType() == builder_type && (*it).hits > 0 && (*it).GetComplex() &&
-                std::find(complexes.begin(), complexes.end(), (*it).GetComplex()) == complexes.end()) {
-                complexes.push_back((*it).GetComplex());
-            }
-        }
-    }
-
-    for (Complex* const complex : complexes) {
-        Cargo materials;
-        Cargo capacity;
-        int32_t turns;
-
-        complex->GetCargoInfo(materials, capacity);
-
-        const int32_t rate = TaskCreateUnit::GetBuildRate(materials.raw);
-        const int32_t price = std::max(BuildMenu_GetBuildCost(builder_type, build_time, rate, INT16_MAX, &turns), 1);
-
-        paid_submarines += materials.raw / price;
-
-        AILOG_LOG(log, "Complex {}: {} raw materials, {} for a submarine in {} turns at {}x.", complex->GetId(),
-                  materials.raw, price, turns, rate);
+    if (TaskStealthManager_HasFactory(team, SUBMARNE)) {
+        paid_submarines = TaskManager.CountPaidOrders(SUBMARNE, team, priority, false);
     }
 
     const int32_t result = std::max(submarines + paid_submarines - recon_submarines, 0);
@@ -261,14 +242,6 @@ static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, int32_t recon_subm
               paid_submarines, recon_submarines);
 
     return result;
-}
-
-/* Whether the team has a factory that builds the type.
- */
-static bool TaskStealthManager_HasFactory(uint16_t team, ResourceID unit_type) {
-    const ResourceID builder_type = Builder_GetBuilderType(team, unit_type);
-
-    return builder_type != INVALID_ID && TaskMove::FindUnit(&UnitsManager_StationaryUnits, team, builder_type);
 }
 
 /* The squared distance from the site to the nearest base of the team, zero when the team has no base.
@@ -752,7 +725,8 @@ void TaskStealthManager::BuildUnits(ResourceID unit_type, int32_t wanted_count) 
         (is_factory_requested || TaskStealthManager_HasFactory(m_team, unit_type)) && !IsOrderWaiting(unit_type) &&
         Task_EstimateTurnsTillMissionEnd() >
             UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_TURNS) &&
-        TaskStealthManager_CountUnits(m_team, unit_type) < wanted_count) {
+        TaskStealthManager_CountUnits(m_team, unit_type) < wanted_count &&
+        TaskManager.IsOrderPaid(unit_type, m_team, GetPriority())) {
         SmartPointer<TaskCreateUnit> create_unit_task(new (std::nothrow) TaskCreateUnit(
             unit_type, this, Point(ResourceManager_MapSize.x / 2, ResourceManager_MapSize.y / 2)));
 
@@ -876,8 +850,9 @@ void TaskStealthManager::BeginTurn() {
         RequestKills();
         PlanCaptures();
 
-        const int32_t strike_cap =
-            (opponent >= OPPONENT_TYPE_AVERAGE) ? TaskStealthManager_GetStrikeCap(m_team, recon_submarines) : 0;
+        const int32_t strike_cap = (opponent >= OPPONENT_TYPE_AVERAGE)
+                                       ? TaskStealthManager_GetStrikeCap(m_team, GetPriority(), recon_submarines)
+                                       : 0;
 
         PlanStrikes(strike_cap);
 

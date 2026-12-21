@@ -28,7 +28,8 @@ class TaskCreateUnit : public TaskCreate {
     Point site;
     uint8_t op_state;
 
-    void WaitForMaterials();
+    void StartBuild();
+    bool IsFuelFreed(UnitInfo& factory, bool is_start);
     bool IsUnitStillNeeded();
 
 public:
@@ -39,6 +40,7 @@ public:
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;
     uint8_t GetType() const;
+    bool IsNeeded();
 
     void AddUnit(UnitInfo& unit);
     void Init();
@@ -50,6 +52,16 @@ public:
 
     bool IsActivelyBuilding();
     bool HasCommittedToSite();
+
+    /* Whether the order, waiting for a factory, starts its build at the factory now: the complex holds the raw
+     * materials for the first turn and the fuel for the power, and a builder order leaves the team's raw reserve
+     * alone. A waiting order holds no factory.
+     */
+    bool IsStartable(UnitInfo& factory);
+
+    /* The order leaves the list: a build is cancelled and the factory goes back.
+     */
+    void Abort();
 
     /* The rate at which a factory of a computer builds while its complex holds the raw materials: 2x above a hundred
      * against an average or tougher opponent, otherwise 1x.

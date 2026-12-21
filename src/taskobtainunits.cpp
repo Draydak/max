@@ -23,7 +23,6 @@
 
 #include "access.hpp"
 #include "ailog.hpp"
-#include "builder.hpp"
 #include "task_manager.hpp"
 #include "taskcreateunit.hpp"
 #include "unit.hpp"
@@ -104,7 +103,7 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
                 }
 
             } else {
-                if (IsCandidate(unit->Get(), m_team, GetPriority(), mode)) {
+                if (IsCandidate(unit->Get(), m_team, GetPriority(), mode) && IsUnitTaken(*unit)) {
                     speed = Access_GetApproximateDistance(point.x - (*unit).grid_x, point.y - (*unit).grid_y);
 
                     if (selected_unit == nullptr || (best_speed > speed)) {
@@ -139,6 +138,16 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
 /* The site the units are wanted at.
  */
 Point TaskObtainUnits::GetSite() const { return point; }
+
+bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
+    bool result = true;
+
+    if (m_parent && m_parent->GetType() == TaskType_TaskCreateUnit && (unit.flags & STATIONARY)) {
+        result = dynamic_cast<TaskCreateUnit*>(m_parent.Get())->IsStartable(unit);
+    }
+
+    return result;
+}
 
 uint16_t TaskObtainUnits::GetPriority() const {
     uint16_t flags;
@@ -303,13 +312,10 @@ int32_t TaskObtainUnits::CountOrderedUnits(ResourceID unit_type) {
     return result;
 }
 
-/* Orders the units of the type that the request wants and has not ordered yet, as far as the team's factories take
- * more orders.
+/* Orders the units of the type that the request wants and has not ordered yet, as far as the materials pay for them.
  */
 void TaskObtainUnits::RequestUnits(ResourceID unit_type, uint16_t team, int32_t requested_amount, Point site) {
-    uint16_t task_priority = this->GetPriority();
-    uint16_t task_team = this->GetTeam();
-    auto& tasks = TaskManager.GetTaskList();
+    const uint16_t task_priority = GetPriority();
     const int32_t ordered_amount = CountOrderedUnits(unit_type);
 
     AILOG(log, "Task: Request {}, team {}, amount {}, requester {}, root {}.",
@@ -321,44 +327,10 @@ void TaskObtainUnits::RequestUnits(ResourceID unit_type, uint16_t team, int32_t 
         AILOG_LOG(log, "{} ordered already.", ordered_amount);
     }
 
-    if (ordered_amount < requested_amount &&
-        Task_EstimateTurnsTillMissionEnd() >=
-            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[task_team], unit_type)
-                ->GetAttribute(ATTRIB_TURNS)) {
-        uint32_t unit_counters[UNIT_END];
-        const auto builder_type = Builder_GetBuilderType(m_team, unit_type);
-        int64_t builder_count = 0;
-        int64_t buildable_count;
-        uint32_t unit_count = 0;
-
-        memset(unit_counters, 0, sizeof(unit_counters));
-
-        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
-            if ((*it).GetTeam() == this->GetTeam() && (*it).GetType() == TaskType_TaskCreateUnit) {
-                if ((*it).ComparePriority(task_priority + TASK_PRIORITY_OFFSET_CENSUS_SLACK) <= 0) {
-                    ++unit_counters[dynamic_cast<TaskCreateUnit*>(it->Get())->GetUnitType()];
-                }
-            }
-        }
-
-        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-             ++it) {
-            if ((*it).team == task_team && (*it).GetUnitType() == builder_type) {
-                ++builder_count;
-            }
-        }
-
-        for (const auto unit : Builder_GetBuildableUnits(m_team, builder_type)) {
-            unit_count += unit_counters[unit];
-        }
-
-        buildable_count = (builder_count * 2 + 1) - unit_count;
-
-        if (buildable_count > requested_amount - ordered_amount) {
-            buildable_count = requested_amount - ordered_amount;
-        }
-
-        for (int64_t i = 0; i < buildable_count; ++i) {
+    if (Task_EstimateTurnsTillMissionEnd() >=
+        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
+        for (int32_t i = ordered_amount;
+             i < requested_amount && TaskManager.IsOrderPaid(unit_type, team, task_priority); ++i) {
             SmartPointer<TaskCreateUnit> create_unit_task(new (std::nothrow) TaskCreateUnit(unit_type, this, site));
 
             TaskManager.AppendTask(*create_unit_task);
