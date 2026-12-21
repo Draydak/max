@@ -180,6 +180,7 @@ TaskAttack* Task_GetAttack(UnitInfo* unit);
 int32_t Task_GetWaitingCautionLevel(UnitInfo* unit, int32_t caution_level);
 void Task_RemindMoveFinished(UnitInfo* unit, bool priority = false);
 bool Task_IsReadyToTakeOrders(UnitInfo* unit);
+bool Task_ClearLayingState(UnitInfo& unit);
 void Task_RemoveMovementTasks(UnitInfo* unit);
 bool Task_ShouldReserveShot(UnitInfo* unit, Point site);
 bool Task_IsUnitDoomedToDestruction(UnitInfo* unit, int32_t caution_level);

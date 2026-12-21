@@ -170,6 +170,9 @@ void TaskManager::CheckComputerReactions() {
     }
 }
 
+/* A computer unit that can act retreats from danger. One that lays or lifts mines switches that off first, so that it
+ * lays or lifts none on its way, and is checked again once it can act.
+ */
 void TaskManager::CheckUnitReaction(UnitInfo& unit) {
     if (unit.hits > 0 && UnitsManager_TeamInfo[unit.team].team_type == TEAM_TYPE_COMPUTER) {
         if (TaskManager_IsReadyToReact(&unit)) {
@@ -179,7 +182,10 @@ void TaskManager::CheckUnitReaction(UnitInfo& unit) {
 
             unit.ChangeAiStateBits(UnitInfo::AI_STATE_RETREAT_REMINDER, false);
 
-            if (unit.GetTask()) {
+            if (Task_ClearLayingState(unit)) {
+                units_awaiting_reaction.PushBack(unit);
+
+            } else if (unit.GetTask()) {
                 Task_RetreatFromDanger(unit.GetTask(), &unit, Ai_DetermineCautionLevel(&unit));
 
             } else {

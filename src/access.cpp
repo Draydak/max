@@ -171,7 +171,7 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
                                     }
                                 }
 
-                                if ((unit_flags & STATIONARY) && unit_type != CNCT_4W &&
+                                if ((unit_flags & STATIONARY) && !Access_IsBuiltOverObstacles(unit_type) &&
                                     (((*it).GetUnitType() == BRIDGE) ||
                                      ((*it).GetUnitType() >= LRGRUBLE && (*it).GetUnitType() <= SMLCONES) ||
                                      (*it).GetUnitType() == LANDMINE || (*it).GetUnitType() == SEAMINE)) {

@@ -54,6 +54,11 @@ inline bool Access_IsBlockingStationaryUnit(const UnitInfo& unit, uint16_t team)
     }
 }
 
+/* Whether a stationary type is built over bridges, rubble, tape, slabs, cones and mines, which keep every other
+ * stationary type off their cells: only connectors, the links between the parts of a complex.
+ */
+inline bool Access_IsBuiltOverObstacles(ResourceID unit_type) { return unit_type == CNCT_4W; }
+
 bool Access_SetUnitDestination(int32_t grid_x, int32_t grid_y, int32_t target_grid_x, int32_t target_grid_y, bool mode);
 uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x, int32_t grid_y, uint32_t flags);
 bool Access_FindReachableSpotInt(ResourceID unit_type, UnitInfo* unit, int16_t* grid_x, int16_t* grid_y,

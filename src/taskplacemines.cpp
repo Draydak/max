@@ -253,61 +253,67 @@ void TaskPlaceMines::EndTurn() {
     }
 }
 
+/* A layer lays a mine on each cell of the plan that it reaches. Its laying ends before any other step, so that it lays
+ * no mines on its way.
+ */
 bool TaskPlaceMines::Execute(UnitInfo& unit) {
     bool result;
 
-    if (unit.speed > 0 && unit.IsReadyForOrders(this)) {
-        if (Task_RetreatFromDanger(this, &unit, CAUTION_LEVEL_AVOID_ALL_DAMAGE)) {
+    if (unit.IsReadyForOrders(this)) {
+        if (Task_ClearLayingState(unit)) {
             result = true;
 
-        } else if (unit.storage > 0) {
-            auto info_map = AiPlayer_Teams[m_team].GetInfoMap();
+        } else if (unit.speed > 0) {
+            if (Task_RetreatFromDanger(this, &unit, CAUTION_LEVEL_AVOID_ALL_DAMAGE)) {
+                result = true;
 
-            if (info_map) {
-                if (info_map[unit.grid_x][unit.grid_y] & INFO_MAP_MINE_FIELD) {
-                    if (GameManager_IsActiveTurn(m_team)) {
-                        UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE,
-                                                 ORDER_STATE_PLACING_MINES);
+            } else if (unit.storage > 0) {
+                auto info_map = AiPlayer_Teams[m_team].GetInfoMap();
 
-                        info_map[unit.grid_x][unit.grid_y] &= ~INFO_MAP_MINE_FIELD;
-                    }
+                if (info_map) {
+                    if (info_map[unit.grid_x][unit.grid_y] & INFO_MAP_MINE_FIELD) {
+                        if (GameManager_IsActiveTurn(m_team)) {
+                            UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE,
+                                                     ORDER_STATE_PLACING_MINES);
 
-                    result = true;
-
-                } else if (unit.GetLayingState() == 2) {
-                    UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
-
-                    result = true;
-
-                } else {
-                    Point site;
-
-                    if (FindSite(unit, info_map, site)) {
-                        SetSite(unit, site);
-
-                        SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(
-                            &unit, this, 0, CAUTION_LEVEL_AVOID_ALL_DAMAGE, site, &MoveFinishedCallback));
-
-                        TaskManager.AppendTask(*move_task);
+                            info_map[unit.grid_x][unit.grid_y] &= ~INFO_MAP_MINE_FIELD;
+                        }
 
                         result = true;
 
                     } else {
-                        result = false;
+                        Point site;
+
+                        if (FindSite(unit, info_map, site)) {
+                            SetSite(unit, site);
+
+                            SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(
+                                &unit, this, 0, CAUTION_LEVEL_AVOID_ALL_DAMAGE, site, &MoveFinishedCallback));
+
+                            TaskManager.AppendTask(*move_task);
+
+                            result = true;
+
+                        } else {
+                            result = false;
+                        }
                     }
+
+                } else {
+                    result = false;
                 }
 
             } else {
-                result = false;
+                SmartPointer<Task> get_materials_task(new (std::nothrow) TaskGetMaterials(
+                    this, &unit, unit.GetBaseValues()->GetAttribute(ATTRIB_STORAGE)));
+
+                TaskManager.AppendTask(*get_materials_task);
+
+                result = true;
             }
 
         } else {
-            SmartPointer<Task> get_materials_task(
-                new (std::nothrow) TaskGetMaterials(this, &unit, unit.GetBaseValues()->GetAttribute(ATTRIB_STORAGE)));
-
-            TaskManager.AppendTask(*get_materials_task);
-
-            result = true;
+            result = false;
         }
 
     } else {

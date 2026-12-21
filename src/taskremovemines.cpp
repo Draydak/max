@@ -43,13 +43,14 @@ std::string TaskRemoveMines::WriteStatusLog() const {
 
 uint8_t TaskRemoveMines::GetType() const { return TaskType_TaskRemoveMines; }
 
+/* A layer lifts the mine from its cell. Its laying or lifting ends before any other step, so that it lays or lifts no
+ * mines on its way, also when it comes from another task with its laying on.
+ */
 bool TaskRemoveMines::Execute(UnitInfo& unit_) {
     bool result;
 
     if (unit_.IsReadyForOrders(this)) {
-        if (unit_.GetLayingState() == 1) {
-            UnitsManager_SetNewOrder(&unit_, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
-
+        if (Task_ClearLayingState(unit_)) {
             result = true;
 
         } else {

@@ -207,6 +207,9 @@ void TaskCreateBuilding::ClearSite() {
     AiPlayer_Teams[m_team].ClearZone(&*zone);
 }
 
+/* Starts the build on the site. The team's mines and the rubble there are removed before the site is judged, so that
+ * what came after the planning does not end the order.
+ */
 void TaskCreateBuilding::BeginBuilding() {
     SmartObjectArray<ResourceID> build_list = builder->GetBuildList();
 
@@ -219,12 +222,13 @@ void TaskCreateBuilding::BeginBuilding() {
 
         if (Task_EstimateTurnsTillMissionEnd() >=
             UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
-            if (Access_IsAccessible(unit_type, m_team, site.x, site.y, AccessModifier_EnemySameClassBlocks)) {
-                if (IsWantedByParent()) {
-                    if (builder->GetTask() == this) {
-                        if (!RequestWaterPlatform()) {
-                            if (!RequestMineRemoval()) {
-                                if (!RequestRubbleRemoval()) {
+            if (IsWantedByParent()) {
+                if (builder->GetTask() == this) {
+                    if (!RequestMineRemoval()) {
+                        if (!RequestRubbleRemoval()) {
+                            if (Access_IsAccessible(unit_type, m_team, site.x, site.y,
+                                                    AccessModifier_EnemySameClassBlocks)) {
+                                if (!RequestWaterPlatform()) {
                                     if (!Ai_IsDangerousLocation(&*builder, site, CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE)) {
                                         if (CheckMaterials()) {
                                             if (GameManager_IsActiveTurn(m_team)) {
@@ -288,31 +292,31 @@ void TaskCreateBuilding::BeginBuilding() {
                                     }
 
                                 } else {
-                                    AILOG_LOG(log, "Location has rubble.");
+                                    AILOG_LOG(log, "Location needs a water platform.");
                                 }
 
                             } else {
-                                AILOG_LOG(log, "Location has a minefield.");
+                                AILOG_LOG(log, "Site blocked.");
+
+                                Abort();
                             }
 
                         } else {
-                            AILOG_LOG(log, "Location needs a water platform.");
+                            AILOG_LOG(log, "Location has rubble.");
                         }
 
                     } else {
-                        AILOG_LOG(log, "Builder currently under another tasks's control.");
-
-                        op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
+                        AILOG_LOG(log, "Location has a minefield.");
                     }
 
                 } else {
-                    AILOG_LOG(log, "Parent doesn't need units.");
+                    AILOG_LOG(log, "Builder currently under another tasks's control.");
 
-                    Abort();
+                    op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
                 }
 
             } else {
-                AILOG_LOG(log, "Site blocked.");
+                AILOG_LOG(log, "Parent doesn't need units.");
 
                 Abort();
             }
@@ -404,10 +408,13 @@ void TaskCreateBuilding::Finish() {
     TaskManager.RemoveTask(*this);
 }
 
+/* Asks for the removal of the team's mines on the site, unless the type is built over them. True while the site waits
+ * for the removal.
+ */
 bool TaskCreateBuilding::RequestMineRemoval() {
     bool result = false;
 
-    if (!GetSitePreparation()) {
+    if (!GetSitePreparation() && !Access_IsBuiltOverObstacles(unit_type)) {
         Rect bounds;
 
         GetBounds(&bounds);
@@ -449,8 +456,11 @@ bool TaskCreateBuilding::RequestMineRemoval() {
     return result;
 }
 
+/* Asks for the removal of the rubble on the site, unless the type is built over it. True while the site waits for the
+ * removal or for rubble that cannot be cleared now.
+ */
 bool TaskCreateBuilding::RequestRubbleRemoval() {
-    if (!GetSitePreparation()) {
+    if (!GetSitePreparation() && !Access_IsBuiltOverObstacles(unit_type)) {
         Rect bounds;
 
         GetBounds(&bounds);
@@ -903,22 +913,8 @@ bool TaskCreateBuilding::Execute(UnitInfo& unit) {
                             }
 
                         } else {
-                            int32_t minimum_distance;
+                            const int32_t minimum_distance = GetSitePreparation() ? 8 : 0;
                             Point line_distance;
-                            Task* site_preparation = GetSitePreparation();
-
-                            if (site_preparation) {
-                                // do we wait for rubble removal even though we want to build a connector?
-                                if (site_preparation->GetType() == TaskType_TaskRemoveRubble && unit_type == CNCT_4W) {
-                                    minimum_distance = 0;
-
-                                } else {
-                                    minimum_distance = 8;
-                                }
-
-                            } else {
-                                minimum_distance = 0;
-                            }
 
                             op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
 

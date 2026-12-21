@@ -140,6 +140,22 @@ bool Task_IsReadyToTakeOrders(UnitInfo* unit) {
     return result;
 }
 
+/* Switches off the placing or lifting of mines in every cell that the unit enters. False when both are off or the order
+ * system refuses.
+ */
+bool Task_ClearLayingState(UnitInfo& unit) {
+    bool result;
+
+    if (unit.GetLayingState() != 0) {
+        result = UnitsManager_SetNewOrder(&unit, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
+
+    } else {
+        result = false;
+    }
+
+    return result;
+}
+
 void Task_RemoveMovementTasks(UnitInfo* unit) {
     if (unit->GetOrder() != ORDER_IDLE || unit->hits <= 0) {
         for (auto it = unit->GetTasks().Begin(), it_end = unit->GetTasks().End(); it != it_end; ++it) {
