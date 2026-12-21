@@ -35,6 +35,16 @@ enum : uint8_t {
     STEALTH_OPERATION_STANDBY,
 };
 
+/* The supplies of a complex that a part of it cut off from the rest lacks.
+ */
+enum : uint8_t {
+    STEALTH_LACK_POWER = 0x01,
+    STEALTH_LACK_WORKERS = 0x02,
+    STEALTH_LACK_RAW = 0x04,
+    STEALTH_LACK_FUEL = 0x08,
+    STEALTH_LACK_GOLD = 0x10,
+};
+
 /* An operation of the stealth manager: an infiltrator or a submarine that watches a post unseen, an infiltrator that
  * is called in to capture an alien derelict, an infiltrator that disables or steals one target, submarines that strike
  * one target on water in a single volley and scatter, or a personnel carrier that waits unseen for its passengers and
@@ -179,6 +189,15 @@ class TaskStealthOperation : public Task {
     bool Stage(UnitInfo& unit);
 
 public:
+    /* The buildings that the loss of a connector cuts off from a supply that they need and that only the rest of the
+     * complex makes, their build turns and the supplies that they lack.
+     */
+    struct Cut {
+        int32_t buildings{0};
+        int32_t turns{0};
+        uint8_t lacks{0};
+    };
+
     TaskStealthOperation(Task* manager, uint8_t operation, SpottedUnit* target);
     ~TaskStealthOperation();
 
@@ -205,9 +224,14 @@ public:
 
     /* Whether submarines of the team strike the target: an enemy ship, or a building on water, that few submarines
      * destroy in one volley and that no other enemy able to fight or detect submarines can reach after the volley. A
-     * unit that also moves on land leaves the water before the volley.
+     * connector counts only where its loss cuts buildings off from a supply. A unit that also moves on land leaves the
+     * water before the volley.
      */
     static bool IsStrikeTarget(uint16_t team, const SpottedUnit& target);
+
+    /* What the loss of the connector cuts off, as far as the records of the team show its complex.
+     */
+    static Cut GetConnectorCut(uint16_t team, const SpottedUnit& connector);
 
     uint8_t GetOperation() const;
     SpottedUnit* GetTarget() const;

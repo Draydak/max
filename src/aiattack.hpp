@@ -36,6 +36,13 @@ bool AiAttack_ChooseSiteForAttacker(UnitInfo* unit, Point target, Point* site, i
 int32_t AiAttack_GetReach(UnitInfo* unit);
 int32_t AiAttack_GetReach(UnitValues* values);
 bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team);
+
+/* The danger of the target to the team: the damage that it can deal in one turn to the team's units and buildings
+ * within its speed plus its range, for each one that it can attack and find its shots times its damage, up to the hits
+ * of that one, summed. Ground cover does not count.
+ */
+int32_t AiAttack_GetDanger(const SpottedUnit& target, uint16_t team);
+
 bool AiAttack_IsValidSabotageTarget(UnitInfo* unit, const SpottedUnit& target);
 
 /* The infiltrator's chance against the target: the one its cursor shows for a target in sight, otherwise the chance

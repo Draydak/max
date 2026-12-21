@@ -25,6 +25,8 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <iterator>
+#include <string>
 #include <vector>
 
 #include "access.hpp"
@@ -59,15 +61,56 @@ struct TaskStealthManager_StrikeForce {
     std::vector<Point> shipyards;
 };
 
-/* A target that a strike may take, the submarines that it takes, their share of the effort against it and whether it
- * hunts submarines.
+/* A target that a strike may take, the submarines that it takes, its danger to the team and its worth: its build
+ * turns, or for a connector those of the buildings that its loss cuts off.
  */
 struct TaskStealthManager_StrikeTarget {
     SpottedUnit* target;
     int32_t size;
-    int32_t share;
-    bool is_hunter;
+    int32_t danger;
+    int32_t worth;
 };
+
+/* Whether the target at the distance ranks before the other target at its distance: the more dangerous first, then
+ * the one of more worth, then the nearer.
+ */
+static bool TaskStealthManager_IsRankedBefore(const TaskStealthManager_StrikeTarget& target, int32_t distance,
+                                              const TaskStealthManager_StrikeTarget& other, int32_t other_distance) {
+    bool result;
+
+    if (target.danger != other.danger) {
+        result = target.danger > other.danger;
+
+    } else if (target.worth != other.worth) {
+        result = target.worth > other.worth;
+
+    } else {
+        result = distance < other_distance;
+    }
+
+    return result;
+}
+
+#if !defined(NDEBUG)
+/* The supplies that a cut part lacks, for the AI log.
+ */
+static std::string TaskStealthManager_GetLacksName(uint8_t lacks) {
+    static constexpr const char* names[] = {"power", "workers", "raw material", "fuel", "gold"};
+    std::string result;
+
+    for (size_t i = 0; i < std::size(names); ++i) {
+        if (lacks & (1 << i)) {
+            if (!result.empty()) {
+                result += ", ";
+            }
+
+            result += names[i];
+        }
+    }
+
+    return result;
+}
+#endif /* !defined(NDEBUG) */
 
 /* The enemy bases that the team knows for each infiltrator that it keeps.
  */
@@ -431,7 +474,6 @@ void TaskStealthManager::PlanStrikes() {
             TaskStealthManager_StrikeTurns;
         SmartList<SpottedUnit>& records = player.GetSpottedUnits();
         std::vector<TaskStealthManager_StrikeTarget> targets;
-        std::vector<int32_t> shares(UNIT_END, -1);
         TaskStealthManager_StrikeForce force;
         bool is_waiting = false;
         size_t best_index;
@@ -442,18 +484,14 @@ void TaskStealthManager::PlanStrikes() {
 
         for (auto it = records.Begin(), it_end = records.End(); it != it_end; ++it) {
             if (!IsTargeted(*it) && !IsUnreachable(*it) && TaskStealthOperation::IsStrikeTarget(m_team, *it)) {
-                const ResourceID unit_type = (*it).GetUnitType();
                 TaskStealthManager_StrikeTarget target;
-
-                if (shares[unit_type] < 0) {
-                    shares[unit_type] = player.GetCounterShare(SUBMARNE, unit_type);
-                }
 
                 target.target = it->Get();
                 target.size = TaskStealthOperation::GetStrikeSize(m_team, *it);
-                target.share = shares[unit_type];
-                target.is_hunter =
-                    Access_IsStealthSeaDetector(unit_type) && Access_IsValidAttackTargetType(unit_type, SUBMARNE);
+                target.danger = AiAttack_GetDanger(*it, m_team);
+                target.worth = ((*it).GetUnitFlags() & CONNECTOR_UNIT)
+                                   ? TaskStealthOperation::GetConnectorCut(m_team, *it).turns
+                                   : (*it).GetValues()->GetAttribute(ATTRIB_TURNS);
 
                 targets.push_back(target);
             }
@@ -474,10 +512,8 @@ void TaskStealthManager::PlanStrikes() {
                         force, target.target->GetLastPosition(), target.size, !is_waiting);
 
                     if (distance <= reach * reach &&
-                        (best_index == targets.size() || (target.is_hunter && !targets[best_index].is_hunter) ||
-                         (target.is_hunter == targets[best_index].is_hunter &&
-                          (target.share > targets[best_index].share ||
-                           (target.share == targets[best_index].share && distance < best_distance))))) {
+                        (best_index == targets.size() ||
+                         TaskStealthManager_IsRankedBefore(target, distance, targets[best_index], best_distance))) {
                         best_index = i;
                         best_distance = distance;
                     }
@@ -489,12 +525,22 @@ void TaskStealthManager::PlanStrikes() {
                 const int32_t size = targets[best_index].size;
 
                 AILOG(log,
-                      "Stealth manager: strike {} at [{},{}], party {}, spares {}, shots per submarine {}, its "
-                      "submarines within {} cells.",
+                      "Stealth manager: strike {} at [{},{}], danger {}, worth {}, party {}, spares {}, shots per "
+                      "submarine {}, its submarines within {} cells.",
                       ResourceManager_GetUnit(best_target->GetUnitType()).GetSingularName().data(),
-                      best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1, size,
+                      best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1,
+                      targets[best_index].danger, targets[best_index].worth, size,
                       size - TaskStealthOperation::GetVolleySize(m_team, *best_target),
                       TaskStealthOperation::GetStrikerShots(m_team), static_cast<int32_t>(std::sqrt(best_distance)));
+
+#if !defined(NDEBUG)
+                if (best_target->GetUnitFlags() & CONNECTOR_UNIT) {
+                    const TaskStealthOperation::Cut cut = TaskStealthOperation::GetConnectorCut(m_team, *best_target);
+
+                    AILOG_LOG(log, "Its loss cuts off {} buildings of {} build turns from {}.", cut.buildings,
+                              cut.turns, TaskStealthManager_GetLacksName(cut.lacks));
+                }
+#endif /* !defined(NDEBUG) */
 
                 StartOperation(STEALTH_OPERATION_STRIKE, best_target, nullptr);
 

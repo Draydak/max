@@ -344,6 +344,51 @@ bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team) {
     return result;
 }
 
+/* Whether a unit of the type and team finds the unit: a unit that is not stealthy, one that the team has found, and one
+ * whose stealth the type detects.
+ */
+static bool AiAttack_IsFoundBy(UnitInfo& unit, ResourceID unit_type, uint16_t team) {
+    return !unit.IsStealthy() || unit.IsDetectedByTeam(team) ||
+           (Access_IsStealthSeaDetector(unit_type) && UnitsManager_IsUnitUnderWater(&unit)) ||
+           (Access_IsStealthLandDetector(unit_type) && unit.GetUnitType() == COMMANDO);
+}
+
+int32_t AiAttack_GetDanger(const SpottedUnit& target, uint16_t team) {
+    SmartList<UnitInfo>* const lists[] = {&UnitsManager_MobileLandSeaUnits, &UnitsManager_MobileAirUnits,
+                                          &UnitsManager_StationaryUnits};
+    UnitValues* const values = target.GetValues();
+    const ResourceID target_type = target.GetUnitType();
+    const uint16_t target_team = target.GetUnitTeam();
+    int32_t result = 0;
+
+    if (target_team != PLAYER_TEAM_ALIEN && values->GetAttribute(ATTRIB_ATTACK) > 0) {
+        const uint32_t flags = target.GetUnitFlags();
+        const uint32_t attack_flags = (flags & MOBILE_AIR_UNIT) ? (flags | HOVERING) : flags;
+        const int32_t reach = values->GetAttribute(ATTRIB_SPEED) + values->GetAttribute(ATTRIB_RANGE);
+        const int32_t rounds = values->GetAttribute(ATTRIB_ROUNDS);
+        const Point position = target.GetLastPosition();
+
+        for (auto units : lists) {
+            for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
+                UnitInfo& unit = *it;
+
+                if (unit.team == team && unit.hits > 0 && unit.GetOrder() != ORDER_IDLE &&
+                    Access_GetSquaredDistance(&unit, position) <= reach * reach &&
+                    Access_IsValidAttackTarget(target_type, attack_flags, unit.GetUnitType(), unit.flags,
+                                               Point(unit.grid_x, unit.grid_y)) &&
+                    AiAttack_IsFoundBy(unit, target_type, target_team)) {
+                    const int32_t damage =
+                        UnitsManager_GetAttackDamage(target_type, values, unit.GetUnitType(), unit.GetBaseValues(), 0);
+
+                    result += std::min(rounds * damage, static_cast<int32_t>(unit.hits));
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
 bool AiAttack_IsValidSabotageTarget(UnitInfo* unit, const SpottedUnit& target) {
     const uint32_t target_flags = target.GetUnitFlags();
     bool result;

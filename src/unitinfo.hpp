@@ -55,6 +55,12 @@ struct PopupButtons {
 
 class UnitInfoGroup;
 
+/* Whether a unit with the flags joins a complex: connectors, buildings and standalone units, but no ground cover.
+ */
+[[nodiscard]] constexpr bool UnitInfo_IsComplexMemberType(uint32_t flags) noexcept {
+    return (flags & (CONNECTOR_UNIT | BUILDING | STANDALONE)) && !(flags & GROUND_COVER);
+}
+
 class UnitInfo : public FileObject {
 private:
     Complex* CreateComplex(uint16_t team);
@@ -285,9 +291,7 @@ public:
     uint32_t GetId() const;
 
     // connectors, buildings and standalone units that are not ground cover belong to a complex
-    [[nodiscard]] bool IsComplexMember() const noexcept {
-        return (flags & (CONNECTOR_UNIT | BUILDING | STANDALONE)) && !(flags & GROUND_COVER) && id != NO_ID;
-    }
+    [[nodiscard]] bool IsComplexMember() const noexcept { return UnitInfo_IsComplexMemberType(flags) && id != NO_ID; }
 
     // the orders that move a unit along its path
     [[nodiscard]] bool HasMoveOrder() const noexcept {

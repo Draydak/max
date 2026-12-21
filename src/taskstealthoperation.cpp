@@ -23,12 +23,14 @@
 
 #include <algorithm>
 #include <format>
+#include <utility>
 
 #include "access.hpp"
 #include "ai.hpp"
 #include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
+#include "cargo.hpp"
 #include "game_manager.hpp"
 #include "path.hpp"
 #include "resource_manager.hpp"
@@ -86,6 +88,103 @@ struct TaskStealthOperation_PostCenter {
     Point center;
     int32_t radius;
 };
+
+/* The records of a team's complex members that the team knows: the members, the cells that they cover as sorted map
+ * offsets with the member on each, the part of each member, -1 for none yet, and the members whose neighbors wait to
+ * join their part.
+ */
+struct TaskStealthOperation_ComplexMap {
+    std::vector<SpottedUnit*> members;
+    std::vector<std::pair<int32_t, int32_t>> cells;
+    std::vector<int32_t> parts;
+    std::vector<int32_t> queue;
+};
+
+/* The supplies that a complex member of the type makes. A mining station counts as one that makes every material.
+ */
+static uint8_t TaskStealthOperation_GetSupplies(ResourceID unit_type) {
+    uint8_t result = 0;
+
+    if (Cargo_GetPowerConsumptionRate(unit_type) < 0) {
+        result |= STEALTH_LACK_POWER;
+    }
+
+    if (Cargo_GetLifeConsumptionRate(unit_type) < 0) {
+        result |= STEALTH_LACK_WORKERS;
+    }
+
+    if (unit_type == MININGST) {
+        result |= STEALTH_LACK_RAW | STEALTH_LACK_FUEL | STEALTH_LACK_GOLD;
+    }
+
+    return result;
+}
+
+/* The supplies that a complex member of the type needs.
+ */
+static uint8_t TaskStealthOperation_GetNeeds(ResourceID unit_type) {
+    uint8_t result = 0;
+
+    if (Cargo_GetPowerConsumptionRate(unit_type) > 0) {
+        result |= STEALTH_LACK_POWER;
+    }
+
+    if (Cargo_GetLifeConsumptionRate(unit_type) > 0) {
+        result |= STEALTH_LACK_WORKERS;
+    }
+
+    if (Cargo_GetRawConsumptionRate(unit_type, 1) > 0) {
+        result |= STEALTH_LACK_RAW;
+    }
+
+    if (Cargo_GetFuelConsumptionRate(unit_type) > 0) {
+        result |= STEALTH_LACK_FUEL;
+    }
+
+    if (Cargo_GetGoldConsumptionRate(unit_type) > 0) {
+        result |= STEALTH_LACK_GOLD;
+    }
+
+    return result;
+}
+
+/* Gives the part to the members on the cell that have none yet and queues them.
+ */
+static void TaskStealthOperation_JoinPart(TaskStealthOperation_ComplexMap& map, int32_t grid_x, int32_t grid_y,
+                                          int32_t part) {
+    if (grid_x >= 0 && grid_x < ResourceManager_MapSize.x && grid_y >= 0 && grid_y < ResourceManager_MapSize.y) {
+        const int32_t offset = grid_y * ResourceManager_MapSize.x + grid_x;
+
+        for (auto it = std::lower_bound(map.cells.begin(), map.cells.end(), std::make_pair(offset, -1));
+             it != map.cells.end() && it->first == offset; ++it) {
+            if (map.parts[it->second] < 0) {
+                map.parts[it->second] = part;
+                map.queue.push_back(it->second);
+            }
+        }
+    }
+}
+
+/* Gives the part to every member linked side by side to a queued member, and to theirs in turn.
+ */
+static void TaskStealthOperation_SpreadPart(TaskStealthOperation_ComplexMap& map, int32_t part) {
+    while (!map.queue.empty()) {
+        Rect bounds;
+
+        map.members[map.queue.back()]->GetLastBounds(&bounds);
+        map.queue.pop_back();
+
+        for (int32_t grid_x = bounds.ulx; grid_x < bounds.lrx; ++grid_x) {
+            TaskStealthOperation_JoinPart(map, grid_x, bounds.uly - 1, part);
+            TaskStealthOperation_JoinPart(map, grid_x, bounds.lry, part);
+        }
+
+        for (int32_t grid_y = bounds.uly; grid_y < bounds.lry; ++grid_y) {
+            TaskStealthOperation_JoinPart(map, bounds.ulx - 1, grid_y, part);
+            TaskStealthOperation_JoinPart(map, bounds.lrx, grid_y, part);
+        }
+    }
+}
 
 static uint16_t TaskStealthOperation_GetPriority(uint8_t operation) {
     uint16_t result;
@@ -425,6 +524,82 @@ bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& targ
                 const int32_t reach = AiAttack_GetReach((*it).GetValues()) + strike_reach;
 
                 result = Access_GetSquaredDistance(position, (*it).GetLastPosition()) > reach * reach;
+            }
+        }
+
+        if (result && (target.GetUnitFlags() & CONNECTOR_UNIT)) {
+            result = GetConnectorCut(team, target).buildings > 0;
+        }
+    }
+
+    return result;
+}
+
+TaskStealthOperation::Cut TaskStealthOperation::GetConnectorCut(uint16_t team, const SpottedUnit& connector) {
+    SmartList<SpottedUnit>& records = AiPlayer_Teams[team].GetSpottedUnits();
+    const uint16_t owner = connector.GetUnitTeam();
+    const Point position = connector.GetLastPosition();
+    const Point neighbors[] = {Point(position.x, position.y - 1), Point(position.x + 1, position.y),
+                               Point(position.x, position.y + 1), Point(position.x - 1, position.y)};
+    TaskStealthOperation_ComplexMap map;
+    int32_t part_count = 0;
+    Cut result;
+
+    for (auto it = records.Begin(), it_end = records.End(); it != it_end; ++it) {
+        if (it->Get() != &connector && (*it).GetUnitTeam() == owner && (*it).GetHits() > 0 && !(*it).IsArea() &&
+            UnitInfo_IsComplexMemberType((*it).GetUnitFlags())) {
+            Rect bounds;
+
+            (*it).GetLastBounds(&bounds);
+
+            for (int32_t grid_y = bounds.uly; grid_y < bounds.lry; ++grid_y) {
+                for (int32_t grid_x = bounds.ulx; grid_x < bounds.lrx; ++grid_x) {
+                    map.cells.emplace_back(grid_y * ResourceManager_MapSize.x + grid_x,
+                                           static_cast<int32_t>(map.members.size()));
+                }
+            }
+
+            map.members.push_back(it->Get());
+        }
+    }
+
+    std::sort(map.cells.begin(), map.cells.end());
+    map.parts.assign(map.members.size(), -1);
+
+    for (const Point& neighbor : neighbors) {
+        TaskStealthOperation_JoinPart(map, neighbor.x, neighbor.y, part_count);
+
+        if (!map.queue.empty()) {
+            TaskStealthOperation_SpreadPart(map, part_count);
+
+            ++part_count;
+        }
+    }
+
+    if (part_count > 1) {
+        std::vector<uint8_t> supplies(part_count, 0);
+        uint8_t complex_supplies = 0;
+
+        for (size_t i = 0; i < map.members.size(); ++i) {
+            if (map.parts[i] >= 0) {
+                supplies[map.parts[i]] |= TaskStealthOperation_GetSupplies(map.members[i]->GetUnitType());
+            }
+        }
+
+        for (const uint8_t part_supplies : supplies) {
+            complex_supplies |= part_supplies;
+        }
+
+        for (size_t i = 0; i < map.members.size(); ++i) {
+            if (map.parts[i] >= 0) {
+                const uint8_t lacks = TaskStealthOperation_GetNeeds(map.members[i]->GetUnitType()) &
+                                      ~supplies[map.parts[i]] & complex_supplies;
+
+                if (lacks) {
+                    ++result.buildings;
+                    result.turns += map.members[i]->GetValues()->GetAttribute(ATTRIB_TURNS);
+                    result.lacks |= lacks;
+                }
             }
         }
     }
