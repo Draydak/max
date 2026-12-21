@@ -940,7 +940,7 @@ bool TaskStealthOperation::PlanVolley() {
     std::vector<Striker> planned;
     std::vector<Point> claimed_sites;
     int32_t damage = 0;
-    int32_t shot_count = 0;
+    [[maybe_unused]] int32_t shot_count = 0;
     bool result = false;
 
     if (target->IsVisible()) {

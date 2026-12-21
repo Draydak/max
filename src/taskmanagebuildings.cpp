@@ -2613,7 +2613,7 @@ void TaskManageBuildings::PlanRefineries() {
 
         for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && balance.urgent < urgent_refineries; ++it) {
             if ((*it).GetUnitType() == COMMTWR && (*it).GetPriority() > TASK_PRIORITY_BUILDING_MEDIUM) {
-                const Point site = (*it).DeterminePosition();
+                [[maybe_unused]] const Point site = (*it).DeterminePosition();
 
                 AILOG_LOG(log, "Gold is lost, refinery at [{},{}]: priority {:#x} to {:#x}.", site.x + 1, site.y + 1,
                           (*it).GetPriority(), static_cast<uint16_t>(TASK_PRIORITY_BUILDING_MEDIUM));
@@ -4230,7 +4230,7 @@ void TaskManageBuildings::OpenShutFactories() {
             }
 
             if (!is_raised && best_task) {
-                const Point site = best_task->DeterminePosition();
+                [[maybe_unused]] const Point site = best_task->DeterminePosition();
 
                 AILOG(log, "{} at [{},{}] has no exit, bridge at [{},{}]: priority {:#x} to {:#x}.",
                       ResourceManager_GetUnit((*it).GetUnitType()).GetSingularName().data(), bounds.ulx + 1,

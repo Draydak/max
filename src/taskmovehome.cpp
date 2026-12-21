@@ -313,7 +313,7 @@ int32_t TaskMoveHome::MoveToRally(TaskAttackReserve& reserve) {
         const bool is_safe = !Ai_IsDangerousLocation(&*unit, position, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
         Point destination = position;
         int32_t index = -1;
-        bool is_inside = false;
+        [[maybe_unused]] bool is_inside = false;
 
         free_cells.Init(&*unit, AccessModifier_SameClassBlocks, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
         free_cells(position.x, position.y) = is_safe ? 1 : 0;
