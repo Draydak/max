@@ -21,6 +21,8 @@
 
 #include "buildmenu.hpp"
 
+#include <algorithm>
+
 #include "abstractmenu.hpp"
 #include "builder.hpp"
 #include "cargo.hpp"
@@ -791,6 +793,27 @@ int32_t BuildMenu_GetMaxPossibleBuildRate(ResourceID unit_type, int32_t build_ti
 
     } else {
         result = rate_1x;
+    }
+
+    return result;
+}
+
+int32_t BuildMenu_GetBuildCost(ResourceID builder_type, int32_t build_time, int32_t build_rate, int32_t storage,
+                               int32_t* turns_to_build) {
+    int32_t result = 0;
+
+    *turns_to_build = 0;
+
+    while (build_time > 0) {
+        build_rate = std::min(build_rate, BuildMenu_GetMaxPossibleBuildRate(builder_type, build_time, storage));
+
+        result += Cargo_GetRawConsumptionRate(builder_type, build_rate);
+
+        ++*turns_to_build;
+
+        storage -= Cargo_GetRawConsumptionRate(builder_type, build_rate);
+
+        build_time -= build_rate;
     }
 
     return result;

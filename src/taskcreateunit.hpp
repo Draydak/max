@@ -50,6 +50,11 @@ public:
 
     bool IsActivelyBuilding();
     bool HasCommittedToSite();
+
+    /* The rate at which a factory of a computer builds while its complex holds the raw materials: 2x above a hundred
+     * against an average or tougher opponent, otherwise 1x.
+     */
+    static int32_t GetBuildRate(int32_t raw_materials);
 };
 
 #endif /* TASKCREATEUNIT_HPP */

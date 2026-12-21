@@ -192,6 +192,16 @@ void TaskCreateUnit::EventZoneCleared(Zone* zone, bool status) {}
 
 bool TaskCreateUnit::IsActivelyBuilding() { return op_state >= CREATE_UNIT_STATE_BUILDING; }
 
+int32_t TaskCreateUnit::GetBuildRate(int32_t raw_materials) {
+    int32_t result = 1;
+
+    if (raw_materials > 100 && ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
+        result = 2;
+    }
+
+    return result;
+}
+
 void TaskCreateUnit::WaitForMaterials() {
     SDL_assert(op_state == CREATE_UNIT_STATE_WAITING_FOR_MATERIALS);
 
@@ -302,13 +312,7 @@ void TaskCreateUnit::WaitForMaterials() {
 
                 op_state = CREATE_UNIT_STATE_BUILDING;
 
-                if (materials.raw > 100 &&
-                    ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
-                    builder->SetBuildRate(2);
-
-                } else {
-                    builder->SetBuildRate(1);
-                }
+                builder->SetBuildRate(GetBuildRate(materials.raw));
 
                 build_list.PushBack(&unit_type);
 

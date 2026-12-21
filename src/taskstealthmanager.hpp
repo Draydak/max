@@ -29,8 +29,9 @@
 /* The planner of the stealth units of a team: infiltrators, submarines and personnel carriers. Each unit serves one
  * operation. The planner starts captures of alien units, sabotage near infiltrators and against the enemy units that
  * infiltrators counter, and submarine strikes, has the enemies attacked that could find its hidden units, and has the
- * stealth units built that the team lacks: a reconnaissance quota, and the units that the weight tables of the team's
- * strategy set against the armed enemy units it knows.
+ * stealth units built that the team lacks: a reconnaissance quota, the submarines of the strikes that it plans within
+ * what the team can pay for, and the infiltrators that the weight tables of the team's strategy set against the armed
+ * enemy units it knows.
  */
 class TaskStealthManager : public Task {
     /* A target that an operation gave up on as its unit found no way there, and the turn it gave up.
@@ -73,11 +74,15 @@ class TaskStealthManager : public Task {
      */
     void PlanCaptures();
 
-    /* Starts submarine strikes against targets on water, enemy corvettes first, then the targets that submarines
-     * counter most, then the nearest: as many as the submarines that no strike holds fill, and one that waits for
-     * submarines still to be built.
+    /* Starts submarine strikes against targets on water, the more dangerous first, then those of more worth, then the
+     * nearest, each with its whole party while the parties of all strikes stay within the cap: as many as the
+     * submarines that no strike holds fill, and one that waits for submarines still to be built.
      */
-    void PlanStrikes();
+    void PlanStrikes(int32_t cap);
+
+    /* The submarines that the parties of the planner's strikes take in all.
+     */
+    int32_t CountStrikeSubmarines() const;
 
     /* Sends the infiltrators on reconnaissance beyond the quota after the armed enemy units that infiltrators counter
      * within four turns of their speed, the targets nearest to the team's bases first.

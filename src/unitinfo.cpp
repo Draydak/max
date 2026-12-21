@@ -3649,7 +3649,6 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
 }
 
 int32_t UnitInfo::GetTurnsToBuild(ResourceID unit_type, int32_t build_speed_multiplier, int32_t* turns_to_build) {
-    int32_t result;
     int32_t turns;
     int32_t local_storage;
 
@@ -3667,24 +3666,7 @@ int32_t UnitInfo::GetTurnsToBuild(ResourceID unit_type, int32_t build_speed_mult
         local_storage = INT16_MAX;
     }
 
-    *turns_to_build = 0;
-    result = 0;
-
-    while (turns > 0) {
-        int32_t build_speed_limit = BuildMenu_GetMaxPossibleBuildRate(this->unit_type, turns, local_storage);
-
-        build_speed_multiplier = std::min(build_speed_multiplier, build_speed_limit);
-
-        result += Cargo_GetRawConsumptionRate(this->unit_type, build_speed_multiplier);
-
-        ++*turns_to_build;
-
-        local_storage -= Cargo_GetRawConsumptionRate(this->unit_type, build_speed_multiplier);
-
-        turns -= build_speed_multiplier;
-    }
-
-    return result;
+    return BuildMenu_GetBuildCost(this->unit_type, turns, build_speed_multiplier, local_storage, turns_to_build);
 }
 
 void UnitInfo::SetBuildRate(int32_t value) { build_rate = value; }
