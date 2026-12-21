@@ -661,6 +661,12 @@ bool TaskStealthManager::StartSabotage(UnitInfo& unit) {
     return result;
 }
 
+bool TaskStealthManager::IsReconUnitType(uint16_t team, ResourceID unit_type) {
+    UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], unit_type);
+
+    return UnitInfo_IsStealthUnitType(unit_type) && values->GetAttribute(ATTRIB_STORAGE) == 0;
+}
+
 bool TaskStealthManager::IsUnitUsable(UnitInfo& unit) { return UnitInfo_IsStealthUnitType(unit.GetUnitType()); }
 
 std::string TaskStealthManager::WriteStatusLog() const {
@@ -673,8 +679,8 @@ bool TaskStealthManager::IsEndTurnNeeded() { return false; }
 
 void TaskStealthManager::AddUnit(UnitInfo& unit) {
     if (IsUnitUsable(unit)) {
-        const uint8_t operation = (unit.GetBaseValues()->GetAttribute(ATTRIB_STORAGE) > 0) ? STEALTH_OPERATION_STANDBY
-                                                                                           : STEALTH_OPERATION_RECON;
+        const uint8_t operation =
+            IsReconUnitType(m_team, unit.GetUnitType()) ? STEALTH_OPERATION_RECON : STEALTH_OPERATION_STANDBY;
 
         StartOperation(operation, nullptr, &unit);
     }

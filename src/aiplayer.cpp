@@ -1241,12 +1241,37 @@ void AiPlayer::RollTeamMissionSupplies(int32_t clan) {
     ChooseInitialUpgrades(mission_supplies->team_gold);
 }
 
+/* Adds the upgrade of the attribute of the type to the orders, unless they hold it already.
+ */
+static void AiPlayer_AddBuildOrderOnce(SmartObjectArray<BuildOrder>& build_orders, ResourceID unit_type,
+                                       int32_t attribute) {
+    bool is_listed = false;
+
+    for (uint32_t i = 0; i < build_orders.GetCount() && !is_listed; ++i) {
+        is_listed = build_orders[i]->unit_type == unit_type && build_orders[i]->primary_attribute == attribute;
+    }
+
+    if (!is_listed) {
+        BuildOrder order(attribute, unit_type);
+
+        build_orders.PushBack(&order);
+    }
+}
+
+/* Adds the upgrade of the attribute of the type to the orders when the team can build the type. A covert
+ * reconnaissance type gets Scan and Speed side by side, so that the orders weigh the two by their cost: its scan keeps
+ * it out of sight, and hit and hide spends its speed.
+ */
 void AiPlayer::AddBuildOrder(SmartObjectArray<BuildOrder>* build_orders, uint16_t team, ResourceID unit_type,
                              int32_t attribute) {
     if (Builder_IsBuildable(team, unit_type)) {
-        BuildOrder order(attribute, unit_type);
+        AiPlayer_AddBuildOrderOnce(*build_orders, unit_type, attribute);
 
-        (*build_orders).PushBack(&order);
+        if ((attribute == ATTRIB_SCAN || attribute == ATTRIB_SPEED) &&
+            TaskStealthManager::IsReconUnitType(team, unit_type)) {
+            AiPlayer_AddBuildOrderOnce(*build_orders, unit_type,
+                                       (attribute == ATTRIB_SCAN) ? ATTRIB_SPEED : ATTRIB_SCAN);
+        }
     }
 }
 
@@ -1506,7 +1531,8 @@ SmartObjectArray<BuildOrder> AiPlayer::ChooseStrategicBuildOrders(bool mode) {
 }
 
 /* The scan upgrades that come before all others: for the recon types and radars that known enemies outrange, and for
- * infiltrators and submarines whose scan known detectors match. The team must build, or own, units of the type.
+ * infiltrators and submarines whose scan known detectors match, with their speed beside it. The team must build, or
+ * own, units of the type.
  */
 SmartObjectArray<BuildOrder> AiPlayer::ChooseScanBuildOrders() {
     SmartObjectArray<BuildOrder> build_orders;
@@ -4526,14 +4552,16 @@ void AiPlayer::BuyUpgrades() {
         const int32_t income = GetGoldIncome();
 
         if (upgrade_cost <= gold + income * ScanSavingTurns) {
-            AILOG(log, "Upgrade: gold kept for {} scan, {} of {} gold, {} a turn.",
-                  ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(), gold, upgrade_cost, income);
+            AILOG(log, "Upgrade: gold kept for {} {}, {} of {} gold, {} a turn.",
+                  ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(),
+                  AiPlayer_GetAttributeName(build_order.primary_attribute), gold, upgrade_cost, income);
 
             is_gold_kept = true;
 
         } else {
-            AILOG(log, "Upgrade: {} scan out of reach, {} of {} gold, {} a turn.",
-                  ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(), gold, upgrade_cost, income);
+            AILOG(log, "Upgrade: {} {} out of reach, {} of {} gold, {} a turn.",
+                  ResourceManager_GetUnit(build_order.unit_type).GetSingularName().data(),
+                  AiPlayer_GetAttributeName(build_order.primary_attribute), gold, upgrade_cost, income);
         }
     }
 

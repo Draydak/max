@@ -107,6 +107,11 @@ public:
      */
     static bool IsCaptureTarget(const SpottedUnit& target);
 
+    /* Whether the team sends units of the type on reconnaissance, the covert reconnaissance units: the stealth types
+     * that carry nothing, today submarines and infiltrators. A stealth carrier stands by for passengers instead.
+     */
+    static bool IsReconUnitType(uint16_t team, ResourceID unit_type);
+
     /* Starts a sabotage of the infiltrator against the target within its reach for two turns that pays best and is
      * worth the risk, a disabled target first; false when there is none.
      */
