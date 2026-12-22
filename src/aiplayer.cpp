@@ -2917,7 +2917,6 @@ void AiPlayer::Init(uint16_t team) {
     weight_table_support_ships.Add(ARTILLRY, 1);
     weight_table_support_ships.Add(ROCKTLCH, 1);
     weight_table_support_ships.Add(MISSLLCH, 1);
-    weight_table_support_ships.Add(SP_FLAK, 1);
     weight_table_support_ships.Add(CORVETTE, 1);
     weight_table_support_ships.Add(BATTLSHP, 1);
     weight_table_support_ships.Add(MSSLBOAT, 1);
@@ -2967,7 +2966,6 @@ void AiPlayer::Init(uint16_t team) {
     weight_table_infantry.Add(ARTILLRY, 1);
     weight_table_infantry.Add(ROCKTLCH, 1);
     weight_table_infantry.Add(MISSLLCH, 1);
-    weight_table_infantry.Add(SP_FLAK, 1);
     weight_table_infantry.Add(INFANTRY, 1);
     weight_table_infantry.Add(BATTLSHP, 1);
     weight_table_infantry.Add(MSSLBOAT, 1);
