@@ -45,9 +45,9 @@ class TaskStealthManager : public Task {
     std::vector<UnreachableTarget> unreachable_targets;
     int32_t planned_turn{-1};
 
-    /* Starts an operation of the kind against the target and hands the unit over to it when there is one.
+    /* Starts an operation of the kind against the target and hands the units over to it.
      */
-    void StartOperation(uint8_t operation, SpottedUnit* target, UnitInfo* unit);
+    void StartOperation(uint8_t operation, SpottedUnit* target, const std::vector<UnitInfo*>& units);
 
     /* Whether an operation of the planner goes after the target.
      */
@@ -74,15 +74,18 @@ class TaskStealthManager : public Task {
      */
     void PlanCaptures();
 
-    /* Starts submarine strikes against targets on water, the more dangerous first, then those of more worth, then the
-     * nearest, each with its whole party while the parties of all strikes stay within the cap: as many as the
-     * submarines that no strike holds fill, and one that waits for submarines still to be built.
+    /* Starts submarine strikes against targets on water, the more dangerous first, then those of more worth, then those
+     * nearest to the team's bases, each with its whole party while the parties of all strikes stay within the cap: as
+     * many as the submarines that no strike holds fill, those with the shortest ways by water first, and beyond that
+     * one that waits for submarines still to be built, on a dangerous target the next one as soon as the shipyards
+     * build those of the last. A strike that still waits leaves its target for a far more dangerous one.
      */
     void PlanStrikes(int32_t cap);
 
-    /* The submarines that the parties of the planner's strikes take in all.
+    /* The submarines that the parties of the planner's strikes take in all, and those that they still lack.
      */
     int32_t CountStrikeSubmarines() const;
+    int32_t CountMissingSubmarines() const;
 
     /* Sends the infiltrators on reconnaissance beyond the quota after the armed enemy units that infiltrators counter
      * within four turns of their speed, the more dangerous first, then those of more worth, then those nearest to the

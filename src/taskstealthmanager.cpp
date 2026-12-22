@@ -22,11 +22,11 @@
 #include "taskstealthmanager.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <format>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "access.hpp"
@@ -50,28 +50,37 @@
 static constexpr int32_t TaskStealthManager_SabotageTurns{2};
 static constexpr int32_t TaskStealthManager_RetryTurns{10};
 
-/* The turns of a submarine's speed within which the submarines of a strike are from its target.
+/* How many times more dangerous another target is for which a strike that still waits for submarines leaves its own, so
+ * that it does not turn back and forth between two that are alike.
  */
-static constexpr int32_t TaskStealthManager_StrikeTurns{3};
+static constexpr int32_t TaskStealthManager_ChangeFactor{2};
 
-/* The cells of the submarines that a strike of the team may take, and of the shipyards that build new ones.
- */
-struct TaskStealthManager_StrikeForce {
-    std::vector<Point> submarines;
-    std::vector<Point> shipyards;
-};
-
-/* A target of a strike or a sabotage, the submarines that a strike on it takes, its danger to the team and its worth:
- * its build turns, or for a connector those of the buildings that its loss cuts off.
+/* A target of a strike or a sabotage, the submarines that a strike on it takes, its danger to the team, its worth: its
+ * build turns, or for a connector those of the buildings that its loss cuts off, and its squared distance from the
+ * nearest base of the team.
  */
 struct TaskStealthManager_Target {
     SpottedUnit* target;
     int32_t size;
     int32_t danger;
     int32_t worth;
+    int32_t distance;
 };
 
-/* The target with the submarines that a strike on it takes, its danger to the team and its worth.
+/* The squared distance from the site to the nearest base of the team, zero when the team has no base.
+ */
+static int32_t TaskStealthManager_GetBaseDistance(uint16_t team, Point site) {
+    const std::vector<BaseCircle>& bases = AiPlayer_Teams[team].GetOwnBases();
+    int32_t result = bases.empty() ? 0 : INT32_MAX;
+
+    for (size_t i = 0; i < bases.size(); ++i) {
+        result = std::min(result, Access_GetSquaredDistance(site, bases[i].center));
+    }
+
+    return result;
+}
+
+/* The target with the submarines that a strike on it takes and what ranks it among the others.
  */
 static TaskStealthManager_Target TaskStealthManager_MakeTarget(uint16_t team, SpottedUnit& record, int32_t size) {
     TaskStealthManager_Target result;
@@ -81,15 +90,16 @@ static TaskStealthManager_Target TaskStealthManager_MakeTarget(uint16_t team, Sp
     result.danger = AiAttack_GetDanger(record, team);
     result.worth = (record.GetUnitFlags() & CONNECTOR_UNIT) ? TaskStealthOperation::GetConnectorCut(team, record).turns
                                                             : record.GetValues()->GetAttribute(ATTRIB_TURNS);
+    result.distance = TaskStealthManager_GetBaseDistance(team, record.GetLastPosition());
 
     return result;
 }
 
-/* Whether the target at the distance ranks before the other target at its distance: the more dangerous first, then
- * the one of more worth, then the nearer.
+/* Whether the target ranks before the other target: the more dangerous first, then the one of more worth, then the one
+ * nearer to the team's bases.
  */
-static bool TaskStealthManager_IsRankedBefore(const TaskStealthManager_Target& target, int32_t distance,
-                                              const TaskStealthManager_Target& other, int32_t other_distance) {
+static bool TaskStealthManager_IsRankedBefore(const TaskStealthManager_Target& target,
+                                              const TaskStealthManager_Target& other) {
     bool result;
 
     if (target.danger != other.danger) {
@@ -99,7 +109,7 @@ static bool TaskStealthManager_IsRankedBefore(const TaskStealthManager_Target& t
         result = target.worth > other.worth;
 
     } else {
-        result = distance < other_distance;
+        result = target.distance < other.distance;
     }
 
     return result;
@@ -135,14 +145,23 @@ static constexpr int32_t TaskStealthManager_BasesPerInfiltrator{2};
  */
 static constexpr int32_t TaskStealthManager_CounterTurns{4};
 
-/* The units of the type that the team has.
+/* Whether the unit still sits finished in its factory, where its order counts it.
+ */
+static bool TaskStealthManager_IsInFactory(const UnitInfo& unit) {
+    const UnitInfo* const factory = unit.GetParent();
+
+    return factory && factory->GetParent() == &unit && factory->IsHoldingFinishedUnit();
+}
+
+/* The units of the type that the team has outside of the factories that built them.
  */
 static int32_t TaskStealthManager_CountLiveUnits(uint16_t team, ResourceID unit_type) {
     int32_t result = 0;
 
     for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
          it != it_end; ++it) {
-        if ((*it).team == team && (*it).GetUnitType() == unit_type && (*it).hits > 0) {
+        if ((*it).team == team && (*it).GetUnitType() == unit_type && (*it).hits > 0 &&
+            !TaskStealthManager_IsInFactory(*it)) {
             ++result;
         }
     }
@@ -159,6 +178,25 @@ static int32_t TaskStealthManager_CountUnits(uint16_t team, ResourceID unit_type
         if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateUnit &&
             dynamic_cast<TaskCreateUnit*>(it->Get())->GetUnitType() == unit_type) {
             ++result;
+        }
+    }
+
+    return result;
+}
+
+/* The units of the type that the team has under construction or finished in a factory, not those whose order still
+ * waits.
+ */
+static int32_t TaskStealthManager_CountBuilds(uint16_t team, ResourceID unit_type) {
+    int32_t result = 0;
+
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateUnit) {
+            TaskCreateUnit* const order = dynamic_cast<TaskCreateUnit*>(it->Get());
+
+            if (order->GetUnitType() == unit_type && order->IsActivelyBuilding()) {
+                ++result;
+            }
         }
     }
 
@@ -213,109 +251,126 @@ static int32_t TaskStealthManager_GetCounterInfiltrators(uint16_t team) {
     return (total_share + 999) / 1000;
 }
 
-/* The submarines that the strikes of the team may take in all: those that the team has and those that the raw
- * materials of its complexes with a shipyard pay for beyond the orders more urgent than the manager's, less those that
- * it keeps for reconnaissance. The price is what the shipyard spends on the build at the team's build turns and 1x, so
- * it follows Cost research.
+/* The submarines that the strikes of the team may take in all: those that the team has or builds and those that the raw
+ * materials of its complexes with a shipyard pay for beyond the orders more urgent than the strikes' own, less those
+ * that it keeps for reconnaissance. The price is what the shipyard spends on the build at the team's build turns and
+ * 1x, so it follows Cost research.
  */
-static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, uint16_t priority, int32_t recon_submarines) {
+static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, int32_t recon_submarines) {
     const int32_t submarines = TaskStealthManager_CountLiveUnits(team, SUBMARNE);
+    const int32_t builds = TaskStealthManager_CountBuilds(team, SUBMARNE);
     int32_t paid_submarines = 0;
 
     AILOG(log, "Stealth manager: strike cap.");
 
     if (TaskManager.HasFactory(team, {AiPlayer_Teams[team].GetBuilderType(SUBMARNE)})) {
-        paid_submarines = TaskManager.CountPaidOrders(SUBMARNE, team, priority, false);
+        paid_submarines = TaskManager.CountPaidOrders(SUBMARNE, team, TASK_PRIORITY_STEALTH_OPERATION, false);
     }
 
-    const int32_t result = std::max(submarines + paid_submarines - recon_submarines, 0);
+    const int32_t result = std::max(submarines + builds + paid_submarines - recon_submarines, 0);
 
-    AILOG_LOG(log, "Cap {}: submarines {} and {} paid for, {} kept for reconnaissance.", result, submarines,
-              paid_submarines, recon_submarines);
+    AILOG_LOG(log, "Cap {}: submarines {} and {} paid for, {} kept for reconnaissance, {} under construction.", result,
+              submarines, paid_submarines, recon_submarines, builds);
 
     return result;
 }
 
-/* The squared distance from the site to the nearest base of the team, zero when the team has no base.
+/* The submarines of the team that a strike may take as they stand now.
  */
-static int32_t TaskStealthManager_GetBaseDistance(uint16_t team, Point site) {
-    const std::vector<BaseCircle>& bases = AiPlayer_Teams[team].GetOwnBases();
-    int32_t result = bases.empty() ? 0 : INT32_MAX;
-
-    for (size_t i = 0; i < bases.size(); ++i) {
-        result = std::min(result, Access_GetSquaredDistance(site, bases[i].center));
-    }
-
-    return result;
-}
-
-/* The strike force of the team as it stands now.
- */
-static void TaskStealthManager_FindStrikeForce(uint16_t team, TaskStealthManager_StrikeForce& force) {
-    const ResourceID builder_type = Builder_GetBuilderType(team, SUBMARNE);
+static std::vector<UnitInfo*> TaskStealthManager_FindFreeSubmarines(uint16_t team) {
+    std::vector<UnitInfo*> result;
 
     for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
          it != it_end; ++it) {
-        if ((*it).GetUnitType() == SUBMARNE &&
+        if ((*it).GetUnitType() == SUBMARNE && TaskStealthOperation::IsReadyToStrike(*it) &&
             TaskObtainUnits::IsCandidate(it->Get(), team, TASK_PRIORITY_STEALTH_OPERATION, false)) {
-            force.submarines.push_back(Point((*it).grid_x, (*it).grid_y));
-        }
-    }
-
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-         ++it) {
-        if ((*it).team == team && (*it).GetUnitType() == builder_type && (*it).hits > 0) {
-            force.shipyards.push_back(Point((*it).grid_x, (*it).grid_y));
-        }
-    }
-}
-
-/* The squared distance from the site within which the submarines of a strike of the size are: the nearest ones of the
- * force, and when the strike may wait for new ones, the force's nearest shipyard for those the team has to build.
- * INT32_MAX when the force has neither.
- */
-static int32_t TaskStealthManager_GetStrikeDistance(const TaskStealthManager_StrikeForce& force, Point site,
-                                                    int32_t size, bool may_wait) {
-    std::vector<int32_t> distances;
-    int32_t result = INT32_MAX;
-
-    for (const Point& submarine : force.submarines) {
-        distances.push_back(Access_GetSquaredDistance(submarine, site));
-    }
-
-    std::sort(distances.begin(), distances.end());
-
-    if (size > 0 && static_cast<int32_t>(distances.size()) >= size) {
-        result = distances[size - 1];
-
-    } else if (size > 0 && may_wait) {
-        for (const Point& shipyard : force.shipyards) {
-            result = std::min(result, Access_GetSquaredDistance(shipyard, site));
-        }
-
-        if (result != INT32_MAX && !distances.empty()) {
-            result = std::max(result, distances.back());
+            result.push_back(it->Get());
         }
     }
 
     return result;
 }
 
-/* Takes the submarines nearest to the site that a strike of the size gets out of the force, all of them when the
- * force has fewer.
+/* The submarines of the list for a strike of the size, those with the shortest ways to the target first, fewer when not
+ * enough of them get there.
  */
-static void TaskStealthManager_TakeSubmarines(TaskStealthManager_StrikeForce& force, Point site, int32_t size) {
-    for (int32_t i = 0; i < size && !force.submarines.empty(); ++i) {
-        size_t nearest = 0;
+static std::vector<UnitInfo*> TaskStealthManager_FindParty(const TaskStealthOperation::Ways& ways,
+                                                           const std::vector<UnitInfo*>& submarines, int32_t size) {
+    std::vector<std::pair<int32_t, size_t>> candidates;
+    std::vector<UnitInfo*> result;
 
-        for (size_t j = 1; j < force.submarines.size(); ++j) {
-            if (Access_GetSquaredDistance(force.submarines[j], site) <
-                Access_GetSquaredDistance(force.submarines[nearest], site)) {
-                nearest = j;
+    for (size_t i = 0; i < submarines.size(); ++i) {
+        const int32_t steps = TaskStealthOperation::GetSteps(ways, *submarines[i]);
+
+        if (steps <= ways.limit) {
+            candidates.emplace_back(steps, i);
+        }
+    }
+
+    std::sort(candidates.begin(), candidates.end());
+
+    for (size_t i = 0; i < candidates.size() && static_cast<int32_t>(i) < size; ++i) {
+        result.push_back(submarines[candidates[i].second]);
+    }
+
+    return result;
+}
+
+#if !defined(NDEBUG)
+/* Writes a strike that starts with the party to the AI log.
+ */
+static void TaskStealthManager_LogStrike(uint16_t team, const TaskStealthManager_Target& target,
+                                         const TaskStealthOperation::Ways& ways, const std::vector<UnitInfo*>& party) {
+    int32_t steps = 0;
+
+    for (UnitInfo* const submarine : party) {
+        steps = std::max(steps, TaskStealthOperation::GetSteps(ways, *submarine));
+    }
+
+    AILOG(
+        log,
+        "Stealth manager: strike {} at [{},{}], danger {}, worth {}, party {}, spares {}, shots per submarine {}, its "
+        "submarines within {} steps, {} still to be built.",
+        ResourceManager_GetUnit(target.target->GetUnitType()).GetSingularName().data(),
+        target.target->GetLastPositionX() + 1, target.target->GetLastPositionY() + 1, target.danger, target.worth,
+        target.size, target.size - TaskStealthOperation::GetVolleySize(team, *target.target),
+        TaskStealthOperation::GetStrikerShots(team), steps, target.size - static_cast<int32_t>(party.size()));
+
+    if (target.target->GetUnitFlags() & CONNECTOR_UNIT) {
+        const TaskStealthOperation::Cut cut = TaskStealthOperation::GetConnectorCut(team, *target.target);
+
+        AILOG_LOG(log, "Its loss cuts off {} buildings of {} build turns from {}.", cut.buildings, cut.turns,
+                  TaskStealthManager_GetLacksName(cut.lacks));
+    }
+}
+#endif /* !defined(NDEBUG) */
+
+/* Sends the strikes that still wait for submarines against targets of the ranked list that are far more dangerous than
+ * their own, while the parties of all strikes, which take the planned submarines so far, stay within the cap.
+ */
+static void TaskStealthManager_ChangeTargets(uint16_t team, SmartList<TaskStealthOperation>& operations, int32_t cap,
+                                             int32_t planned, std::vector<TaskStealthManager_Target>& targets) {
+    for (auto it = operations.Begin(), it_end = operations.End(); it != it_end; ++it) {
+        if ((*it).GetOperation() == STEALTH_OPERATION_STRIKE && (*it).IsNeeded()) {
+            const SpottedUnit& old_target = *(*it).GetTarget();
+            const int32_t danger = AiAttack_GetDanger(old_target, team) * TaskStealthManager_ChangeFactor;
+            const int32_t other_parties = planned - TaskStealthOperation::GetStrikeSize(team, old_target);
+            bool is_changed = false;
+
+            for (size_t i = 0; i < targets.size() && targets[i].danger > danger && !is_changed; ++i) {
+                if (other_parties + targets[i].size <= cap) {
+                    const TaskStealthOperation::Ways ways = TaskStealthOperation::FindWays(team, *targets[i].target);
+
+                    if (TaskStealthOperation::HasShipyard(team, ways) && (*it).IsPartyTaken(ways)) {
+                        (*it).ChangeTarget(*targets[i].target);
+
+                        planned = other_parties + targets[i].size;
+                        targets.erase(targets.begin() + static_cast<std::ptrdiff_t>(i));
+                        is_changed = true;
+                    }
+                }
             }
         }
-
-        force.submarines.erase(force.submarines.begin() + static_cast<std::ptrdiff_t>(nearest));
     }
 }
 
@@ -357,7 +412,7 @@ bool TaskStealthManager::IsCaptureTarget(const SpottedUnit& target) {
            Access_IsValidAttackTarget(COMMANDO, target.GetUnitType(), target.GetLastPosition());
 }
 
-void TaskStealthManager::StartOperation(uint8_t operation, SpottedUnit* target, UnitInfo* unit) {
+void TaskStealthManager::StartOperation(uint8_t operation, SpottedUnit* target, const std::vector<UnitInfo*>& units) {
     SmartPointer<TaskStealthOperation> stealth_operation(new (std::nothrow)
                                                              TaskStealthOperation(this, operation, target));
 
@@ -365,8 +420,14 @@ void TaskStealthManager::StartOperation(uint8_t operation, SpottedUnit* target, 
 
     TaskManager.AppendTask(*stealth_operation);
 
-    if (unit) {
-        unit->RemoveTasks();
+    for (UnitInfo* const unit : units) {
+        if (unit->GetTask()) {
+            unit->RemoveTasks();
+
+            if (unit->GetOrder() != ORDER_AWAIT) {
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
+            }
+        }
 
         stealth_operation->AddUnit(*unit);
     }
@@ -484,120 +545,106 @@ void TaskStealthManager::PlanCaptures() {
                   ResourceManager_GetUnit(best_target->GetUnitType()).GetSingularName().data(),
                   best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1);
 
-            StartOperation(STEALTH_OPERATION_CAPTURE, best_target, nullptr);
+            StartOperation(STEALTH_OPERATION_CAPTURE, best_target, {});
         }
     }
 }
 
 void TaskStealthManager::PlanStrikes(int32_t cap) {
-    if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE &&
-        TaskStealthManager_CountUnits(m_team, SUBMARNE) > 0) {
-        AiPlayer& player = AiPlayer_Teams[m_team];
-        const int32_t reach =
-            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], SUBMARNE)->GetAttribute(ATTRIB_SPEED) *
-            TaskStealthManager_StrikeTurns;
-        SmartList<SpottedUnit>& records = player.GetSpottedUnits();
+    std::vector<UnitInfo*> submarines;
+    bool has_shipyard = false;
+
+    if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
+        submarines = TaskStealthManager_FindFreeSubmarines(m_team);
+        has_shipyard = TaskManager.HasFactory(m_team, {AiPlayer_Teams[m_team].GetBuilderType(SUBMARNE)});
+    }
+
+    if (!submarines.empty() || has_shipyard) {
+        SmartList<SpottedUnit>& records = AiPlayer_Teams[m_team].GetSpottedUnits();
         std::vector<TaskStealthManager_Target> targets;
-        TaskStealthManager_StrikeForce force;
-        int32_t planned = CountStrikeSubmarines();
-        int32_t passed_over = 0;
+        [[maybe_unused]] int32_t passed_over = 0;
         bool is_waiting = false;
         bool is_cap_reached = false;
-        size_t best_index;
+
+        for (auto it = records.Begin(), it_end = records.End(); it != it_end; ++it) {
+            if (!IsTargeted(*it) && !IsUnreachable(*it) && TaskStealthOperation::IsStrikeTarget(m_team, *it)) {
+                const int32_t size = TaskStealthOperation::GetStrikeSize(m_team, *it);
+
+                if (size > cap) {
+                    ++passed_over;
+
+                } else {
+                    targets.push_back(TaskStealthManager_MakeTarget(m_team, *it, size));
+                }
+            }
+        }
+
+        std::stable_sort(targets.begin(), targets.end(), TaskStealthManager_IsRankedBefore);
+
+        AILOG(log, "Stealth manager: {} open targets, {} more whose parties pass the cap of {}.", targets.size(),
+              passed_over, cap);
+
+        TaskStealthManager_ChangeTargets(m_team, operations, cap, CountStrikeSubmarines(), targets);
 
         for (auto it = operations.Begin(), it_end = operations.End(); it != it_end && !is_waiting; ++it) {
             is_waiting = (*it).GetOperation() == STEALTH_OPERATION_STRIKE && (*it).IsNeeded();
         }
 
-        for (auto it = records.Begin(), it_end = records.End(); it != it_end; ++it) {
-            if (!IsTargeted(*it) && !IsUnreachable(*it) && TaskStealthOperation::IsStrikeTarget(m_team, *it)) {
-                targets.push_back(
-                    TaskStealthManager_MakeTarget(m_team, *it, TaskStealthOperation::GetStrikeSize(m_team, *it)));
-            }
-        }
+        int32_t planned = CountStrikeSubmarines();
+        bool is_shipyard_awaited = CountMissingSubmarines() > TaskStealthManager_CountBuilds(m_team, SUBMARNE);
 
-        TaskStealthManager_FindStrikeForce(m_team, force);
+        for (size_t i = 0; i < targets.size() && !is_cap_reached; ++i) {
+            const TaskStealthManager_Target& target = targets[i];
+            const bool may_wait = has_shipyard && !((target.danger > 0) ? is_shipyard_awaited : is_waiting);
 
-        do {
-            int32_t best_distance = INT32_MAX;
+            if (may_wait || static_cast<int32_t>(submarines.size()) >= target.size) {
+                const TaskStealthOperation::Ways ways = TaskStealthOperation::FindWays(m_team, *target.target);
+                const std::vector<UnitInfo*> party = TaskStealthManager_FindParty(ways, submarines, target.size);
+                const bool is_whole = static_cast<int32_t>(party.size()) == target.size;
 
-            best_index = targets.size();
+                if (is_whole || (may_wait && TaskStealthOperation::HasShipyard(m_team, ways))) {
+                    if (planned + target.size > cap) {
+                        AILOG_LOG(log,
+                                  "Strike on {} at [{},{}] waits for room under the cap, party {}, {} of {} planned.",
+                                  ResourceManager_GetUnit(target.target->GetUnitType()).GetSingularName().data(),
+                                  target.target->GetLastPositionX() + 1, target.target->GetLastPositionY() + 1,
+                                  target.size, planned, cap);
 
-            for (size_t i = 0; i < targets.size(); ++i) {
-                const TaskStealthManager_Target& target = targets[i];
-
-                if (target.target) {
-                    const int32_t distance = TaskStealthManager_GetStrikeDistance(
-                        force, target.target->GetLastPosition(), target.size, !is_waiting);
-
-                    if (distance <= reach * reach &&
-                        (best_index == targets.size() ||
-                         TaskStealthManager_IsRankedBefore(target, distance, targets[best_index], best_distance))) {
-                        best_index = i;
-                        best_distance = distance;
-                    }
-                }
-            }
-
-            if (best_index < targets.size()) {
-                SpottedUnit* const best_target = targets[best_index].target;
-                const int32_t size = targets[best_index].size;
-
-                if (size > cap) {
-                    ++passed_over;
-
-                } else if (planned + size > cap) {
-                    AILOG(log,
-                          "Stealth manager: strike on {} at [{},{}] waits for room under the cap, party {}, {} of {} "
-                          "planned.",
-                          ResourceManager_GetUnit(best_target->GetUnitType()).GetSingularName().data(),
-                          best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1, size, planned, cap);
-
-                    is_cap_reached = true;
-
-                } else {
-                    AILOG(log,
-                          "Stealth manager: strike {} at [{},{}], danger {}, worth {}, party {}, spares {}, shots per "
-                          "submarine {}, its submarines within {} cells.",
-                          ResourceManager_GetUnit(best_target->GetUnitType()).GetSingularName().data(),
-                          best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1,
-                          targets[best_index].danger, targets[best_index].worth, size,
-                          size - TaskStealthOperation::GetVolleySize(m_team, *best_target),
-                          TaskStealthOperation::GetStrikerShots(m_team),
-                          static_cast<int32_t>(std::sqrt(best_distance)));
-
-#if !defined(NDEBUG)
-                    if (best_target->GetUnitFlags() & CONNECTOR_UNIT) {
-                        const TaskStealthOperation::Cut cut =
-                            TaskStealthOperation::GetConnectorCut(m_team, *best_target);
-
-                        AILOG_LOG(log, "Its loss cuts off {} buildings of {} build turns from {}.", cut.buildings,
-                                  cut.turns, TaskStealthManager_GetLacksName(cut.lacks));
-                    }
-#endif /* !defined(NDEBUG) */
-
-                    StartOperation(STEALTH_OPERATION_STRIKE, best_target, nullptr);
-
-                    planned += size;
-
-                    if (static_cast<int32_t>(force.submarines.size()) >= size) {
-                        TaskStealthManager_TakeSubmarines(force, best_target->GetLastPosition(), size);
+                        is_cap_reached = true;
 
                     } else {
-                        force.submarines.clear();
-                        is_waiting = true;
+#if !defined(NDEBUG)
+                        TaskStealthManager_LogStrike(m_team, target, ways, party);
+#endif /* !defined(NDEBUG) */
+
+                        StartOperation(STEALTH_OPERATION_STRIKE, target.target, party);
+
+                        for (UnitInfo* const submarine : party) {
+                            std::erase(submarines, submarine);
+                        }
+
+                        planned += target.size;
+                        is_waiting = is_waiting || !is_whole;
+                        is_shipyard_awaited = is_shipyard_awaited || !is_whole;
                     }
                 }
-
-                targets[best_index].target = nullptr;
             }
-        } while (best_index < targets.size() && !is_cap_reached);
-
-        if (passed_over > 0) {
-            AILOG(log, "Stealth manager: {} targets passed over, as their parties pass the cap of {}.", passed_over,
-                  cap);
         }
     }
+}
+
+int32_t TaskStealthManager::CountMissingSubmarines() const {
+    int32_t result = 0;
+
+    for (auto it = operations.Begin(), it_end = operations.End(); it != it_end; ++it) {
+        if ((*it).GetOperation() == STEALTH_OPERATION_STRIKE && (*it).GetTarget()) {
+            result += std::max(TaskStealthOperation::GetStrikeSize(m_team, *(*it).GetTarget()) -
+                                   static_cast<int32_t>((*it).GetUnits().GetCount()),
+                               0);
+        }
+    }
+
+    return result;
 }
 
 int32_t TaskStealthManager::CountStrikeSubmarines() const {
@@ -657,21 +704,15 @@ void TaskStealthManager::PlanSabotage(int32_t recon_infiltrators) {
         const int32_t reach = unit.GetBaseValues()->GetAttribute(ATTRIB_SPEED) * TaskStealthManager_CounterTurns;
         TransporterMap transporter_map(&unit, 0x01, CAUTION_LEVEL_NONE, TaskMove::GetFerryType(unit));
         size_t best_index = targets.size();
-        int32_t best_distance = INT32_MAX;
 
         for (size_t j = 0; j < targets.size(); ++j) {
             SpottedUnit* const target = targets[j].target;
 
-            if (target && Access_GetSquaredDistance(&unit, target->GetLastPosition()) <= reach * reach) {
-                const int32_t distance = TaskStealthManager_GetBaseDistance(m_team, target->GetLastPosition());
-
-                if ((best_index == targets.size() ||
-                     TaskStealthManager_IsRankedBefore(targets[j], distance, targets[best_index], best_distance)) &&
-                    AiAttack_IsStealthActionWorthy(&unit, *target) &&
-                    TaskStealthManager_IsReachable(transporter_map, *target)) {
-                    best_index = j;
-                    best_distance = distance;
-                }
+            if (target && Access_GetSquaredDistance(&unit, target->GetLastPosition()) <= reach * reach &&
+                (best_index == targets.size() || TaskStealthManager_IsRankedBefore(targets[j], targets[best_index])) &&
+                AiAttack_IsStealthActionWorthy(&unit, *target) &&
+                TaskStealthManager_IsReachable(transporter_map, *target)) {
+                best_index = j;
             }
         }
 
@@ -684,7 +725,7 @@ void TaskStealthManager::PlanSabotage(int32_t recon_infiltrators) {
                   best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1, targets[best_index].danger,
                   targets[best_index].worth);
 
-            StartOperation(STEALTH_OPERATION_SABOTAGE, best_target, &unit);
+            StartOperation(STEALTH_OPERATION_SABOTAGE, best_target, {&unit});
 
             targets[best_index].target = nullptr;
 
@@ -772,7 +813,7 @@ bool TaskStealthManager::StartSabotage(UnitInfo& unit) {
                   unit.grid_y + 1, ResourceManager_GetUnit(best_target->GetUnitType()).GetSingularName().data(),
                   best_target->GetLastPositionX() + 1, best_target->GetLastPositionY() + 1);
 
-            StartOperation(STEALTH_OPERATION_SABOTAGE, best_target, &unit);
+            StartOperation(STEALTH_OPERATION_SABOTAGE, best_target, {&unit});
 
             result = true;
         }
@@ -802,7 +843,7 @@ void TaskStealthManager::AddUnit(UnitInfo& unit) {
         const uint8_t operation =
             IsReconUnitType(m_team, unit.GetUnitType()) ? STEALTH_OPERATION_RECON : STEALTH_OPERATION_STANDBY;
 
-        StartOperation(operation, nullptr, &unit);
+        StartOperation(operation, nullptr, {&unit});
     }
 }
 
@@ -842,9 +883,8 @@ void TaskStealthManager::BeginTurn() {
         RequestKills();
         PlanCaptures();
 
-        const int32_t strike_cap = (opponent >= OPPONENT_TYPE_AVERAGE)
-                                       ? TaskStealthManager_GetStrikeCap(m_team, GetPriority(), recon_submarines)
-                                       : 0;
+        const int32_t strike_cap =
+            (opponent >= OPPONENT_TYPE_AVERAGE) ? TaskStealthManager_GetStrikeCap(m_team, recon_submarines) : 0;
 
         PlanStrikes(strike_cap);
 

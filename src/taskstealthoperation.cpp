@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "access.hpp"
+#include "accessmap.hpp"
 #include "ai.hpp"
 #include "aiattack.hpp"
 #include "ailog.hpp"
@@ -50,10 +51,8 @@
  */
 static constexpr int32_t TaskStealthOperation_ScatterSteps{3};
 
-/* The most submarines whose shots a strike counts on to destroy its target, its spares aside, and the submarines of a
- * volley for which a strike takes one spare.
+/* The submarines of a volley for which a strike takes one spare.
  */
-static constexpr int32_t TaskStealthOperation_MaxVolleySize{4};
 static constexpr int32_t TaskStealthOperation_VolleyPerSpare{4};
 
 /* The radius around the center of a post within which a unit takes its cell, and the cells beyond the radius of a base
@@ -66,6 +65,16 @@ static constexpr int32_t TaskStealthOperation_BaseMargin{2};
  * strike rule after which a strike does.
  */
 static constexpr int32_t TaskStealthOperation_BlockedTurnLimit{2};
+
+/* The turns in a row in which a strike gets nowhere after which it gives up. The team has mostly forgotten a ship that
+ * left its sight by then, which ends the strike as well.
+ */
+static constexpr int32_t TaskStealthOperation_IdleTurnLimit{5};
+
+/* The turns of a submarine's speed within which it gets to a target of no danger to take part in a strike on it. To a
+ * dangerous one it may come from anywhere.
+ */
+static constexpr int32_t TaskStealthOperation_StrikeTurns{3};
 
 /* The squared distance from a passenger's destination within which a carrier sets the passenger down there.
  */
@@ -471,17 +480,8 @@ int32_t TaskStealthOperation::GetVolleySize(uint16_t team, const SpottedUnit& ta
 
 int32_t TaskStealthOperation::GetStrikeSize(uint16_t team, const SpottedUnit& target) {
     const int32_t volley_size = GetVolleySize(team, target);
-    int32_t result;
 
-    if (volley_size > 0 && volley_size <= TaskStealthOperation_MaxVolleySize) {
-        result =
-            volley_size + (volley_size + TaskStealthOperation_VolleyPerSpare - 1) / TaskStealthOperation_VolleyPerSpare;
-
-    } else {
-        result = 0;
-    }
-
-    return result;
+    return volley_size + (volley_size + TaskStealthOperation_VolleyPerSpare - 1) / TaskStealthOperation_VolleyPerSpare;
 }
 
 bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& target) {
@@ -495,6 +495,7 @@ bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& targ
         result = false;
 
     } else {
+        const bool is_detector = Access_IsStealthSeaDetector(target.GetUnitType());
         UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], SUBMARNE);
         const int32_t strike_reach = values->GetAttribute(ATTRIB_RANGE) + TaskStealthOperation_ScatterSteps;
         const Point position = target.GetLastPosition();
@@ -506,7 +507,8 @@ bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& targ
             const ResourceID unit_type = (*it).GetUnitType();
 
             if (it->Get() != &target && (*it).GetHits() > 0 &&
-                (Access_IsValidAttackTargetType(unit_type, SUBMARNE) || Access_IsStealthSeaDetector(unit_type))) {
+                (Access_IsStealthSeaDetector(unit_type) ||
+                 (is_detector && Access_IsValidAttackTargetType(unit_type, SUBMARNE)))) {
                 const int32_t reach = AiAttack_GetReach((*it).GetValues()) + strike_reach;
 
                 result = Access_GetSquaredDistance(position, (*it).GetLastPosition()) > reach * reach;
@@ -516,6 +518,87 @@ bool TaskStealthOperation::IsStrikeTarget(uint16_t team, const SpottedUnit& targ
         if (result && (target.GetUnitFlags() & CONNECTOR_UNIT)) {
             result = GetConnectorCut(team, target).buildings > 0;
         }
+    }
+
+    return result;
+}
+
+bool TaskStealthOperation::IsReadyToStrike(UnitInfo& unit) { return unit.ammo > 0 && !Task_IsRepairDue(&unit, false); }
+
+TaskStealthOperation::Ways TaskStealthOperation::FindWays(uint16_t team, const SpottedUnit& target) {
+    UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], SUBMARNE);
+    const int32_t range = values->GetAttribute(ATTRIB_RANGE);
+    const Point center = target.GetLastPosition();
+    SmartPointer<UnitInfo> submarine(new (std::nothrow) UnitInfo(SUBMARNE, team, UnitInfo::NO_ID));
+    AccessMap access_map(ResourceManager_GetActiveWorld());
+    ZoneWalker walker(center, range);
+    std::vector<Point> sites;
+    Rect bounds;
+    Ways result;
+
+    access_map.Init(submarine.Get(), AccessModifier_NoModifiers, CAUTION_LEVEL_NONE);
+    rect_init(&bounds, 0, 0, ResourceManager_MapSize.x, ResourceManager_MapSize.y);
+
+    result.steps.assign(ResourceManager_MapSize.x * ResourceManager_MapSize.y, INT32_MAX);
+    result.limit = (AiAttack_GetDanger(target, team) > 0)
+                       ? INT32_MAX - 1
+                       : values->GetAttribute(ATTRIB_SPEED) * TaskStealthOperation_StrikeTurns;
+
+    do {
+        const Point site = *walker.GetCurrentLocation();
+
+        if (access_map(site.x, site.y) && Access_IsWithinAttackRange(SUBMARNE, site, center.x, center.y, range)) {
+            result.steps[site.y * ResourceManager_MapSize.x + site.x] = 0;
+            sites.push_back(site);
+        }
+    } while (walker.FindNext());
+
+    for (size_t i = 0; i < sites.size(); ++i) {
+        const Point site = sites[i];
+        const int32_t steps = result.steps[site.y * ResourceManager_MapSize.x + site.x] + 1;
+
+        for (int32_t direction = 0; direction < DIRECTION_COUNT; ++direction) {
+            Point next = site + DIRECTION_OFFSETS[direction];
+
+            if (Access_IsInsideBounds(&bounds, &next) && access_map(next.x, next.y) &&
+                result.steps[next.y * ResourceManager_MapSize.x + next.x] == INT32_MAX) {
+                result.steps[next.y * ResourceManager_MapSize.x + next.x] = steps;
+                sites.push_back(next);
+            }
+        }
+    }
+
+    return result;
+}
+
+int32_t TaskStealthOperation::GetSteps(const Ways& ways, UnitInfo& unit) {
+    int32_t result = INT32_MAX;
+    Rect bounds;
+
+    unit.GetBounds(&bounds);
+
+    const int32_t first_x = std::max(bounds.ulx - 1, 0);
+    const int32_t first_y = std::max(bounds.uly - 1, 0);
+    const int32_t last_x = std::min(bounds.lrx, ResourceManager_MapSize.x - 1);
+    const int32_t last_y = std::min(bounds.lry, ResourceManager_MapSize.y - 1);
+
+    for (int32_t grid_x = first_x; grid_x <= last_x; ++grid_x) {
+        for (int32_t grid_y = first_y; grid_y <= last_y; ++grid_y) {
+            result = std::min(result, ways.steps[grid_y * ResourceManager_MapSize.x + grid_x]);
+        }
+    }
+
+    return result;
+}
+
+bool TaskStealthOperation::HasShipyard(uint16_t team, const Ways& ways) {
+    const ResourceID builder_type = AiPlayer_Teams[team].GetBuilderType(SUBMARNE);
+    bool result = false;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+         it != it_end && !result; ++it) {
+        result = (*it).team == team && (*it).GetUnitType() == builder_type && (*it).hits > 0 &&
+                 GetSteps(ways, *it) <= ways.limit;
     }
 
     return result;
@@ -599,7 +682,79 @@ SpottedUnit* TaskStealthOperation::GetTarget() const { return target.Get(); }
 
 SmartList<UnitInfo>& TaskStealthOperation::GetUnits() { return units; }
 
-bool TaskStealthOperation::IsBlocked() const { return blocked_turns >= TaskStealthOperation_BlockedTurnLimit; }
+bool TaskStealthOperation::IsBlocked() const {
+    return blocked_turns >= TaskStealthOperation_BlockedTurnLimit || idle_turns >= TaskStealthOperation_IdleTurnLimit;
+}
+
+const TaskStealthOperation::Ways& TaskStealthOperation::GetWays() {
+    const Point site = target->GetLastPosition();
+
+    if (ways_turn != GameManager_TurnCounter || ways_site != site) {
+        ways = FindWays(m_team, *target);
+        ways_turn = GameManager_TurnCounter;
+        ways_site = site;
+    }
+
+    return ways;
+}
+
+bool TaskStealthOperation::IsUnitTaken(UnitInfo& unit) {
+    bool result = true;
+
+    if (operation == STEALTH_OPERATION_STRIKE && target) {
+        const Ways& target_ways = GetWays();
+
+        result =
+            ((unit.flags & STATIONARY) || IsReadyToStrike(unit)) && GetSteps(target_ways, unit) <= target_ways.limit;
+    }
+
+    return result;
+}
+
+bool TaskStealthOperation::IsPartyTaken(const Ways& target_ways) {
+    bool result = true;
+
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end && result; ++it) {
+        result = GetSteps(target_ways, *it) <= target_ways.limit;
+    }
+
+    return result;
+}
+
+void TaskStealthOperation::ChangeTarget(SpottedUnit& new_target) {
+    AILOG(log, "{}: goes for {} at [{},{}] instead.", WriteStatusLog(),
+          ResourceManager_GetUnit(new_target.GetUnitType()).GetSingularName().data(), new_target.GetLastPositionX() + 1,
+          new_target.GetLastPositionY() + 1);
+
+    target = new_target;
+    is_target_destroyed = false;
+    planned_turn = -1;
+    ways_turn = -1;
+    blocked_turns = 0;
+    idle_turns = 0;
+    least_steps = INT32_MAX;
+}
+
+void TaskStealthOperation::CountIdleTurn() {
+    const Ways& target_ways = GetWays();
+    bool is_idle;
+
+    if (IsNeeded()) {
+        is_idle = !HasShipyard(m_team, target_ways);
+
+    } else {
+        int32_t steps = 0;
+
+        for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+            steps = std::max(steps, GetSteps(target_ways, *it));
+        }
+
+        is_idle = steps >= least_steps;
+        least_steps = std::min(least_steps, steps);
+    }
+
+    idle_turns = is_idle ? idle_turns + 1 : 0;
+}
 
 bool TaskStealthOperation::IsTargetKept() const {
     bool result = false;
@@ -670,6 +825,8 @@ void TaskStealthOperation::PlanTurn() {
 
         } else if (operation == STEALTH_OPERATION_STRIKE) {
             blocked_turns = (IsTargetKept() && IsStrikeTarget(m_team, *target)) ? 0 : blocked_turns + 1;
+
+            CountIdleTurn();
         }
 
         blocked_units.Clear();
@@ -1136,6 +1293,7 @@ bool TaskStealthOperation::PlanVolley() {
 
             strikers = planned;
             volley_turn = GameManager_TurnCounter;
+            least_steps = INT32_MAX;
 
             for (size_t i = 0; i < strikers.size(); ++i) {
                 Task_RemoveMovementTasks(strikers[i].unit.Get());
@@ -1220,7 +1378,7 @@ bool TaskStealthOperation::ExecuteStrike(UnitInfo& unit) {
     } else if (volley_turn == GameManager_TurnCounter) {
         result = unit.IsDetectedByOtherTeam() && Hide(unit);
 
-    } else if (Task_IsRepairDue(&unit, false) || unit.ammo == 0) {
+    } else if (!IsReadyToStrike(unit)) {
         TaskManager.ClearUnitTasksAndRemindAvailable(&unit);
 
         result = true;
@@ -1313,6 +1471,8 @@ void TaskStealthOperation::AddUnit(UnitInfo& unit) {
         units.PushBack(unit);
         unit.AddTask(this);
 
+        least_steps = INT32_MAX;
+
         if (operation == STEALTH_OPERATION_RECON || operation == STEALTH_OPERATION_STANDBY) {
             planned_turn = -1;
         }
@@ -1398,6 +1558,12 @@ void TaskStealthOperation::RemoveSelf() {
         SmartList<UnitInfo> released(units);
 
         AILOG(log, "{}: finished.", WriteStatusLog());
+
+        if (operation == STEALTH_OPERATION_STRIKE) {
+            AILOG_LOG(log, "Its target is {}, {} turns out of the strike rule, {} turns without progress.",
+                      is_target_destroyed ? "destroyed" : (IsTargetKept() ? "known" : "lost"), blocked_turns,
+                      idle_turns);
+        }
 
         m_parent->ChildComplete(this);
         m_parent = nullptr;

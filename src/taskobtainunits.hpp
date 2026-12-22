@@ -57,7 +57,8 @@ public:
     ResourceID GetServedType(const UnitInfo& unit);
 
     /* Whether the requester takes the unit now: an order takes a factory only when it can start its build there, and a
-     * builder that gets to its site.
+     * builder that gets to its site. A strike takes a submarine that gets to its target, and its orders a shipyard from
+     * which one gets there.
      */
     bool IsUnitTaken(UnitInfo& unit);
 

@@ -505,8 +505,10 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, const std::vector<Res
 
         for (size_t i = 0; i < orders.size(); ++i) {
             const int16_t rank = orders[i].order->ComparePriority(priority);
+            const bool is_ranked_before =
+                rank < 0 || (rank == 0 && (is_tie_held || orders[i].order->IsActivelyBuilding()));
 
-            if (orders[i].is_needed && (rank < 0 || (rank == 0 && is_tie_held)) &&
+            if (orders[i].is_needed && is_ranked_before &&
                 TaskManager_IsHolding(orders[i], factory_types, pool.complexes)) {
                 materials -= orders[i].cost;
             }

@@ -22,8 +22,10 @@
 #ifndef TASKSTEALTHOPERATION_HPP
 #define TASKSTEALTHOPERATION_HPP
 
+#include <cstdint>
 #include <vector>
 
+#include "point.hpp"
 #include "spottedunit.hpp"
 #include "task.hpp"
 
@@ -51,6 +53,17 @@ enum : uint8_t {
  * takes those aboard to their destinations.
  */
 class TaskStealthOperation : public Task {
+public:
+    /* The ways by water to a target: the steps from each cell of the map, by offset, to the nearest cell from which
+     * submarines fire at the target, INT32_MAX where there is no way, and the most steps from which a strike takes a
+     * submarine. Danger closes no way, as it comes and goes.
+     */
+    struct Ways {
+        std::vector<int32_t> steps;
+        int32_t limit{0};
+    };
+
+private:
     /* A submarine of the volley, its ammunition when the volley began, the shots it fires and the cell it fires from.
      */
     struct Striker {
@@ -73,6 +86,13 @@ class TaskStealthOperation : public Task {
     int32_t volley_turn{-1};
     // the turns in a row in which a capture or a sabotage made no progress, or a strike's target was out of its rule
     int16_t blocked_turns{0};
+    // the turns in a row in which a strike got nowhere, and the least steps so far that the last of its party had left
+    int16_t idle_turns{0};
+    int32_t least_steps{INT32_MAX};
+    // the ways to the target of a strike, with the turn and the cell of the target that they were found for
+    Ways ways;
+    int32_t ways_turn{-1};
+    Point ways_site;
     bool is_stalled{false};
     bool is_target_destroyed{false};
     std::vector<Striker> strikers;
@@ -118,6 +138,16 @@ class TaskStealthOperation : public Task {
     /* The number of units that the operation recruits.
      */
     int32_t GetWantedUnitCount() const;
+
+    /* The ways to the target of the strike, up to date.
+     */
+    const Ways& GetWays();
+
+    /* Counts the turns in which the strike gets nowhere: the last of its whole party comes no closer to the target than
+     * before, or the strike lacks submarines and no shipyard of the team has a way to the target. A new submarine and a
+     * volley start the count again.
+     */
+    void CountIdleTurn();
 
     /* Plans the turn once: the post of the unit, or the volley of a strike.
      */
@@ -218,16 +248,33 @@ public:
 
     /* The submarines that a strike of the team against the target takes: those of its volley and a quarter more as
      * spares, rounded up, so that one that cannot reach its cell or is found on its way leaves no target alive. Zero
-     * when submarines cannot fire at the target or its volley takes more than a few.
+     * when submarines cannot fire at the target.
      */
     static int32_t GetStrikeSize(uint16_t team, const SpottedUnit& target);
 
-    /* Whether submarines of the team strike the target: an enemy ship, or a building on water, that few submarines
-     * destroy in one volley and that no other enemy able to fight or detect submarines can reach after the volley. A
-     * connector counts only where its loss cuts buildings off from a supply. A unit that also moves on land leaves the
-     * water before the volley.
+    /* Whether submarines of the team strike the target: an enemy ship, or a building on water, that no other enemy able
+     * to detect submarines can reach after the volley. An enemy that only fires at submarines finds none before they
+     * fire, so it keeps them away only from a target that detects them itself. A connector counts only where its loss
+     * cuts buildings off from a supply. A unit that also moves on land leaves the water before the volley.
      */
     static bool IsStrikeTarget(uint16_t team, const SpottedUnit& target);
+
+    /* Whether the submarine has ammunition and needs no repair before it strikes.
+     */
+    static bool IsReadyToStrike(UnitInfo& unit);
+
+    /* The ways to the target for submarines of the team.
+     */
+    static Ways FindWays(uint16_t team, const SpottedUnit& target);
+
+    /* The steps to the target of the ways from the cells beside the unit, a submarine or the shipyard that builds it;
+     * INT32_MAX when there is no way.
+     */
+    static int32_t GetSteps(const Ways& ways, UnitInfo& unit);
+
+    /* Whether the team has a shipyard from which a strike on the target of the ways takes submarines.
+     */
+    static bool HasShipyard(uint16_t team, const Ways& ways);
 
     /* What the loss of the connector cuts off, as far as the records of the team show its complex.
      */
@@ -238,9 +285,23 @@ public:
     SmartList<UnitInfo>& GetUnits();
 
     /* Whether the capture or the sabotage gives up as its unit found no way to the target, or no safe cell next to it,
-     * in two turns in a row, or the strike as its target was out of the strike rule in two turns in a row.
+     * in two turns in a row, or the strike as its target was out of the strike rule in two turns in a row or as it got
+     * nowhere for a few turns.
      */
     bool IsBlocked() const;
+
+    /* Whether the operation takes the unit: for a strike a submarine ready to strike with a way to the target, or a
+     * shipyard with one, which is to build a submarine for it.
+     */
+    bool IsUnitTaken(UnitInfo& unit);
+
+    /* Whether every submarine that the strike has so far gets to the target of the ways.
+     */
+    bool IsPartyTaken(const Ways& target_ways);
+
+    /* Sends the strike against the other target.
+     */
+    void ChangeTarget(SpottedUnit& new_target);
 
     bool IsUnitTransferable(UnitInfo& unit);
     int32_t GetCautionLevel(UnitInfo& unit);

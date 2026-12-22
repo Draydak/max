@@ -153,9 +153,9 @@ public:
     /* The orders of the unit type at the priority that the team's materials pay for: the raw materials of the
      * complexes with a factory that can start them, of the type that builds the unit type unless factory types are
      * given, or of all its complexes while the team has no such factory, less what the unit orders ranked before hold,
-     * over the price of one at the team's build turns and 1x. Orders of the same priority rank before when ties are
-     * held. An order holds its cost once it is a build or a free factory can start it, before that only against orders
-     * for the same factories.
+     * over the price of one at the team's build turns and 1x. Builds of the same priority rank before, and orders of
+     * the same priority that wait do when ties are held. An order holds its cost once it is a build or a free factory
+     * can start it, before that only against orders for the same factories.
      */
     int32_t CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held);
     int32_t CountPaidOrders(ResourceID unit_type, const std::vector<ResourceID>& factory_types, uint16_t team,

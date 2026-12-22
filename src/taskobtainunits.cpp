@@ -29,6 +29,7 @@
 #include "task_manager.hpp"
 #include "taskcreatebuilding.hpp"
 #include "taskcreateunit.hpp"
+#include "taskstealthoperation.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
 
@@ -197,6 +198,8 @@ Point TaskObtainUnits::GetSite() const { return point; }
 
 bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
     TaskCreateUnit* const order = GetOrder();
+    Task* const request = order ? order->GetParent() : this;
+    Task* const requester = request ? request->GetParent() : nullptr;
     bool result = true;
 
     if (order && (unit.flags & STATIONARY)) {
@@ -204,6 +207,10 @@ bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
 
     } else if (m_parent && m_parent->GetType() == TaskType_TaskCreateBuilding) {
         result = dynamic_cast<TaskCreateBuilding*>(m_parent.Get())->IsBuilderTaken(unit);
+    }
+
+    if (result && requester && requester->GetType() == TaskType_TaskStealthOperation) {
+        result = dynamic_cast<TaskStealthOperation*>(requester)->IsUnitTaken(unit);
     }
 
     return result;
