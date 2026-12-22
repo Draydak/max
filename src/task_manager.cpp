@@ -64,8 +64,9 @@ struct TaskManager_Pool {
 };
 
 /* A unit order of the team, the factory types that can start it, the first choice first, and whether the team has one;
- * what it still costs and the complexes that pay for it; whether it is a build or its need still wants it, and whether
- * it stays in the list.
+ * what it still costs and the complexes that pay for it; whether it is a build or its need still wants it, whether it
+ * spends materials from now on, as a build or as an order that a free factory can start, and whether it stays in the
+ * list.
  */
 struct TaskManager_PlanOrder {
     SmartPointer<TaskCreateUnit> order;
@@ -74,6 +75,7 @@ struct TaskManager_PlanOrder {
     int32_t cost;
     std::vector<Complex*> complexes;
     bool is_needed;
+    bool is_spending;
     bool is_kept;
 };
 
@@ -362,21 +364,76 @@ static bool TaskManager_IsPlannedBefore(const TaskManager_PlanOrder& order, cons
     return TaskManager_IsRankedBefore(order.order.Get(), other.order.Get());
 }
 
-/* Whether the lists share a complex.
+/* Whether the lists share a complex or a factory type.
  */
-static bool TaskManager_IsSharing(const std::vector<Complex*>& complexes, const std::vector<Complex*>& others) {
+template <typename T>
+static bool TaskManager_IsSharing(const std::vector<T>& items, const std::vector<T>& others) {
     bool result = false;
 
-    for (size_t i = 0; i < complexes.size() && !result; ++i) {
-        result = std::find(others.begin(), others.end(), complexes[i]) != others.end();
+    for (size_t i = 0; i < items.size() && !result; ++i) {
+        result = std::find(others.begin(), others.end(), items[i]) != others.end();
     }
 
     return result;
 }
 
-/* The unit orders of the team in the rank of the list: a build holds what it still costs at its rate in the complex
- * of its factory, an order that waits the whole cost of its type at 1x in the complexes that can start it, unless its
- * need has ended.
+/* The free factories of the team by type, those that await orders and serve no task.
+ */
+static std::vector<int32_t> TaskManager_CountFreeFactories(uint16_t team) {
+    std::vector<int32_t> result(UNIT_END, 0);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == team && (*it).hits > 0 && (*it).GetOrder() == ORDER_AWAIT && !(*it).IsDisabled() &&
+            !(*it).GetTask()) {
+            ++result[(*it).GetUnitType()];
+        }
+    }
+
+    return result;
+}
+
+/* Whether the order spends materials from now on: it has its factory, or a free one can start it, which then is no
+ * longer free for the orders ranked after.
+ */
+static bool TaskManager_TakeFactory(const TaskManager_PlanOrder& order, std::vector<int32_t>& free_factories) {
+    bool result = order.order->IsActivelyBuilding() || order.order->GetBuilder();
+
+    for (size_t i = 0; i < order.factory_types.size() && !result; ++i) {
+        int32_t& factory_count = free_factories[order.factory_types[i]];
+
+        if (factory_count > 0) {
+            --factory_count;
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+/* Marks the orders that spend materials from now on. The free factories go to the orders in the rank of the list.
+ */
+static void TaskManager_MarkSpending(uint16_t team, std::vector<TaskManager_PlanOrder>& orders) {
+    std::vector<int32_t> free_factories = TaskManager_CountFreeFactories(team);
+
+    for (size_t i = 0; i < orders.size(); ++i) {
+        orders[i].is_spending = orders[i].is_needed && TaskManager_TakeFactory(orders[i], free_factories);
+    }
+}
+
+/* Whether the order holds its cost against an order that the factory types can start and the complexes pay for: one
+ * that spends materials from now on, or one that waits for the same factories. Against other factories an order that
+ * waits for a busy one holds nothing, as its materials would lie idle.
+ */
+static bool TaskManager_IsHolding(const TaskManager_PlanOrder& order, const std::vector<ResourceID>& factory_types,
+                                  const std::vector<Complex*>& complexes) {
+    return TaskManager_IsSharing(order.complexes, complexes) &&
+           (order.is_spending || TaskManager_IsSharing(order.factory_types, factory_types));
+}
+
+/* The unit orders of the team in the rank of the list: a build costs what is left of it at its rate, paid by the
+ * complex of its factory, an order that waits the whole price of its type at 1x, paid by the complexes that can start
+ * it.
  */
 static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Pool>& pools,
                                       std::vector<TaskManager_PlanOrder>& orders) {
@@ -387,7 +444,7 @@ static void TaskManager_GetPlanOrders(uint16_t team, std::vector<TaskManager_Poo
 
             if (builder_type != INVALID_ID) {
                 const bool is_needed = order->IsActivelyBuilding() || order->IsNeeded();
-                TaskManager_PlanOrder plan_order{order, {builder_type}, true, 0, {}, is_needed, is_needed};
+                TaskManager_PlanOrder plan_order{order, {builder_type}, true, 0, {}, is_needed, false, is_needed};
                 UnitInfo* const factory = order->GetBuilder();
                 int32_t turns;
 
@@ -444,12 +501,13 @@ int32_t TaskManager::CountPaidOrders(ResourceID unit_type, const std::vector<Res
             BuildMenu_GetBuildCost(builder_type, BuildMenu_GetTurnsToBuild(unit_type, team), 1, INT16_MAX, &turns), 1);
 
         TaskManager_GetPlanOrders(team, pools, orders);
+        TaskManager_MarkSpending(team, orders);
 
         for (size_t i = 0; i < orders.size(); ++i) {
             const int16_t rank = orders[i].order->ComparePriority(priority);
 
             if (orders[i].is_needed && (rank < 0 || (rank == 0 && is_tie_held)) &&
-                TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
+                TaskManager_IsHolding(orders[i], factory_types, pool.complexes)) {
                 materials -= orders[i].cost;
             }
         }
@@ -518,40 +576,18 @@ static int32_t TaskManager_GetSpareMaterials(TaskCreate& order, const TaskManage
     const uint16_t team = order.GetTeam();
     std::vector<TaskManager_Pool> pools;
     std::vector<TaskManager_PlanOrder> orders;
-    int32_t free_factories[UNIT_END]{};
     int32_t result = pool.materials;
     int32_t turns;
 
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-         ++it) {
-        if ((*it).team == team && (*it).hits > 0 && (*it).GetOrder() == ORDER_AWAIT && !(*it).IsDisabled() &&
-            !(*it).GetTask()) {
-            ++free_factories[(*it).GetUnitType()];
-        }
-    }
-
     TaskManager_GetPlanOrders(team, pools, orders);
+    TaskManager_MarkSpending(team, orders);
 
     for (size_t i = 0; i < orders.size(); ++i) {
         TaskCreateUnit& other = *orders[i].order;
 
-        if (&other != &order && orders[i].is_needed) {
-            const bool is_building = other.IsActivelyBuilding();
-            bool is_startable = false;
-
-            for (size_t j = 0; j < orders[i].factory_types.size() && !is_building && !is_startable; ++j) {
-                int32_t& factory_count = free_factories[orders[i].factory_types[j]];
-
-                if (factory_count > 0) {
-                    --factory_count;
-                    is_startable = true;
-                }
-            }
-
-            if ((is_building || is_startable || (!is_urgent && other.IsUrgent())) &&
-                TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
-                result -= orders[i].cost;
-            }
+        if (&other != &order && orders[i].is_needed && (orders[i].is_spending || (!is_urgent && other.IsUrgent())) &&
+            TaskManager_IsSharing(orders[i].complexes, pool.complexes)) {
+            result -= orders[i].cost;
         }
     }
 
@@ -1059,6 +1095,7 @@ void TaskManager::UpdatePlan(uint16_t team) {
     std::vector<TaskManager_Pool> pools;
     std::vector<TaskManager_PlanOrder> orders;
     std::vector<ResourceID> awaited_factories;
+    std::vector<int32_t> free_factories = TaskManager_CountFreeFactories(team);
 
     is_production_limited[team] = false;
 
@@ -1070,7 +1107,7 @@ void TaskManager::UpdatePlan(uint16_t team) {
             int32_t materials = pool.materials;
 
             for (size_t j = 0; j < i; ++j) {
-                if (orders[j].is_kept && TaskManager_IsSharing(orders[j].complexes, pool.complexes)) {
+                if (orders[j].is_kept && TaskManager_IsHolding(orders[j], orders[i].factory_types, pool.complexes)) {
                     materials -= orders[j].cost;
                 }
             }
@@ -1089,6 +1126,8 @@ void TaskManager::UpdatePlan(uint16_t team) {
                 }
             }
         }
+
+        orders[i].is_spending = orders[i].is_kept && TaskManager_TakeFactory(orders[i], free_factories);
     }
 
 #if !defined(NDEBUG)
