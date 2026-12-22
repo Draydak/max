@@ -205,6 +205,10 @@ public:
      */
     static ResourceID GetFerryType(UnitInfo& unit);
 
+    /* Whether transports carry units of the type where they find no way: those that cannot enter water.
+     */
+    static bool IsCarried(ResourceID unit_type);
+
     /* The speed points that a stealth unit keeps at the end of its moves while it is hidden where it stands and no
      * enemy team detects it, so that it can step aside once from a mover that runs into it: two, one for a unit of at
      * most five speed points, and always less than its full speed. None for a carrier with passengers aboard, which

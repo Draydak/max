@@ -34,7 +34,10 @@ std::string TaskConnectionAssistant::WriteStatusLog() const { return "Connection
 
 uint8_t TaskConnectionAssistant::GetType() const { return TaskType_TaskConnectionAssistant; }
 
-void TaskConnectionAssistant::BeginTurn() { manager->ReconnectBuildings(); }
+void TaskConnectionAssistant::BeginTurn() {
+    manager->ReconnectBuildings();
+    manager->PlanBoardwalks();
+}
 
 void TaskConnectionAssistant::RemoveSelf() {
     manager = nullptr;

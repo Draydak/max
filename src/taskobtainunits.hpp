@@ -46,7 +46,8 @@ public:
     UnitInfo* FindUnit(ResourceID unit_type, bool mode);
     Point GetSite() const;
 
-    /* Whether the requester takes the unit now: an order takes a factory only when it can start its build there.
+    /* Whether the requester takes the unit now: an order takes a factory only when it can start its build there, and a
+     * builder that gets to its site.
      */
     bool IsUnitTaken(UnitInfo& unit);
 

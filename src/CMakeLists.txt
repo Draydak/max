@@ -175,6 +175,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/zonewalker.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/threatmodel.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/killzonemap.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/reachmap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/terraindistancefield.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/pathrequest.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskpathrequest.cpp

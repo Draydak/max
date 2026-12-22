@@ -33,17 +33,24 @@ class TaskCreateBuilding : public TaskCreate {
     Point site;
     uint8_t op_state;
     SmartPointer<Zone> zone;
+    // the type that raises the building
+    ResourceID builder_type;
     bool needs_water_platforms;
-    bool boardwalk;
+    // whether a bridge to the building was given up, so that the way there is planned again
+    bool needs_bridges;
     Point rubble_wait_site;
     int32_t rubble_wait_turn;
-    int32_t move_blocked_turn;
+    // the last turn in which the builders did not get to the site
+    int32_t site_lost_turn;
     SmartList<Task> tasks;
 
     bool IsWantedByParent();
     void RequestBuilder();
     bool IsBuilderRequestReady();
     bool IsSiteTaken();
+    bool IsSiteReached();
+    bool IsSiteLost();
+    void GiveUpSite();
     void ReleaseBuilder();
     Task* GetSitePreparation();
     void AbandonSite();
@@ -58,10 +65,7 @@ class TaskCreateBuilding : public TaskCreate {
     void Activate();
     void FindBuildSite();
     bool CheckMaterials();
-    void BuildBoardwalks();
-    void BuildBridges();
-    void MarkBridgeAreas(AccessMap& map);
-    void PopulateMap(AccessMap& map);
+    bool BuildBridges();
     bool FindBridgePath(AccessMap& map, int32_t value);
 
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
@@ -93,7 +97,22 @@ public:
     bool HasCommittedToSite();
     void Prioritize(uint16_t priority);
 
+    /* Whether the order takes the builder: one that gets to its site, or any builder while none gets there and the
+     * order can still change its site.
+     */
+    bool IsBuilderTaken(UnitInfo& unit);
+
     int32_t EstimateBuildTime();
+
+    /* Marks where the team can plan bridges: land 2, water 1, the buildings, standing and planned, 4, and the dangerous
+     * cells 0.
+     */
+    static void MarkBridgeAreas(AccessMap& map, uint16_t team);
+
+    /* Counts the water cells with a bridge or a water platform, built or ordered, as land, and takes out the cells with
+     * a deposit and those that the team's bridge builders do not get to.
+     */
+    static void PopulateMap(AccessMap& map, uint16_t team);
 };
 
 #endif /* TASKCREATEBUILDING_HPP */

@@ -126,7 +126,8 @@ class TaskManageBuildings : public Task {
     void DeleteMap(uint16_t** construction_map);
     void MarkMiningAreas(uint16_t** construction_map);
     void MarkBuildingAreas(uint16_t** construction_map, int32_t area_expanse, int32_t area_offset);
-    void ClearBuildingAreas(uint16_t** construction_map, TaskCreateBuilding* task);
+    void FindBuilderCells(std::vector<uint8_t>& cells, ResourceID unit_type, TaskCreateBuilding* task);
+    void ClearBuildingAreas(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type);
     void ClearPathways(uint16_t** construction_map, Rect bounds, int32_t unit_size);
     void ClearPlannedBuildings(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type,
                                uint16_t task_priority);
@@ -184,7 +185,7 @@ class TaskManageBuildings : public Task {
     void MakeConnectors(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, Task* task);
     bool CheckNeeds();
     void ClearAreasNearBuildings(AccessMap& access_map, int32_t area_expanse, TaskCreateBuilding* task);
-    void EvaluateDangers(AccessMap& access_map);
+    void EvaluateDangers(AccessMap& access_map, TaskCreateBuilding* task);
     void MarkDefenseRing(uint16_t** construction_map, AccessMap& access_map, Rect bounds, int32_t value);
     void MarkDefenseSites(uint16_t** construction_map, AccessMap& access_map, TaskCreateBuilding* task, int32_t value);
     void ClearDefenseSites(AccessMap& access_map, ResourceID unit_type, TaskCreateBuilding* task,
@@ -199,6 +200,7 @@ class TaskManageBuildings : public Task {
     void UpdateAccessMap(AccessMap& access_map, TaskCreateBuilding* task);
     bool EvaluateNeedForRadar(AccessMap& access_map, TaskCreateBuilding* task);
     bool MarkBuildings(AccessMap& access_map, Point& site, int32_t planned_connector_marker);
+    void MarkUnreachedSquares(AccessMap& access_map);
     void MarkConnections(AccessMap& access_map, Point site, int32_t value);
     void UpdateConnectors(AccessMap& access_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry);
     int32_t GetConnectionDistance(AccessMap& access_map, Point& site1, Point site2, uint16_t team, int32_t value);
@@ -239,6 +241,15 @@ public:
     bool CreateBuilding(ResourceID unit_type, Task* task, uint16_t task_priority);
 
     bool ReconnectBuildings();
+
+    /* Plans a boardwalk, a bridge, on every free water cell beside the team's large buildings that its builders get to,
+     * from the start of the construction on.
+     */
+    void PlanBoardwalks();
+
+    /* Whether the cell lies beside a large building of the team, standing or ordered, that gets boardwalks.
+     */
+    bool IsBoardwalkWanted(Point site);
 };
 
 /* The distance from the site to the team's front, the nearest of the kill zones' middle cells or enemy base circle

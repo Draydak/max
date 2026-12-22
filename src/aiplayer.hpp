@@ -22,10 +22,12 @@
 #ifndef AI_PLAYER_HPP
 #define AI_PLAYER_HPP
 
+#include <memory>
 #include <vector>
 
 #include "base_circles.hpp"
 #include "killzonemap.hpp"
+#include "reachmap.hpp"
 #include "spottedunit.hpp"
 #include "taskattackreserve.hpp"
 #include "taskclearzone.hpp"
@@ -121,6 +123,9 @@ class AiPlayer {
     uint32_t searched_teams{0};
 
     KillZoneMap kill_zones;
+
+    // the cells that the team's builders get to, a map per builder type, made when the turn first asks for it
+    std::vector<std::unique_ptr<ReachMap>> reach_maps;
 
     SmartList<TransportOrder> transport_orders;
 
@@ -301,6 +306,10 @@ public:
     bool FindReconPoint(Point site, Point& point, uint32_t& surfaces) const;
 
     const KillZoneMap& GetKillZones() const;
+
+    /* The cells that the team's units of the type get to, as the map was when the turn first asked for them.
+     */
+    const ReachMap& GetReachMap(ResourceID unit_type);
 
     /* The longest range among the armed mobile enemy units the team has spotted that can fire at a unit of the type.
      */

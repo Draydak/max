@@ -24,6 +24,7 @@
 #include "access.hpp"
 #include "ailog.hpp"
 #include "task_manager.hpp"
+#include "taskcreatebuilding.hpp"
 #include "taskcreateunit.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -96,7 +97,7 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
                 speed = (*unit).build_time * (*unit).GetBaseValues()->GetAttribute(ATTRIB_SPEED) +
                         Access_GetApproximateDistance(point.x - (*unit).grid_x, point.y - (*unit).grid_y);
 
-                if (selected_unit == nullptr || (best_speed > speed)) {
+                if ((selected_unit == nullptr || (best_speed > speed)) && IsUnitTaken(*unit)) {
                     is_unit_available = false;
                     selected_unit = unit->Get();
                     best_speed = speed;
@@ -144,6 +145,9 @@ bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
 
     if (m_parent && m_parent->GetType() == TaskType_TaskCreateUnit && (unit.flags & STATIONARY)) {
         result = dynamic_cast<TaskCreateUnit*>(m_parent.Get())->IsStartable(unit);
+
+    } else if (m_parent && m_parent->GetType() == TaskType_TaskCreateBuilding) {
+        result = dynamic_cast<TaskCreateBuilding*>(m_parent.Get())->IsBuilderTaken(unit);
     }
 
     return result;

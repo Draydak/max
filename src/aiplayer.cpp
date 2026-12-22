@@ -1924,6 +1924,7 @@ void AiPlayer::BeginTurn() {
         end_turn_retry_counter = 0;
 
         transport_orders.Clear();
+        reach_maps.clear();
 
         ForgetSpottedUnits();
 
@@ -2614,6 +2615,7 @@ void AiPlayer::Init(uint16_t team) {
     lost_contacts.clear();
     searched_teams = 0;
     kill_zones.Reset();
+    reach_maps.clear();
     air_force.Clear();
     ground_forces.Clear();
 
@@ -3348,6 +3350,25 @@ bool AiPlayer::FindReconPoint(Point site, Point& point, uint32_t& surfaces) cons
 }
 
 const KillZoneMap& AiPlayer::GetKillZones() const { return kill_zones; }
+
+const ReachMap& AiPlayer::GetReachMap(ResourceID unit_type) {
+    const ReachMap* result = nullptr;
+
+    for (const std::unique_ptr<ReachMap>& reach_map : reach_maps) {
+        if (reach_map->GetUnitType() == unit_type) {
+            result = reach_map.get();
+        }
+    }
+
+    if (!result) {
+        std::unique_ptr<ReachMap> reach_map = std::make_unique<ReachMap>(player_team, unit_type);
+
+        result = reach_map.get();
+        reach_maps.push_back(std::move(reach_map));
+    }
+
+    return *result;
+}
 
 void AiPlayer::UnitLost(UnitInfo* unit) {
     if (unit->team == player_team || unit->IsVisibleToTeam(player_team)) {

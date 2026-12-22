@@ -412,7 +412,7 @@ void TaskMove::EventZoneCleared(Zone* zone_, bool status) {
 }
 
 void TaskMove::AttemptTransport() {
-    if (ResourceManager_GetUnit(passenger->GetUnitType()).GetLandType() & SURFACE_TYPE_WATER) {
+    if (!IsCarried(passenger->GetUnitType())) {
         Finished(TASKMOVE_RESULT_BLOCKED);
 
     } else {
@@ -1978,6 +1978,10 @@ UnitInfo* TaskMove::FindUnit(SmartList<UnitInfo>* units, uint16_t team, Resource
     }
 
     return nullptr;
+}
+
+bool TaskMove::IsCarried(ResourceID unit_type) {
+    return !(ResourceManager_GetUnit(unit_type).GetLandType() & SURFACE_TYPE_WATER);
 }
 
 ResourceID TaskMove::GetFerryType(UnitInfo& unit) {
