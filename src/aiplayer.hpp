@@ -127,6 +127,9 @@ class AiPlayer {
     // the cells that the team's builders get to, a map per builder type, made when the turn first asks for it
     std::vector<std::unique_ptr<ReachMap>> reach_maps;
 
+    // the type that builds each unit type by the game rules, asked once at the start of a game
+    std::vector<ResourceID> builder_types;
+
     SmartList<TransportOrder> transport_orders;
 
     Point target_location;
@@ -283,6 +286,10 @@ public:
      * the weights of the team's strategy: how much of the effort against such a target falls to the unit type.
      */
     int32_t GetCounterShare(ResourceID unit_type, ResourceID target_type);
+
+    /* The type that builds the unit type for the team by the game rules, INVALID_ID when none does.
+     */
+    ResourceID GetBuilderType(ResourceID unit_type) const;
 
     void SetInfoMapPoint(Point site);
 

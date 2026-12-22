@@ -213,14 +213,6 @@ static int32_t TaskStealthManager_GetCounterInfiltrators(uint16_t team) {
     return (total_share + 999) / 1000;
 }
 
-/* Whether the team has a factory that builds the type.
- */
-static bool TaskStealthManager_HasFactory(uint16_t team, ResourceID unit_type) {
-    const ResourceID builder_type = Builder_GetBuilderType(team, unit_type);
-
-    return builder_type != INVALID_ID && TaskMove::FindUnit(&UnitsManager_StationaryUnits, team, builder_type);
-}
-
 /* The submarines that the strikes of the team may take in all: those that the team has and those that the raw
  * materials of its complexes with a shipyard pay for beyond the orders more urgent than the manager's, less those that
  * it keeps for reconnaissance. The price is what the shipyard spends on the build at the team's build turns and 1x, so
@@ -232,7 +224,7 @@ static int32_t TaskStealthManager_GetStrikeCap(uint16_t team, uint16_t priority,
 
     AILOG(log, "Stealth manager: strike cap.");
 
-    if (TaskStealthManager_HasFactory(team, SUBMARNE)) {
+    if (TaskManager.HasFactory(team, {AiPlayer_Teams[team].GetBuilderType(SUBMARNE)})) {
         paid_submarines = TaskManager.CountPaidOrders(SUBMARNE, team, priority, false);
     }
 
@@ -471,7 +463,7 @@ void TaskStealthManager::RequestKills() {
 void TaskStealthManager::PlanCaptures() {
     if (CountOperations(STEALTH_OPERATION_CAPTURE) == 0 &&
         (TaskMove::FindUnit(&UnitsManager_MobileLandSeaUnits, m_team, COMMANDO) ||
-         TaskStealthManager_HasFactory(m_team, COMMANDO))) {
+         TaskManager.HasFactory(m_team, {AiPlayer_Teams[m_team].GetBuilderType(COMMANDO)}))) {
         SmartList<SpottedUnit>& records = AiPlayer_Teams[m_team].GetSpottedUnits();
         SpottedUnit* best_target = nullptr;
         int32_t best_distance = INT32_MAX;
@@ -722,7 +714,7 @@ void TaskStealthManager::BuildUnits(ResourceID unit_type, int32_t wanted_count) 
         unit_type == COMMANDO && builder_type != INVALID_ID && Builder_IsBuildable(m_team, builder_type);
 
     if (wanted_count > 0 && Builder_IsBuildable(m_team, unit_type) &&
-        (is_factory_requested || TaskStealthManager_HasFactory(m_team, unit_type)) && !IsOrderWaiting(unit_type) &&
+        (is_factory_requested || TaskManager.HasFactory(m_team, {builder_type})) && !IsOrderWaiting(unit_type) &&
         Task_EstimateTurnsTillMissionEnd() >
             UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_TURNS) &&
         TaskStealthManager_CountUnits(m_team, unit_type) < wanted_count &&

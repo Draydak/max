@@ -21,8 +21,11 @@
 
 #include "taskobtainunits.hpp"
 
+#include <algorithm>
+
 #include "access.hpp"
 #include "ailog.hpp"
+#include "aiplayer.hpp"
 #include "task_manager.hpp"
 #include "taskcreatebuilding.hpp"
 #include "taskcreateunit.hpp"
@@ -44,6 +47,37 @@ uint32_t TaskObtainUnits::CountInstancesOfUnitType(ResourceID unit_type) {
     }
 
     return count;
+}
+
+/* The order that asks for its factory with the request, none for any other request.
+ */
+TaskCreateUnit* TaskObtainUnits::GetOrder() const {
+    TaskCreateUnit* result = nullptr;
+
+    if (m_parent && m_parent->GetType() == TaskType_TaskCreateUnit) {
+        result = dynamic_cast<TaskCreateUnit*>(m_parent.Get());
+    }
+
+    return result;
+}
+
+ResourceID TaskObtainUnits::GetServedType(const UnitInfo& unit) {
+    TaskCreateUnit* const order = GetOrder();
+    ResourceID result = INVALID_ID;
+
+    if (order) {
+        const std::vector<ResourceID>& factory_types = order->GetFactoryTypes();
+
+        if (units->GetCount() &&
+            std::find(factory_types.begin(), factory_types.end(), unit.GetUnitType()) != factory_types.end()) {
+            result = *units[0];
+        }
+
+    } else if (CountInstancesOfUnitType(unit.GetUnitType())) {
+        result = unit.GetUnitType();
+    }
+
+    return result;
 }
 
 bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode) {
@@ -136,15 +170,37 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
     return selected_unit;
 }
 
+/* A unit for the type in the list: one of the type, and for an order a factory of the first of its factory types that
+ * has one for it.
+ */
+UnitInfo* TaskObtainUnits::FindServingUnit(ResourceID unit_type) {
+    TaskCreateUnit* const order = GetOrder();
+    UnitInfo* result = nullptr;
+
+    if (order) {
+        const std::vector<ResourceID>& factory_types = order->GetFactoryTypes();
+
+        for (size_t i = 0; i < factory_types.size() && !result; ++i) {
+            result = FindUnit(factory_types[i], false);
+        }
+
+    } else {
+        result = FindUnit(unit_type, false);
+    }
+
+    return result;
+}
+
 /* The site the units are wanted at.
  */
 Point TaskObtainUnits::GetSite() const { return point; }
 
 bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
+    TaskCreateUnit* const order = GetOrder();
     bool result = true;
 
-    if (m_parent && m_parent->GetType() == TaskType_TaskCreateUnit && (unit.flags & STATIONARY)) {
-        result = dynamic_cast<TaskCreateUnit*>(m_parent.Get())->IsStartable(unit);
+    if (order && (unit.flags & STATIONARY)) {
+        result = order->IsStartable(unit);
 
     } else if (m_parent && m_parent->GetType() == TaskType_TaskCreateBuilding) {
         result = dynamic_cast<TaskCreateBuilding*>(m_parent.Get())->IsBuilderTaken(unit);
@@ -201,15 +257,13 @@ bool TaskObtainUnits::IsNeeded() {
 }
 
 void TaskObtainUnits::AddUnit(UnitInfo& unit) {
-    auto unit_type{unit.GetUnitType()};
-
-    int32_t index = units->Find(&unit_type);
+    const ResourceID served_type = GetServedType(unit);
 
     AILOG(log, "Obtain Units: Add {} {}.", ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data(),
           unit.unit_id);
 
-    if (CountInstancesOfUnitType(unit.GetUnitType())) {
-        units->Remove(index);
+    if (served_type != INVALID_ID) {
+        units->Remove(static_cast<uint32_t>(units->Find(&served_type)));
         m_parent->AddUnit(unit);
 
         if (units->GetCount() == 0) {
@@ -246,7 +300,7 @@ void TaskObtainUnits::EndTurn() {
 
     if (init) {
         for (int32_t i = units.GetCount() - 1; i >= 0; --i) {
-            UnitInfo* unit = FindUnit(*units[i], false);
+            UnitInfo* unit = FindServingUnit(*units[i]);
 
             if (unit) {
                 Task* task;
@@ -272,7 +326,7 @@ void TaskObtainUnits::EndTurn() {
 
         for (uint32_t i = 0; i < units.GetCount(); ++i) {
             if (ResourceManager_GetUnit(*units[i]).GetFlags() & STATIONARY) {
-                TaskManager.CreateBuilding(*units[i], m_team, point, this);
+                RequestBuilding(*units[i]);
             } else if (*units[i] == CONSTRCT || *units[i] == ENGINEER) {
                 TaskManager.CreateUnit(*units[i], m_team, point, this);
             } else if (!IsUnitTypeRequested[*units[i]]) {
@@ -298,6 +352,32 @@ void TaskObtainUnits::EndTurn() {
 // once the units are requested, the end turn only drops a request that is no longer needed
 bool TaskObtainUnits::IsEndTurnNeeded() {
     return init || !units.GetCount() || m_parent == nullptr || !m_parent->IsNeeded();
+}
+
+/* Asks for one more building of the type. An order asks for the first of its factory types, but not while the team
+ * lacks that type and has another that can start the order.
+ */
+void TaskObtainUnits::RequestBuilding(ResourceID unit_type) {
+    TaskCreateUnit* const order = GetOrder();
+    ResourceID building_type = unit_type;
+
+    if (order) {
+        const std::vector<ResourceID>& factory_types = order->GetFactoryTypes();
+
+        building_type = factory_types.front();
+
+        if (!TaskManager.HasFactory(m_team, {building_type}) && TaskManager.HasFactory(m_team, factory_types)) {
+            AILOG(log, "Obtain Unit: no {} is built for the {}, another factory of the team can start it.",
+                  ResourceManager_GetUnit(building_type).GetSingularName().data(),
+                  ResourceManager_GetUnit(order->GetUnitType()).GetSingularName().data());
+
+            building_type = INVALID_ID;
+        }
+    }
+
+    if (building_type != INVALID_ID) {
+        TaskManager.CreateBuilding(building_type, m_team, point, this);
+    }
 }
 
 /* The units of the type that the request ordered and still waits for.
@@ -333,8 +413,11 @@ void TaskObtainUnits::RequestUnits(ResourceID unit_type, uint16_t team, int32_t 
 
     if (Task_EstimateTurnsTillMissionEnd() >=
         UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
+        const std::vector<ResourceID> factory_types =
+            FindFactoryTypes(unit_type, AiPlayer_Teams[team].GetBuilderType(unit_type));
+
         for (int32_t i = ordered_amount;
-             i < requested_amount && TaskManager.IsOrderPaid(unit_type, team, task_priority); ++i) {
+             i < requested_amount && TaskManager.IsOrderPaid(unit_type, factory_types, team, task_priority); ++i) {
             SmartPointer<TaskCreateUnit> create_unit_task(new (std::nothrow) TaskCreateUnit(unit_type, this, site));
 
             TaskManager.AppendTask(*create_unit_task);
@@ -350,30 +433,40 @@ void TaskObtainUnits::RemoveSelf() {
     TaskManager.RemoveTask(*this);
 }
 
-/* The requester's need picks the type, and the request then waits for the type picked in place of the ordered one,
- * or no longer for the ordered one when the need takes nothing from the factory. A request that waits for nothing
- * more tells its requester at its turn end.
+/* The requester's need picks the type, and the request then waits for the type picked in place of the ordered one. None
+ * when the request no longer waits for a unit of the ordered type.
  */
 ResourceID TaskObtainUnits::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) {
     const int64_t index = units->Find(&unit_type);
-    ResourceID result = unit_type;
+    ResourceID result = INVALID_ID;
 
     if (index >= 0 && m_parent) {
         result = m_parent->ChooseUnitType(unit_type, builder_type);
 
-        if (result != unit_type) {
+        if (result != unit_type && result != INVALID_ID) {
             units.Remove(static_cast<uint32_t>(index));
-
-            if (result != INVALID_ID) {
-                units.PushBack(&result);
-
-            } else if (!units.GetCount()) {
-                RemindTurnEnd();
-            }
+            units.PushBack(&result);
         }
     }
 
     return result;
+}
+
+std::vector<ResourceID> TaskObtainUnits::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type) {
+    return m_parent ? m_parent->FindFactoryTypes(unit_type, builder_type)
+                    : Task::FindFactoryTypes(unit_type, builder_type);
+}
+
+void TaskObtainUnits::DropUnitType(ResourceID unit_type) {
+    const int64_t index = units->Find(&unit_type);
+
+    if (index >= 0) {
+        units.Remove(static_cast<uint32_t>(index));
+
+        if (!units.GetCount()) {
+            RemindTurnEnd();
+        }
+    }
 }
 
 void TaskObtainUnits::AddUnit(ResourceID unit_type) {

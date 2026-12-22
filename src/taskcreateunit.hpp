@@ -22,14 +22,21 @@
 #ifndef TASKCREATEUNIT_HPP
 #define TASKCREATEUNIT_HPP
 
+#include <vector>
+
 #include "taskcreate.hpp"
 
 class TaskCreateUnit : public TaskCreate {
-    // the factory type that the order asks for
+    // the factory type of the ordered unit type
     ResourceID builder_type;
+    // the factory types that can start the order and the turn in which its need named them
+    std::vector<ResourceID> factory_types;
+    int32_t factory_types_turn{-1};
     Point site;
     uint8_t op_state;
 
+    void UpdateFactoryTypes();
+    bool IsServedElsewhere(ResourceID factory_type);
     void StartBuild();
     bool IsFuelFreed(UnitInfo& factory, bool is_start);
     bool IsUnitStillNeeded();
@@ -56,6 +63,11 @@ public:
     bool HasCommittedToSite();
 
     ResourceID GetBuilderType() const;
+
+    /* The factory types that can start the waiting order, the first choice first, as its need named them when the turn
+     * first asked.
+     */
+    const std::vector<ResourceID>& GetFactoryTypes();
 
     /* Whether the order, waiting for a factory, starts its build at the factory now: the complex holds the raw
      * materials for the first turn at 1x and the fuel for the power, and a builder order leaves the team's raw reserve

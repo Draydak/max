@@ -54,7 +54,10 @@ class TaskKillUnit : public Task {
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
     void FindVaildTypes();
+    int32_t GetStanding(ResourceID unit_type) const;
     WeightTable GetCounterTable();
+    bool IsEqualOrBetter(const WeightTable& table, ResourceID unit_type, ResourceID ordered_type) const;
+    WeightTable GetOrderTable(ResourceID unit_type);
     void UpdateDemand();
     bool IsUnitSuitable(UnitInfo& unit);
     bool IsAttackShareLeft();
@@ -91,6 +94,7 @@ public:
     void EventUnitDestroyed(UnitInfo& unit);
     void EventEnemyUnitSpotted(UnitInfo& unit);
     ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
+    std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type);
 
     int32_t GetTotalProjectedDamage();
     bool MoveUnits();

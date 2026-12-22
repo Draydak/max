@@ -21,13 +21,13 @@
 
 #include "taskkillunit.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "access.hpp"
 #include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
-#include "builder.hpp"
 #include "game_manager.hpp"
 #include "task_manager.hpp"
 #include "taskattack.hpp"
@@ -37,6 +37,29 @@
 #include "ticktimer.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
+
+/* How a type stands against the target, the higher the better: the armed target outranges it, it has the target's range
+ * or the target is unarmed, it outranges the armed target, or the armed target cannot hit it.
+ */
+enum { COUNTER_STANDING_OUTRANGED, COUNTER_STANDING_EVEN, COUNTER_STANDING_OUTRANGING, COUNTER_STANDING_OUT_OF_REACH };
+
+/* A factory type that can start an order, and the weight of the best type that it builds for it.
+ */
+struct TaskKillUnit_Factory {
+    ResourceID factory_type;
+    int32_t weight;
+};
+
+static bool TaskKillUnit_IsRankedBefore(const TaskKillUnit_Factory& factory, const TaskKillUnit_Factory& other) {
+    return factory.weight != other.weight ? factory.weight > other.weight : factory.factory_type < other.factory_type;
+}
+
+/* The damage that a unit of the type and values deals to the target in a turn.
+ */
+static int32_t TaskKillUnit_GetDamage(ResourceID unit_type, UnitValues* values, const SpottedUnit& target) {
+    return UnitsManager_GetAttackDamage(unit_type, values, target.GetUnitType(), target.GetValues(), 0) *
+           values->GetAttribute(ATTRIB_ROUNDS);
+}
 
 TaskKillUnit::TaskKillUnit(TaskAttack* task_attack, SpottedUnit* spotted_unit_, uint16_t priority_)
     : Task(spotted_unit_->GetTeam(), task_attack, priority_) {
@@ -163,6 +186,31 @@ void TaskKillUnit::FindVaildTypes() {
     }
 }
 
+/* The standing of a type against the target, by the team's current ranges.
+ */
+int32_t TaskKillUnit::GetStanding(ResourceID unit_type) const {
+    UnitValues* const target_values = spotted_unit->GetValues();
+    int32_t result = COUNTER_STANDING_EVEN;
+
+    if (target_values->GetAttribute(ATTRIB_ATTACK) > 0) {
+        const int32_t range =
+            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_RANGE);
+        const int32_t target_range = target_values->GetAttribute(ATTRIB_RANGE);
+
+        if (!Access_IsValidAttackTargetType(spotted_unit->GetUnitType(), unit_type)) {
+            result = COUNTER_STANDING_OUT_OF_REACH;
+
+        } else if (range > target_range) {
+            result = COUNTER_STANDING_OUTRANGING;
+
+        } else if (range < target_range) {
+            result = COUNTER_STANDING_OUTRANGED;
+        }
+    }
+
+    return result;
+}
+
 /* The valid types that the task draws for its target, without the types that the mission leaves no time to build or
  * that regenerate, weighed by range: four times for a type that outranges an armed target or that the target cannot
  * hit, twice for a type of the target's range or against an unarmed target, once for a type that the target outranges.
@@ -172,27 +220,20 @@ WeightTable TaskKillUnit::GetCounterTable() {
 
     if (spotted_unit) {
         const int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
-        UnitValues* const target_values = spotted_unit->GetValues();
-        const bool is_armed = target_values->GetAttribute(ATTRIB_ATTACK) > 0;
-        const int32_t target_range = target_values->GetAttribute(ATTRIB_RANGE);
 
         for (uint32_t i = 0; i < result.GetCount(); ++i) {
             if (result[i].unit_type != INVALID_ID && result[i].weight > 0) {
-                UnitValues* const values =
-                    UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], result[i].unit_type);
-                const int32_t range = values->GetAttribute(ATTRIB_RANGE);
-                const bool is_out_of_reach =
-                    range > target_range ||
-                    !Access_IsValidAttackTargetType(spotted_unit->GetUnitType(), result[i].unit_type);
+                const int32_t standing = GetStanding(result[i].unit_type);
 
-                if (values->GetAttribute(ATTRIB_TURNS) > turns_till_mission_end ||
+                if (UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], result[i].unit_type)
+                            ->GetAttribute(ATTRIB_TURNS) > turns_till_mission_end ||
                     (ResourceManager_GetUnit(result[i].unit_type).GetFlags() & REGENERATING_UNIT)) {
                     result[i].weight = 0;
 
-                } else if (is_armed && is_out_of_reach) {
+                } else if (standing >= COUNTER_STANDING_OUTRANGING) {
                     result[i].weight *= 4;
 
-                } else if (!is_armed || range == target_range) {
+                } else if (standing == COUNTER_STANDING_EVEN) {
                     result[i].weight *= 2;
                 }
             }
@@ -202,25 +243,121 @@ WeightTable TaskKillUnit::GetCounterTable() {
     return result;
 }
 
-/* The type against the target at this moment among the types that the factory builds, none when the factory builds
- * none of them.
+/* Whether a unit of the type is at least as good against the target as one of the ordered type: it weighs at least as
+ * much, and it stands higher, or as high with at least the range and the damage. Most units cannot hit an aircraft in
+ * flight, so only an aircraft replaces an aircraft. A type that cannot hit the target replaces nothing.
+ */
+bool TaskKillUnit::IsEqualOrBetter(const WeightTable& table, ResourceID unit_type, ResourceID ordered_type) const {
+    const bool is_aircraft = ResourceManager_GetUnit(unit_type).GetFlags() & MOBILE_AIR_UNIT;
+    const bool is_aircraft_ordered = ResourceManager_GetUnit(ordered_type).GetFlags() & MOBILE_AIR_UNIT;
+    bool result = false;
+
+    if (table.GetWeight(unit_type) >= table.GetWeight(ordered_type) && (is_aircraft || !is_aircraft_ordered) &&
+        Access_IsValidAttackTargetType(unit_type, spotted_unit->GetUnitType())) {
+        const int32_t standing = GetStanding(unit_type);
+        const int32_t ordered_standing = GetStanding(ordered_type);
+
+        if (standing == ordered_standing) {
+            UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type);
+            UnitValues* const ordered_values =
+                UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], ordered_type);
+
+            result = values->GetAttribute(ATTRIB_RANGE) >= ordered_values->GetAttribute(ATTRIB_RANGE) &&
+                     TaskKillUnit_GetDamage(unit_type, values, *spotted_unit) >=
+                         TaskKillUnit_GetDamage(ordered_type, ordered_values, *spotted_unit);
+
+        } else {
+            result = standing > ordered_standing;
+        }
+    }
+
+    return result;
+}
+
+/* The counter table with the types that an order of the type may become: those that are equal or better, or every type
+ * that the need takes once it no longer takes the ordered one.
+ */
+WeightTable TaskKillUnit::GetOrderTable(ResourceID unit_type) {
+    const WeightTable table(GetCounterTable());
+    WeightTable result(table);
+
+    if (table.GetWeight(unit_type) > 0) {
+        for (uint32_t i = 0; i < result.GetCount(); ++i) {
+            if (result[i].weight > 0 && !IsEqualOrBetter(table, result[i].unit_type, unit_type)) {
+                result[i].weight = 0;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* The type against the target at this moment among the types that the factory builds and that the order may become,
+ * none when there is no such type or no target.
  */
 ResourceID TaskKillUnit::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) {
-    ResourceID result = unit_type;
+    ResourceID result = INVALID_ID;
 
     if (spotted_unit && m_parent) {
         FindVaildTypes();
 
-        WeightTable table(GetCounterTable());
+        WeightTable table(GetOrderTable(unit_type));
 
         for (uint32_t i = 0; i < table.GetCount(); ++i) {
-            if (table[i].unit_type == INVALID_ID ||
-                Builder_GetBuilderType(m_team, table[i].unit_type) != builder_type) {
+            if (AiPlayer_Teams[m_team].GetBuilderType(table[i].unit_type) != builder_type) {
                 table[i].weight = 0;
             }
         }
 
         result = table.RollUnitType();
+    }
+
+    return result;
+}
+
+/* The factory types that build a type that the order may become, by the task's present table: that of the ordered type
+ * first, the others by the weight of their best type.
+ */
+std::vector<ResourceID> TaskKillUnit::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type) {
+    std::vector<TaskKillUnit_Factory> factories;
+    std::vector<ResourceID> result;
+
+    if (spotted_unit && m_parent) {
+        if (!weight_table.GetCount()) {
+            FindVaildTypes();
+        }
+
+        const WeightTable table(GetOrderTable(unit_type));
+
+        for (uint32_t i = 0; i < table.GetCount(); ++i) {
+            const ResourceID factory_type = AiPlayer_Teams[m_team].GetBuilderType(table[i].unit_type);
+
+            if (table[i].weight > 0 && factory_type != INVALID_ID) {
+                const int32_t weight = factory_type == builder_type ? INT32_MAX : table[i].weight;
+                size_t index = 0;
+
+                while (index < factories.size() && factories[index].factory_type != factory_type) {
+                    ++index;
+                }
+
+                if (index < factories.size()) {
+                    factories[index].weight = std::max(factories[index].weight, weight);
+
+                } else {
+                    factories.push_back({factory_type, weight});
+                }
+            }
+        }
+
+        std::sort(factories.begin(), factories.end(), TaskKillUnit_IsRankedBefore);
+
+        for (const TaskKillUnit_Factory& factory : factories) {
+            result.push_back(factory.factory_type);
+        }
+    }
+
+    if (result.empty()) {
+        result.push_back(builder_type);
     }
 
     return result;

@@ -2623,6 +2623,12 @@ void AiPlayer::Init(uint16_t team) {
     need_init = true;
     tasks_pending = true;
 
+    builder_types.clear();
+
+    for (int32_t unit_type = UNIT_START; unit_type < UNIT_END; ++unit_type) {
+        builder_types.push_back(Builder_GetBuilderType(player_team, static_cast<ResourceID>(unit_type)));
+    }
+
     task_list.Clear();
 
     find_mines_task = nullptr;
@@ -3350,6 +3356,10 @@ bool AiPlayer::FindReconPoint(Point site, Point& point, uint32_t& surfaces) cons
 }
 
 const KillZoneMap& AiPlayer::GetKillZones() const { return kill_zones; }
+
+ResourceID AiPlayer::GetBuilderType(ResourceID unit_type) const {
+    return unit_type < builder_types.size() ? builder_types[unit_type] : INVALID_ID;
+}
 
 const ReachMap& AiPlayer::GetReachMap(ResourceID unit_type) {
     const ReachMap* result = nullptr;

@@ -24,6 +24,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "resource_manager.hpp"
 #include "smartobjectarray.hpp"
@@ -592,6 +593,11 @@ public:
      * the ordered type, another type of the factory, or none when the need takes nothing from the factory.
      */
     virtual ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
+
+    /* The factory types that can start an order of the unit type for the task's need, the first choice first: the
+     * builder type of the ordered type, unless the need takes other types in its place. Never empty.
+     */
+    virtual std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type);
 
     /* Whether the task serves an urgent need, so that its orders are built faster. A task is as urgent as its parent.
      */

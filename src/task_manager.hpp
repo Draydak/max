@@ -22,6 +22,8 @@
 #ifndef TASK_MANAGER_HPP
 #define TASK_MANAGER_HPP
 
+#include <vector>
+
 #include "reminders.hpp"
 #include "taskobtainunits.hpp"
 #include "unitinfo.hpp"
@@ -144,18 +146,27 @@ public:
      */
     void CreateUnit(ResourceID unit_type, uint16_t team, Point site, Task* task);
 
+    /* Whether the team has a factory of one of the types.
+     */
+    bool HasFactory(uint16_t team, const std::vector<ResourceID>& factory_types);
+
     /* The orders of the unit type at the priority that the team's materials pay for: the raw materials of the
-     * complexes with a factory of the type, or of all its complexes while the team has no such factory, less what the
-     * unit orders ranked before hold, over the price of one at the team's build turns and 1x. Orders of the same
-     * priority rank before when ties are held.
+     * complexes with a factory that can start them, of the type that builds the unit type unless factory types are
+     * given, or of all its complexes while the team has no such factory, less what the unit orders ranked before hold,
+     * over the price of one at the team's build turns and 1x. Orders of the same priority rank before when ties are
+     * held.
      */
     int32_t CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held);
+    int32_t CountPaidOrders(ResourceID unit_type, const std::vector<ResourceID>& factory_types, uint16_t team,
+                            uint16_t priority, bool is_tie_held);
 
     /* Whether the materials pay for one more order of the unit type at the priority. While the team has no factory
-     * for it, only one order waits, which asks for the factory. When the materials do not pay, the production of the
-     * team is limited until its next turn start.
+     * that can start it, only one order waits, which asks for the factory. When the materials do not pay, the
+     * production of the team is limited until its next turn start.
      */
     bool IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority);
+    bool IsOrderPaid(ResourceID unit_type, const std::vector<ResourceID>& factory_types, uint16_t team,
+                     uint16_t priority);
 
     /* Whether the materials of the team did not pay for an order since its last turn start.
      */

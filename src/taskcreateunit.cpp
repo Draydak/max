@@ -21,6 +21,7 @@
 
 #include "taskcreateunit.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "ai.hpp"
@@ -171,7 +172,7 @@ void TaskCreateUnit::EndTurn() {
             SmartPointer<TaskObtainUnits> task_obtain_units = new (std::nothrow) TaskObtainUnits(this, site);
             op_state = CREATE_UNIT_STATE_OBTAININING_BUILDER;
 
-            task_obtain_units->AddUnit(builder_type);
+            task_obtain_units->AddUnit(GetFactoryTypes().front());
 
             TaskManager.AppendTask(*task_obtain_units);
 
@@ -327,24 +328,80 @@ bool TaskCreateUnit::IsFuelFreed(UnitInfo& factory, bool is_start) {
     return result;
 }
 
+/* Asks the need which factory types can start the order now.
+ */
+void TaskCreateUnit::UpdateFactoryTypes() {
+    std::vector<ResourceID> types(1, builder_type);
+
+    if (factory_types.empty()) {
+        factory_types = types;
+    }
+
+    if (m_parent) {
+        types = m_parent->FindFactoryTypes(unit_type, builder_type);
+    }
+
+    if (types != factory_types) {
+#if !defined(NDEBUG)
+        if (AiLog_IsEnabled()) {
+            std::string names;
+
+            for (const ResourceID type : types) {
+                names += names.empty() ? "" : ", ";
+                names += ResourceManager_GetUnit(type).GetSingularName().data();
+            }
+
+            AILOG(log, "Create {}: {} can start it for {}.",
+                  ResourceManager_GetUnit(unit_type).GetSingularName().data(), names,
+                  TaskCreateUnit_GetNeed(m_parent.Get()));
+        }
+#endif /* !defined(NDEBUG) */
+
+        factory_types = types;
+    }
+
+    factory_types_turn = GameManager_TurnCounter;
+}
+
+const std::vector<ResourceID>& TaskCreateUnit::GetFactoryTypes() {
+    if (factory_types_turn != GameManager_TurnCounter) {
+        UpdateFactoryTypes();
+    }
+
+    return factory_types;
+}
+
+/* Whether the team has a factory that can start the order, but none of the type can.
+ */
+bool TaskCreateUnit::IsServedElsewhere(ResourceID factory_type) {
+    UpdateFactoryTypes();
+
+    return std::find(factory_types.begin(), factory_types.end(), factory_type) == factory_types.end() &&
+           TaskManager.HasFactory(m_team, factory_types);
+}
+
 /* Starts the build at the factory, or gives the factory back when the order cannot start there. The need of the order
- * picks the type at the start, and the order leaves when its need takes nothing from the factory.
+ * picks the type at the start. When it takes nothing from the factory, the order waits for another of the team's
+ * factory types, or leaves.
  */
 void TaskCreateUnit::StartBuild() {
     SDL_assert(op_state == CREATE_UNIT_STATE_WAITING_FOR_MATERIALS);
 
     if (IsStartable(*builder)) {
-        const ResourceID need_type = m_parent ? m_parent->ChooseUnitType(unit_type, builder->GetUnitType()) : unit_type;
+        const ResourceID factory_type = builder->GetUnitType();
+        const ResourceID need_type = m_parent ? m_parent->ChooseUnitType(unit_type, factory_type) : unit_type;
 
         if (need_type != INVALID_ID) {
             SmartObjectArray<ResourceID> build_list;
 
             AILOG(log, "Create {}: the {} starts a {} for {}.",
                   ResourceManager_GetUnit(unit_type).GetSingularName().data(),
-                  ResourceManager_GetUnit(builder->GetUnitType()).GetSingularName().data(),
+                  ResourceManager_GetUnit(factory_type).GetSingularName().data(),
                   ResourceManager_GetUnit(need_type).GetSingularName().data(), TaskCreateUnit_GetNeed(m_parent.Get()));
 
             unit_type = need_type;
+            builder_type = factory_type;
+            factory_types_turn = -1;
 
             IsFuelFreed(*builder, true);
 
@@ -357,10 +414,25 @@ void TaskCreateUnit::StartBuild() {
             builder->SetBuildList(build_list);
             builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(0, 0)});
 
+        } else if (IsServedElsewhere(factory_type)) {
+            AILOG(log, "Create {}: the {} goes back, {} takes nothing from it.",
+                  ResourceManager_GetUnit(unit_type).GetSingularName().data(),
+                  ResourceManager_GetUnit(factory_type).GetSingularName().data(),
+                  TaskCreateUnit_GetNeed(m_parent.Get()));
+
+            TaskManager.ClearUnitTasksAndRemindAvailable(&*builder);
+            RemindTurnEnd();
+
         } else {
+            TaskObtainUnits* const request = dynamic_cast<TaskObtainUnits*>(m_parent.Get());
+
             AILOG(log, "Create {}: the order leaves, {} takes nothing from the {}.",
                   ResourceManager_GetUnit(unit_type).GetSingularName().data(), TaskCreateUnit_GetNeed(m_parent.Get()),
-                  ResourceManager_GetUnit(builder->GetUnitType()).GetSingularName().data());
+                  ResourceManager_GetUnit(factory_type).GetSingularName().data());
+
+            if (request) {
+                request->DropUnitType(unit_type);
+            }
 
             Abort();
         }
