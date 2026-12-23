@@ -56,13 +56,6 @@ static constexpr int32_t TaskMove_SideStepReserve{2};
 static constexpr int32_t TaskMove_SlowSideStepReserve{1};
 static constexpr int32_t TaskMove_SlowSideStepperSpeed{5};
 
-/* Whether the unit carries units.
- */
-static bool TaskMove_HasPassengers(UnitInfo* unit) {
-    return unit->storage > 0 &&
-           ResourceManager_GetUnit(unit->GetUnitType()).GetCargoType() >= Unit::CargoType::CARGO_TYPE_LAND;
-}
-
 /* Pays the cost of a step from speed and move_fraction as a move does; false when they do not cover it.
  */
 static bool TaskMove_PayStep(int32_t step_cost, int32_t* speed, int32_t* move_fraction) {
@@ -2000,7 +1993,7 @@ int32_t TaskMove::GetSideStepReserve(UnitInfo* unit) {
     int32_t result = 0;
 
     if (UnitInfo_IsStealthUnitType(unit->GetUnitType()) && unit->IsStealthy() && !unit->IsDetectedByOtherTeam() &&
-        !TaskMove_HasPassengers(unit)) {
+        !unit->HasPassengers()) {
         const int32_t full_speed = unit->GetBaseValues()->GetAttribute(ATTRIB_SPEED);
 
         result = (full_speed > TaskMove_SlowSideStepperSpeed) ? TaskMove_SideStepReserve : TaskMove_SlowSideStepReserve;

@@ -3485,6 +3485,10 @@ UnitOrderType UnitInfo::GetDisplayedOrder() const noexcept {
     return result;
 }
 
+bool UnitInfo::HasPassengers() const noexcept {
+    return storage > 0 && ResourceManager_GetUnit(unit_type).GetCargoType() >= Unit::CargoType::CARGO_TYPE_LAND;
+}
+
 bool UnitInfo::IsSwitchedOff() const noexcept { return Cargo_IsPowerSwitched(unit_type) && !IsSwitchedOn(); }
 
 void UnitInfo::SetSentry(bool sentry) noexcept {

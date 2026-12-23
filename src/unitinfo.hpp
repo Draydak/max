@@ -333,6 +333,15 @@ public:
                (unit->state == ORDER_STATE_STORE || unit->state == ORDER_STATE_BUILDING_READY);
     }
 
+    // units ride in it
+    [[nodiscard]] bool HasPassengers() const noexcept;
+
+    // an infiltrator steals only a mobile unit that holds no other unit, neither passengers nor the unit that it
+    // finished building
+    [[nodiscard]] bool IsStealable() const noexcept {
+        return !(flags & STATIONARY) && !HasPassengers() && !IsHoldingFinishedUnit();
+    }
+
     // the owner stopped the build, the factory keeps its build list and the turns left until the owner starts it
     [[nodiscard]] bool IsBuildStopped() const noexcept {
         return orders == ORDER_AWAIT && (status_bits & STATUS_BUILD_STOPPED);

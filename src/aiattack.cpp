@@ -423,12 +423,16 @@ bool AiAttack_IsValidSabotageTarget(UnitInfo* unit, const SpottedUnit& target) {
     bool result;
 
     // as for a player, an infiltrator sabotages only what it could target, which leaves submarines out
-    if (unit->GetUnitType() == COMMANDO && (target_flags & ELECTRONIC_UNIT) && !(target_flags & HOVERING) &&
-        (!target.IsDisabled() || !(target_flags & STATIONARY)) && AiAttack_IsValidAttackTarget(unit, target)) {
+    if (unit->GetUnitType() != COMMANDO || !(target_flags & ELECTRONIC_UNIT) || (target_flags & HOVERING) ||
+        !AiAttack_IsValidAttackTarget(unit, target)) {
+        result = false;
+
+    } else if (!target.IsDisabled()) {
         result = true;
 
     } else {
-        result = false;
+        // only a steal is left against a disabled unit, and what the unit holds shows while the team sees it
+        result = target.IsVisible() ? target.GetVisibleUnit()->IsStealable() : !(target_flags & STATIONARY);
     }
 
     return result;

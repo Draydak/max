@@ -1430,10 +1430,7 @@ bool UnitsManager_IsValidStealthTarget(UnitInfo* unit, UnitInfo* target, int32_t
         result = false;
 
     } else if (order == ORDER_AWAIT_STEAL_UNIT) {
-        result = !(target->flags & STATIONARY) &&
-                 !((target->GetUnitType() == CLNTRANS || target->GetUnitType() == SEATRANS ||
-                    target->GetUnitType() == AIRTRANS) &&
-                   target->storage);
+        result = target->IsStealable();
 
     } else {
         result = !target->IsDisabled();
