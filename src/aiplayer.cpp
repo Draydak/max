@@ -39,6 +39,7 @@
 #include "menu.hpp"
 #include "message_manager.hpp"
 #include "randomizer.hpp"
+#include "reminders.hpp"
 #include "remote.hpp"
 #include "researchmenu.hpp"
 #include "resource_manager.hpp"
@@ -2509,6 +2510,9 @@ void AiPlayer::LogEndTurnState() const {
           UnitsManager_TeamInfo[player_team].finished_turn, need_init, tasks_pending, end_turn_retry_counter);
 }
 
+/* Runs the team's end turn checks, one per call. Their count wraps around while the team waits for a player to end
+ * the turn, and the checks start over.
+ */
 bool AiPlayer::CheckEndTurn() {
     bool result;
 
@@ -2519,6 +2523,12 @@ bool AiPlayer::CheckEndTurn() {
             }
 
             ++end_turn_retry_counter;
+
+#if !defined(NDEBUG)
+            if (!end_turn_retry_counter) {
+                Reminders_ClearTaskCounts();
+            }
+#endif /* !defined(NDEBUG) */
 
             if (end_turn_retry_counter >= 10) {
                 if (end_turn_retry_counter != 10 || AreActionsPending()) {
