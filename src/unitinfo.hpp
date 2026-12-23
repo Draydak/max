@@ -298,6 +298,9 @@ public:
         return orders == ORDER_MOVE || orders == ORDER_MOVE_TO_UNIT || orders == ORDER_MOVE_TO_ATTACK;
     }
 
+    // a hidden unit's side step goes on top of a move that waits for its path or for the next turn
+    [[nodiscard]] bool HasWaitingMove() const noexcept { return HasMoveOrder() && GetPriorOrder() == ORDER_MOVE; }
+
     // the order has to finish before the turn can end, which an order that the disable holds cannot
     [[nodiscard]] bool IsBlockingEndTurn() const noexcept {
         return !IsHeldByDisable() &&
@@ -471,6 +474,10 @@ public:
     SmartPointer<UnitInfo> MakeCopy();
     void MoveFinished(bool mode = true);
     void StopMove();
+
+    /* The move that waits beneath a side step ends.
+     */
+    void EndWaitingMove() noexcept;
     void BlockedOnPathRequest(bool mode = true, bool skip_notification = false);
     void RestoreOrders();
     void PushOrder() noexcept;

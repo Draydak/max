@@ -1950,6 +1950,7 @@ void UnitInfo::Move() {
                     SetEnemy(nullptr);
                 }
 
+                EndWaitingMove();
                 BlockedOnPathRequest(true, true);
 
                 return;
@@ -3445,6 +3446,7 @@ void UnitInfo::StopMovement() {
 
     if (orders == ORDER_MOVE && path != nullptr) {
         if (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION) {
+            EndWaitingMove();
             path->CancelMovement(this);
 
         } else {
@@ -3511,8 +3513,8 @@ void UnitInfo::SetDisabled(bool disabled) noexcept {
     ORDER_LOG_WRITE(this);
 }
 
-/* A hidden unit makes way for a mover that would find it: it steps into a cell that it can enter and pay for. False
- * when it keeps its cell, so that the mover's team finds it.
+/* A hidden unit makes way for a mover that would find it: it steps into a cell that it can enter and pay for, and
+ * its waiting move goes on from there. False when it keeps its cell, so that the mover's team finds it.
  */
 bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
     bool result;
@@ -3537,7 +3539,8 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
                 result = true;
 
             } else if (orders == ORDER_MOVE &&
-                       (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION)) {
+                       (state == ORDER_STATE_IN_PROGRESS || state == ORDER_STATE_IN_TRANSITION ||
+                        state == ORDER_STATE_ISSUING_PATH)) {
                 result = true;
 
             } else if (!OrderGate_AdmitRequest(this, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_IN_PROGRESS)) {
@@ -3624,11 +3627,11 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
                         }
                     }
 
-                    SmartPointer<GroundPath> ground_path(new (std::nothrow) GroundPath(best_site.x, best_site.y));
+                    SmartPointer<GroundPath> ground_path(new (std::nothrow) GroundPath(best_site.x, best_site.y, true));
 
                     ground_path->AddStep(best_site.x - this->grid_x, best_site.y - this->grid_y);
 
-                    // the side step goes on top of a resting unit and takes the place of a move
+                    // the side step goes on top of a resting unit and of a waiting move
                     UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
                                                 {.move_to = best_site, .path = &*ground_path});
 
@@ -3947,10 +3950,15 @@ void UnitInfo::MoveFinished(bool mode) {
     }
 }
 
-// a move under way ends, the unit stands with a stopped move order
+// a move under way ends, the unit stands with a stopped move order, which is the waiting move after a side step
 void UnitInfo::StopMove() {
     if (HasMoveOrder()) {
         MoveFinished(false);
+
+        if (HasWaitingMove()) {
+            RestoreOrders();
+        }
+
         SetOrder(ORDER_MOVE);
         SetOrderState(ORDER_STATE_EXECUTING_ORDER);
     }
@@ -4150,6 +4158,12 @@ void UnitInfo::InsertOrderBeneath(const UnitOrderType order, const UnitOrderStat
     }
 
     order_stack.push_back(std::move(entry));
+}
+
+void UnitInfo::EndWaitingMove() noexcept {
+    if (HasWaitingMove()) {
+        order_stack.pop_back();
+    }
 }
 
 /* The orders beneath the current one end; the current order then goes back to await when it ends.

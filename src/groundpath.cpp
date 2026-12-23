@@ -36,9 +36,10 @@
 static uint32_t Paths_GroundPath_TypeIndex;
 static RegisterClass Paths_GroundPath_ClassRegister("GroundPath", &Paths_GroundPath_TypeIndex, &GroundPath::Allocate);
 
-GroundPath::GroundPath() : m_step_index(0) {}
+GroundPath::GroundPath() : m_step_index(0), m_is_side_step(false) {}
 
-GroundPath::GroundPath(int32_t target_x, int32_t target_y) : UnitPath(target_x, target_y), m_step_index(0) {}
+GroundPath::GroundPath(int32_t target_x, int32_t target_y, bool is_side_step)
+    : UnitPath(target_x, target_y), m_step_index(0), m_is_side_step(is_side_step) {}
 
 GroundPath::~GroundPath() {}
 
@@ -62,6 +63,7 @@ void GroundPath::FileLoad(SmartFileReader& file) noexcept {
 
     } else {
         file.Read(m_step_index);
+        file.Read(m_is_side_step);
         file.Read(m_halt_x);
         file.Read(m_halt_y);
     }
@@ -83,6 +85,7 @@ void GroundPath::FileSave(SmartFileWriter& file) noexcept {
     file.Write(m_end_x);
     file.Write(m_end_y);
     file.Write(m_step_index);
+    file.Write(m_is_side_step);
     file.Write(m_halt_x);
     file.Write(m_halt_y);
 
@@ -229,10 +232,16 @@ int32_t GroundPath::GetMovementCost(UnitInfo* unit) {
     return result;
 }
 
-/* the unit has no movement left this turn and waits on its path */
-static void GroundPath_WaitForNextTurn(UnitInfo* unit) {
-    unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-    unit->MoveFinished();
+/* The unit has no movement left this turn and waits on its path. A side step does not wait, it ends.
+ */
+static void GroundPath_WaitForNextTurn(UnitInfo* unit, bool is_side_step) {
+    if (is_side_step) {
+        unit->BlockedOnPathRequest();
+
+    } else {
+        unit->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
+        unit->MoveFinished();
+    }
 }
 
 bool GroundPath::Execute(UnitInfo* unit) {
@@ -268,13 +277,13 @@ bool GroundPath::Execute(UnitInfo* unit) {
 
     speed = unit->speed;
 
-    if (unit->group_speed > 0) {
+    if (unit->group_speed > 0 && !m_is_side_step) {
         speed = unit->group_speed - 1;
     }
 
     if (speed == 0 || unit->engine == 0) {
         if (unit->engine) {
-            GroundPath_WaitForNextTurn(unit);
+            GroundPath_WaitForNextTurn(unit, m_is_side_step);
 
         } else {
             unit->ClearUnitList();
@@ -414,7 +423,7 @@ bool GroundPath::Execute(UnitInfo* unit) {
             return true;
 
         } else {
-            GroundPath_WaitForNextTurn(unit);
+            GroundPath_WaitForNextTurn(unit, m_is_side_step);
 
             return false;
         }
@@ -436,7 +445,7 @@ bool GroundPath::Execute(UnitInfo* unit) {
 
             unit->ClearMovementWait();
 
-            if (unit->GetOrder() == ORDER_BUILD ||
+            if (m_is_side_step || unit->GetOrder() == ORDER_BUILD ||
                 UnitsManager_TeamInfo[unit->team].team_type == TEAM_TYPE_ELIMINATED ||
                 (GameManager_GameState == GAME_STATE_9_END_TURN && GameManager_TurnTimerValue == 0)) {
                 unit->BlockedOnPathRequest();
@@ -592,6 +601,10 @@ void GroundPath::WritePacket(NetPacket& packet) {
     for (int32_t i = 0; i < steps_count; ++i) {
         packet << *m_steps[i];
     }
+
+    if (steps_count > 0) {
+        packet << m_is_side_step;
+    }
 }
 
 void GroundPath::ReadPacket(NetPacket& packet, int32_t steps_count) {
@@ -601,6 +614,8 @@ void GroundPath::ReadPacket(NetPacket& packet, int32_t steps_count) {
         packet >> step;
         m_steps.PushBack(&step);
     }
+
+    packet >> m_is_side_step;
 }
 
 void GroundPath::AppendLinearSteps(int32_t distance_x_, int32_t distance_y_) {

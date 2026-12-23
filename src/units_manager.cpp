@@ -2265,7 +2265,8 @@ void UnitsManager_PushNewOrder(UnitInfo* const unit, const UnitOrderType order, 
 /* A command or a stop for a unit whose order on top is a move. On its way the unit takes it at the end of its step:
  * the command waits right beneath the move, whose way ends at the next cell, and a command done in place keeps the rest
  * of the way beneath itself. At a cell a command with a way of its own takes the move's place, a stop ends the move,
- * and a command done in place goes on top of it.
+ * and a command done in place goes on top of it. The move that waits beneath a side step ends with a stop and with a
+ * command that has a way of its own, and goes on after a command done in place.
  */
 void UnitsManager_RequestOverMove(UnitInfo* const unit, const UnitOrderType order, const UnitOrderStateType state,
                                   const UnitInfo::OrderContext& context) {
@@ -2273,7 +2274,10 @@ void UnitsManager_RequestOverMove(UnitInfo* const unit, const UnitOrderType orde
     const bool is_stop = order == ORDER_AWAIT && state == ORDER_STATE_EXECUTING_ORDER;
 
     if (UnitsManager_IsMoveOnItsWay(unit)) {
-        if (is_in_place) {
+        if (!is_in_place) {
+            unit->EndWaitingMove();
+
+        } else if (!unit->HasWaitingMove()) {
             unit->InsertOrderBeneath(unit->GetOrder(), ORDER_STATE_INIT, {});
         }
 
@@ -2357,6 +2361,10 @@ bool UnitsManager_SetNewOrderInt(UnitInfo* unit, const OrderRequest request, con
 
         } else if ((order == ORDER_ACTIVATE || order == ORDER_UNLOAD) && unit->IsMoveUnderWay()) {
             // a container on its way lets no unit out, as the unit leaves for a cell next to where it stands
+
+        } else if (request == ORDER_REQUEST_PARTNER && UnitsManager_IsMoveOnTop(unit)) {
+            // a side step goes on top of a waiting move, which goes on from the new cell
+            UnitsManager_PushNewOrder(unit, order, state, context);
 
         } else if (is_command && UnitsManager_IsMoveOnTop(unit)) {
             UnitsManager_RequestOverMove(unit, order, state, context);

@@ -27,11 +27,13 @@
 
 class GroundPath : public UnitPath {
     uint32_t m_step_index;
+    // the one step of a hidden unit that makes way for a mover
+    bool m_is_side_step;
     SmartObjectArray<PathStep> m_steps;
 
 public:
     GroundPath();
-    GroundPath(int32_t target_x, int32_t target_y);
+    GroundPath(int32_t target_x, int32_t target_y, bool is_side_step = false);
     ~GroundPath();
 
     static FileObject* Allocate() noexcept;
