@@ -48,6 +48,10 @@ public:
     static bool IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode);
 
     uint32_t CountInstancesOfUnitType(ResourceID unit_type);
+
+    /* The types of the units that the request still waits for.
+     */
+    std::vector<ResourceID> GetUnitTypes() const;
     UnitInfo* FindUnit(ResourceID unit_type, bool mode);
     Point GetSite() const;
 
@@ -58,7 +62,7 @@ public:
 
     /* Whether the requester takes the unit now: an order takes a factory only when it can start its build there, and a
      * builder that gets to its site. A strike takes a submarine that gets to its target, and its orders a shipyard from
-     * which one gets there.
+     * which one gets there. The defense reserve takes a unit that one of its areas needs.
      */
     bool IsUnitTaken(UnitInfo& unit);
 

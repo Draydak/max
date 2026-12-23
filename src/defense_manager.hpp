@@ -39,7 +39,10 @@ struct DefenseDemand {
 class DefenseManager {
     SmartList<UnitInfo> units;
     WeightTable weight_table;
-    SmartObjectArray<ResourceID> unit_types;
+    // the manager's requests, which know the units on order
+    SmartList<TaskObtainUnits> requests;
+
+    std::vector<ResourceID> GetOrderedTypes();
 
 public:
     DefenseManager();
@@ -54,10 +57,10 @@ public:
     void MaintainDefences(Task* task);
     void EvaluateNeeds(uint16_t team, int32_t* unit_counts);
 
-    /* Orders what the demands lack beyond the units on order. The given percentage of the units that would win the
-     * fight is enough.
+    /* Orders what the demands lack beyond the units on order, with a request of the task for units at the site. The
+     * given percentage of the units that would win the fight is enough.
      */
-    void PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, TaskObtainUnits* task,
+    void PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, Task* task, Point site,
                       int32_t* unit_counts);
 };
 

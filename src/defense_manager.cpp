@@ -60,20 +60,31 @@ void DefenseManager::ClearUnitsList() {
     }
 
     units.Clear();
+    requests.Clear();
+}
+
+/* The types of the units that the manager's requests still wait for. A request that waits for none is done.
+ */
+std::vector<ResourceID> DefenseManager::GetOrderedTypes() {
+    std::vector<ResourceID> result;
+
+    for (auto it = requests.Begin(), it_end = requests.End(); it != it_end; ++it) {
+        const std::vector<ResourceID> unit_types = (*it).GetUnitTypes();
+
+        if (unit_types.empty()) {
+            requests.Remove(*it);
+
+        } else {
+            result.insert(result.end(), unit_types.begin(), unit_types.end());
+        }
+    }
+
+    return result;
 }
 
 bool DefenseManager::HasRule(ResourceID unit_type) const { return weight_table.GetWeight(unit_type) != 0; }
 
-void DefenseManager::AddUnit(UnitInfo* unit) {
-    auto unit_type{unit->GetUnitType()};
-    auto position = unit_types->Find(&unit_type);
-
-    if (position != -1) {
-        unit_types.Remove(position);
-    }
-
-    units.PushBack(*unit);
-}
+void DefenseManager::AddUnit(UnitInfo* unit) { units.PushBack(*unit); }
 
 bool DefenseManager::RemoveUnit(UnitInfo* unit) {
     bool result;
@@ -124,12 +135,12 @@ void DefenseManager::MaintainDefences(Task* task) {
 }
 
 void DefenseManager::EvaluateNeeds(uint16_t team, int32_t* unit_counts) {
-    for (uint32_t i = 0; i < unit_types.GetCount(); ++i) {
-        auto unit_type = Builder_GetBuilderType(team, *unit_types[i]);
+    for (const ResourceID unit_type : GetOrderedTypes()) {
+        const ResourceID builder_type = AiPlayer_Teams[team].GetBuilderType(unit_type);
 
-        if (unit_type != INVALID_ID) {
-            if (unit_counts[unit_type] > 0) {
-                --unit_counts[unit_type];
+        if (builder_type != INVALID_ID) {
+            if (unit_counts[builder_type] > 0) {
+                --unit_counts[builder_type];
             }
         }
     }
@@ -139,16 +150,16 @@ void DefenseManager::EvaluateNeeds(uint16_t team, int32_t* unit_counts) {
  * left. The more a type takes on of the threats there, the more often it is drawn. A demand that no free factory builds
  * for waits.
  */
-void DefenseManager::PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, TaskObtainUnits* task,
+void DefenseManager::PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, Task* task, Point site,
                                   int32_t* unit_counts) {
     const uint16_t team = task->GetTeam();
     TeamUnits* const team_units = UnitsManager_TeamInfo[team].team_units;
+    SmartPointer<TaskObtainUnits> request;
     std::vector<ResourceID> builder_types(weight_table.GetCount(), INVALID_ID);
     std::vector<int32_t> shares(weight_table.GetCount());
     DefenseDemand* demand;
 
-    for (uint32_t i = 0; i < unit_types.GetCount(); ++i) {
-        const ResourceID unit_type = *unit_types[i];
+    for (const ResourceID unit_type : GetOrderedTypes()) {
         int32_t share = 0;
 
         demand = nullptr;
@@ -216,14 +227,21 @@ void DefenseManager::PlanDefenses(std::vector<DefenseDemand>& demands, int32_t p
                 }
             }
 
-            unit_types.PushBack(&unit_type);
+            if (!request) {
+                request = new (std::nothrow) TaskObtainUnits(task, site);
+            }
 
-            task->AddUnit(unit_type);
+            request->AddUnit(unit_type);
 
         } else {
             demand->lack = 0;
         }
 
         demand = DefenseManager_GetLargestDemand(demands);
+    }
+
+    if (request) {
+        requests.PushBack(*request);
+        TaskManager.AppendTask(*request);
     }
 }

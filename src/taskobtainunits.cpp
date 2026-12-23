@@ -50,6 +50,16 @@ uint32_t TaskObtainUnits::CountInstancesOfUnitType(ResourceID unit_type) {
     return count;
 }
 
+std::vector<ResourceID> TaskObtainUnits::GetUnitTypes() const {
+    std::vector<ResourceID> result;
+
+    for (uint32_t i = 0; i < units->GetCount(); ++i) {
+        result.push_back(*units[i]);
+    }
+
+    return result;
+}
+
 /* The order that asks for its factory with the request, none for any other request.
  */
 TaskCreateUnit* TaskObtainUnits::GetOrder() const {
@@ -207,6 +217,9 @@ bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
 
     } else if (m_parent && m_parent->GetType() == TaskType_TaskCreateBuilding) {
         result = dynamic_cast<TaskCreateBuilding*>(m_parent.Get())->IsBuilderTaken(unit);
+
+    } else if (m_parent && m_parent->GetType() == TaskType_TaskDefenseReserve) {
+        result = m_parent->IsUnitUsable(unit);
     }
 
     if (result && requester && requester->GetType() == TaskType_TaskStealthOperation) {

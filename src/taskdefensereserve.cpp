@@ -944,7 +944,6 @@ void TaskDefenseReserve::BeginTurn() {
 }
 
 void TaskDefenseReserve::EndTurn() {
-    SmartPointer<TaskObtainUnits> obtain_units_task;
     int32_t unit_counts[UNIT_END];
     std::vector<DefenseDemand> demands;
 
@@ -963,8 +962,6 @@ void TaskDefenseReserve::EndTurn() {
             }
         }
     }
-
-    obtain_units_task = new (std::nothrow) TaskObtainUnits(this, site);
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
@@ -996,10 +993,8 @@ void TaskDefenseReserve::EndTurn() {
             demands.push_back(demand);
         }
 
-        managers[manager].PlanDefenses(demands, GoalPercent, &*obtain_units_task, unit_counts);
+        managers[manager].PlanDefenses(demands, GoalPercent, this, site, unit_counts);
     }
-
-    TaskManager.AppendTask(*obtain_units_task);
 }
 
 bool TaskDefenseReserve::Execute(UnitInfo& unit) {
