@@ -835,10 +835,18 @@ void TaskCreateBuilding::EndTurn() {
             RequestBuilder();
         }
 
-    } else if (op_state == CREATE_BUILDING_STATE_BUILDING) {
-        // the construction is lost with its builder
+    } else if (IsConstructionLost()) {
         Abort();
     }
+}
+
+/* Whether the construction is lost with its builder. A finished building stands without it, and the task waits until
+ * a builder that was disabled or stolen has left the site.
+ */
+bool TaskCreateBuilding::IsConstructionLost() {
+    return !builder &&
+           (op_state == CREATE_BUILDING_STATE_BUILDING || op_state == CREATE_BUILDING_STATE_MOVING_OFF_SITE) &&
+           (!building || building->hits == 0);
 }
 
 // without a builder the end turn only asks for one, unless it is already getting one, or ends a lost construction
@@ -846,7 +854,7 @@ bool TaskCreateBuilding::IsEndTurnNeeded() {
     return builder ||
            (unit_type != INVALID_ID && op_state != CREATE_BUILDING_STATE_GETTING_BUILDER &&
             op_state < CREATE_BUILDING_STATE_BUILDING && !GetSitePreparation() && IsBuilderRequestReady()) ||
-           op_state == CREATE_BUILDING_STATE_BUILDING;
+           IsConstructionLost();
 }
 
 bool TaskCreateBuilding::ExchangeOperator(UnitInfo& unit_) {

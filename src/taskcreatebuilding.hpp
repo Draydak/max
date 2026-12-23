@@ -50,6 +50,7 @@ class TaskCreateBuilding : public TaskCreate {
     bool IsSiteTaken();
     bool IsSiteReached();
     bool IsSiteLost();
+    bool IsConstructionLost();
     void GiveUpSite();
     void ReleaseBuilder();
     Task* GetSitePreparation();
