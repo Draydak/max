@@ -346,6 +346,12 @@ void TaskCreateBuilding::Abort() {
 
     m_parent = nullptr;
     manager = nullptr;
+
+    // no unit keeps an aborted task, which has no unit type any more
+    if (building) {
+        building->RemoveTask(this);
+    }
+
     building = nullptr;
 
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
@@ -648,8 +654,13 @@ void TaskCreateBuilding::AddUnit(UnitInfo& unit) {
         AILOG(log, "Build {} at [{},{}]: Add {}", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
               site.x + 1, site.y + 1, ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data());
 
-        if (unit.GetUnitType() == unit_type && unit.grid_x == site.x && unit.grid_y == site.y &&
-            unit.GetOrder() != ORDER_IDLE) {
+        const bool is_building = unit.GetUnitType() == unit_type && unit.grid_x == site.x && unit.grid_y == site.y;
+
+        if (is_building && unit.GetOrder() == ORDER_IDLE) {
+            // the finished building waits until its builder leaves the site
+            building = unit;
+
+        } else if (is_building) {
             SmartPointer<Task> create_building_task(this);
 
             op_state = CREATE_BUILDING_STATE_FINISHED;

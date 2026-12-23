@@ -3825,6 +3825,7 @@ void UnitInfo::SpawnNewUnit() {
 
                 if (GetTask()) {
                     utility_unit->AddTask(GetTask());
+                    GetTask()->AddUnit(*utility_unit);
                 }
             }
         }
