@@ -21,6 +21,8 @@
 
 #include "ai.hpp"
 
+#include <algorithm>
+
 #include "access.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
@@ -44,6 +46,9 @@ static AiReactionStateType Ai_AiReactionState = AI_REACTION_STATE_IDLE;
 
 // the last event that kept the computers from ending their turns, for the log of a turn that runs out of time
 static const char* Ai_LastPendingEvent = "none";
+
+// the build turns of each type by definition, before clans and research change them
+static int32_t Ai_DefinitionTurns[UNIT_END];
 
 #if !defined(NDEBUG)
 // a turn of computers runs up to two hundred end turn sweeps of all teams, a stuck turn whose sweeps restart the end
@@ -76,6 +81,30 @@ int32_t Ai_GetNormalRateBuildCost(ResourceID unit_type, uint16_t team) {
 
     return result;
 }
+
+/* Raises the cost by the values twice in the ratio of the type's build turns by definition to those of the values: once
+ * to the cost by definition, and once more as the team gets that many more units for the same materials.
+ */
+static int32_t Ai_RaiseCost(ResourceID unit_type, UnitValues* values, int32_t cost) {
+    const int32_t definition_turns = Ai_DefinitionTurns[unit_type];
+    const int32_t turns = std::max(1, values->GetAttribute(ATTRIB_TURNS));
+
+    return (cost * definition_turns * definition_turns + turns * turns / 2) / (turns * turns);
+}
+
+int32_t Ai_GetStrength(const UnitInfo& unit) {
+    return Ai_RaiseCost(unit.GetUnitType(), unit.GetBaseValues(), unit.GetNormalRateBuildCost());
+}
+
+int32_t Ai_GetStrength(const SpottedUnit& target) {
+    return Ai_RaiseCost(target.GetUnitType(), target.GetValues(), target.GetNormalRateBuildCost());
+}
+
+int32_t Ai_GetStrengthInTurns(const SpottedUnit& target) {
+    return Ai_RaiseCost(target.GetUnitType(), target.GetValues(), target.GetValues()->GetAttribute(ATTRIB_TURNS));
+}
+
+int32_t Ai_GetDefinitionTurns(ResourceID unit_type) { return Ai_DefinitionTurns[unit_type]; }
 
 bool Ai_IsValidStartingPosition(Rect* bounds) {
     for (int32_t x = bounds->ulx; x <= bounds->lrx; ++x) {
@@ -169,6 +198,14 @@ void Ai_Init() {
     TaskManager.Clear();
 
     AiPlayer_TerrainDistanceField.reset();
+
+    for (int32_t unit_type = 0; unit_type < UNIT_END; ++unit_type) {
+        UnitAttributes attributes;
+
+        if (ResourceManager_GetUnitAttributes(unit_type, &attributes)) {
+            Ai_DefinitionTurns[unit_type] = attributes.turns_to_build;
+        }
+    }
 
     for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
         AiPlayer_Teams[team].Init(team);

@@ -21,7 +21,6 @@
 
 #include "defense_manager.hpp"
 
-#include "ai.hpp"
 #include "aiplayer.hpp"
 #include "builder.hpp"
 #include "resource_manager.hpp"
@@ -32,6 +31,24 @@
 #include "taskupgrade.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
+
+static DefenseDemand* DefenseManager_GetLargestDemand(std::vector<DefenseDemand>& demands) {
+    DefenseDemand* result = nullptr;
+
+    for (DefenseDemand& demand : demands) {
+        if (demand.lack > 0 && (!result || demand.lack > result->lack)) {
+            result = &demand;
+        }
+    }
+
+    return result;
+}
+
+/* The weight of a type times the thousandths of the threats that one unit takes on, at least 1 for any share.
+ */
+static uint16_t DefenseManager_GetWeight(int64_t weight, int32_t share) {
+    return static_cast<uint16_t>((weight * share * 1000 + CombatForce::FullShare - 1) / CombatForce::FullShare);
+}
 
 DefenseManager::DefenseManager() {}
 
@@ -74,20 +91,6 @@ bool DefenseManager::RemoveUnit(UnitInfo* unit) {
 }
 
 SmartList<UnitInfo>& DefenseManager::GetUnits() { return units; }
-
-/* The turrets of a complex are counted against its threats, so only mobile members make up the value.
- */
-int32_t DefenseManager::GetMobileValue() {
-    int32_t value = 0;
-
-    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
-        if (!((*it).flags & STATIONARY)) {
-            value += (*it).GetNormalRateBuildCost();
-        }
-    }
-
-    return value;
-}
 
 void DefenseManager::AddRule(uint16_t team, ResourceID unit_type, int32_t weight) {
     weight_table.SetTeam(team);
@@ -132,63 +135,95 @@ void DefenseManager::EvaluateNeeds(uint16_t team, int32_t* unit_counts) {
     }
 }
 
-void DefenseManager::PlanDefenses(int32_t asset_value_goal, TaskObtainUnits* task, int32_t* unit_counts) {
-    TeamUnits* team_units = UnitsManager_TeamInfo[task->GetTeam()].team_units;
-    int32_t build_costs = 0;
-    int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
-    WeightTable table(weight_table);
+/* The units on order fill the largest demands that they can help with, and each new unit the largest demand that is
+ * left. The more a type takes on of the threats there, the more often it is drawn. A demand that no free factory builds
+ * for waits.
+ */
+void DefenseManager::PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, TaskObtainUnits* task,
+                                  int32_t* unit_counts) {
+    const uint16_t team = task->GetTeam();
+    TeamUnits* const team_units = UnitsManager_TeamInfo[team].team_units;
+    std::vector<ResourceID> builder_types(weight_table.GetCount(), INVALID_ID);
+    std::vector<int32_t> shares(weight_table.GetCount());
+    DefenseDemand* demand;
 
-    if (table.GetCount()) {
-        const int32_t asset_value = GetMobileValue();
+    for (uint32_t i = 0; i < unit_types.GetCount(); ++i) {
+        const ResourceID unit_type = *unit_types[i];
+        int32_t share = 0;
 
-        for (uint32_t i = 0; i < unit_types.GetCount(); ++i) {
-            build_costs += Ai_GetNormalRateBuildCost(*unit_types[i], task->GetTeam());
+        demand = nullptr;
+
+        for (DefenseDemand& candidate : demands) {
+            if (candidate.lack > 0 && (!demand || candidate.lack > demand->lack)) {
+                const int32_t candidate_share = candidate.threats->GetShare(
+                    unit_type, team_units->GetCurrentUnitValues(unit_type), candidate.kinds, percent);
+
+                if (candidate_share > 0) {
+                    demand = &candidate;
+                    share = candidate_share;
+                }
+            }
         }
+
+        if (demand) {
+            demand->lack -= share;
+        }
+    }
+
+    demand = DefenseManager_GetLargestDemand(demands);
+
+    if (demand) {
+        const int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
 
         for (uint32_t i = 0; i < weight_table.GetCount(); ++i) {
-            SDL_assert(weight_table[i].unit_type != INVALID_ID);
+            const ResourceID unit_type = weight_table[i].unit_type;
 
-            UnitValues* unit_values = team_units->GetCurrentUnitValues(weight_table[i].unit_type);
-            const auto builder_type = Builder_GetBuilderType(task->GetTeam(), weight_table[i].unit_type);
+            SDL_assert(unit_type != INVALID_ID);
 
-            if (unit_values->GetAttribute(ATTRIB_TURNS) > turns_till_mission_end ||
-                unit_values->GetAttribute(ATTRIB_SPEED) == 0 ||
-                (ResourceManager_GetUnit(weight_table[i].unit_type).GetFlags() & REGENERATING_UNIT) ||
-                builder_type == INVALID_ID || unit_counts[builder_type] == 0) {
-                table[i].weight = 0;
+            UnitValues* const unit_values = team_units->GetCurrentUnitValues(unit_type);
+
+            if (unit_values->GetAttribute(ATTRIB_TURNS) <= turns_till_mission_end &&
+                unit_values->GetAttribute(ATTRIB_SPEED) > 0 &&
+                !(ResourceManager_GetUnit(unit_type).GetFlags() & REGENERATING_UNIT)) {
+                builder_types[i] = Builder_GetBuilderType(team, unit_type);
             }
         }
+    }
 
-        while (asset_value + build_costs < asset_value_goal) {
-            auto unit_type = table.RollUnitType();
+    while (demand) {
+        WeightTable table(weight_table);
 
-            if (unit_type != INVALID_ID) {
-                const auto builder_type = Builder_GetBuilderType(task->GetTeam(), unit_type);
-
-                if (builder_type != INVALID_ID) {
-                    --unit_counts[builder_type];
-
-                    if (unit_counts[builder_type] == 0) {
-                        for (uint32_t i = 0; i < table.GetCount(); ++i) {
-                            if (table[i].weight &&
-                                Builder_GetBuilderType(task->GetTeam(), table[i].unit_type) == builder_type) {
-                                table[i].weight = 0;
-                            }
-                        }
-                    }
-
-                    build_costs += Ai_GetNormalRateBuildCost(unit_type, task->GetTeam());
-                    unit_types.PushBack(&unit_type);
-
-                    task->AddUnit(unit_type);
-
-                } else {
-                    table[unit_type].weight = 0;
-                }
+        for (uint32_t i = 0; i < table.GetCount(); ++i) {
+            if (builder_types[i] != INVALID_ID && unit_counts[builder_types[i]] > 0) {
+                shares[i] = demand->threats->GetShare(
+                    table[i].unit_type, team_units->GetCurrentUnitValues(table[i].unit_type), demand->kinds, percent);
 
             } else {
-                return;
+                shares[i] = 0;
             }
+
+            table[i].weight = DefenseManager_GetWeight(table[i].weight, shares[i]);
         }
+
+        auto unit_type = table.RollUnitType();
+
+        if (unit_type != INVALID_ID) {
+            for (uint32_t i = 0; i < table.GetCount(); ++i) {
+                if (table[i].unit_type == unit_type) {
+                    demand->lack -= shares[i];
+
+                    --unit_counts[builder_types[i]];
+                }
+            }
+
+            unit_types.PushBack(&unit_type);
+
+            task->AddUnit(unit_type);
+
+        } else {
+            demand->lack = 0;
+        }
+
+        demand = DefenseManager_GetLargestDemand(demands);
     }
 }

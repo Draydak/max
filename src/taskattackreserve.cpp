@@ -31,6 +31,7 @@
 #include "aiplayer.hpp"
 #include "base_circles.hpp"
 #include "builder.hpp"
+#include "combat_force.hpp"
 #include "game_manager.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
@@ -96,12 +97,15 @@ struct TaskAttackReserveAttack {
     Point target;
 };
 
-/* What the team knows of one enemy team at a turn start: the value of its own attack members whose current targets
- * belong to it, the value of its recorded armed units and turrets, its recorded buildings, and what the reserve gave.
+/* What the team knows of one enemy team at a turn start: its own attack members whose current targets belong to it, the
+ * recorded armed units and turrets with their value and the share of them that the members take on, its recorded
+ * buildings, and what the reserve gave.
  */
 struct TaskAttackReserveEnemy {
-    int32_t attacks{0};
+    CombatForce attackers;
+    CombatForce armed;
     int32_t defenses{0};
+    int64_t share{0};
     bool has_buildings{false};
     bool has_attack{false};
     bool is_weak{false};
@@ -215,7 +219,7 @@ int32_t TaskAttackReserve::GetValue() {
     for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
         if ((*it).GetBaseValues()->GetAttribute(ATTRIB_SPEED) > 0 &&
             (*it).GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) > 0) {
-            result += (*it).GetNormalRateBuildCost();
+            result += Ai_GetStrength(*it);
         }
     }
 
@@ -373,7 +377,7 @@ void TaskAttackReserve::JoinRally(UnitInfo& unit, int32_t index) {
 
     member.enemy = rallies[index].enemy;
     member.enemy_team = rallies[index].enemy_team;
-    member.value = unit.GetNormalRateBuildCost();
+    member.value = Ai_GetStrength(unit);
 
     rallies[index].held += member.value;
     rally_members[unit.GetId()] = member;
@@ -592,8 +596,8 @@ void TaskAttackReserve::BeginTurn() {
     EndTurn();
 }
 
-/* An enemy team is weak when the team's attacks on it are worth at least three quarters of its recorded armed units
- * and turrets, or when it has recorded buildings and no armed records. FinishPercent of the reserve's value then joins
+/* An enemy team is weak when the team's attacks on it take on at least three quarters of its recorded armed units and
+ * turrets, or when it has recorded buildings and no armed records. FinishPercent of the reserve's value then joins
  * the attacks on the weak teams, split by their recorded defenses, the members nearest to a team's bases first. They
  * join as members of the kill task an attack works on, past its demand and the attack's share. A weak team without an
  * attack on it gets one first, on its recorded 2x2 building nearest to the reserve. An attack drops a smaller
@@ -605,6 +609,7 @@ void TaskAttackReserve::FinishWeakTeams() {
     std::vector<TaskAttackReserveAttack> attacks;
     std::vector<TaskAttackReserveFinisher> finishers;
     std::vector<TaskAttackReserveAttackRank> ranks;
+    std::vector<UnitInfo*> members;
     int64_t weights = 0;
     int32_t weak_teams = 0;
 
@@ -613,10 +618,12 @@ void TaskAttackReserve::FinishWeakTeams() {
 
         if (team < PLAYER_TEAM_ALIEN && player.IsEnemyTeam(team) && (*it).GetHits() > 0) {
             const uint32_t unit_flags = (*it).GetUnitFlags();
+            UnitValues* const values = (*it).GetValues();
             TaskAttackReserveEnemy& enemy = enemies[team];
 
-            if ((*it).GetValues()->GetAttribute(ATTRIB_ATTACK) > 0) {
-                enemy.defenses += (*it).GetNormalRateBuildCost();
+            if (values->GetAttribute(ATTRIB_ATTACK) > 0 && values->GetAttribute(ATTRIB_ROUNDS) > 0) {
+                enemy.armed.Add((*it).GetUnitType(), values, CombatForce::AllKinds);
+                enemy.defenses += Ai_GetStrength(*it);
 
             } else if ((unit_flags & STATIONARY) && !(unit_flags & GROUND_COVER) && (*it).GetUnitType() != CNCT_4W) {
                 const int32_t distance = Access_GetSquaredDistance((*it).GetLastPosition(), site);
@@ -635,7 +642,14 @@ void TaskAttackReserve::FinishWeakTeams() {
 
     for (const TaskAttackReserveAttack& entry : attacks) {
         if (entry.team < PLAYER_TEAM_ALIEN) {
-            enemies[entry.team].attacks += entry.attack->GetUnitValue();
+            members.clear();
+            entry.attack->GetMembers(members);
+
+            for (UnitInfo* member : members) {
+                enemies[entry.team].attackers.Add(member->GetUnitType(), member->GetBaseValues(),
+                                                  CombatForce::AllKinds);
+            }
+
             enemies[entry.team].has_attack = true;
         }
     }
@@ -644,8 +658,9 @@ void TaskAttackReserve::FinishWeakTeams() {
         TaskAttackReserveEnemy& enemy = enemies[team];
 
         if (player.IsEnemyTeam(team)) {
-            if (enemy.defenses > 0) {
-                enemy.is_weak = 4 * static_cast<int64_t>(enemy.attacks) >= 3 * static_cast<int64_t>(enemy.defenses);
+            if (enemy.armed.GetCount(CombatForce::AllKinds) > 0) {
+                enemy.share = enemy.armed.GetShare(enemy.attackers, CombatForce::AllKinds, 100);
+                enemy.is_weak = 4 * enemy.share >= 3 * CombatForce::FullShare;
 
             } else {
                 enemy.is_weak = enemy.has_buildings;
@@ -737,7 +752,7 @@ void TaskAttackReserve::FinishWeakTeams() {
                                 finisher.is_joined = true;
 
                                 ++enemy.released;
-                                enemy.released_value += finisher.unit->GetNormalRateBuildCost();
+                                enemy.released_value += Ai_GetStrength(*finisher.unit);
                             }
                         }
                     }
@@ -751,9 +766,12 @@ void TaskAttackReserve::FinishWeakTeams() {
         const TaskAttackReserveEnemy& enemy = enemies[team];
 
         if (player.IsEnemyTeam(team) && (enemy.defenses > 0 || enemy.has_attack || enemy.has_buildings)) {
-            AILOG(log, "Finish of team {}: team={} att={} def={} weak={} budget={} released={} value={}", m_team, team,
-                  enemy.attacks, enemy.defenses, enemy.is_weak ? "yes" : "no", enemy.budget, enemy.released,
-                  enemy.released_value);
+            AILOG(log,
+                  "Finish of team {}: team={} att={} armed={} share={}% def={} weak={} budget={} released={} value={}",
+                  m_team, team, enemy.attackers.GetCount(CombatForce::AllKinds) / CombatForce::OneUnit,
+                  enemy.armed.GetCount(CombatForce::AllKinds) / CombatForce::OneUnit,
+                  enemy.share * 100 / CombatForce::FullShare, enemy.defenses, enemy.is_weak ? "yes" : "no",
+                  enemy.budget, enemy.released, enemy.released_value);
         }
     }
 #endif /* !defined(NDEBUG) */

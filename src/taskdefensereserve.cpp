@@ -46,6 +46,23 @@ enum {
     DEFENSE_TYPE_SEA_ANTIAIR,
 };
 
+/* The kinds of threats to an area.
+ */
+enum : uint32_t {
+    DEFENSE_THREAT_LAND = 0x1,
+    DEFENSE_THREAT_SEA = 0x2,
+    DEFENSE_THREAT_AIR = 0x4,
+    DEFENSE_THREAT_LAND_STEALTH = 0x8,
+    DEFENSE_THREAT_SEA_STEALTH = 0x10,
+};
+
+/* The kind of threats that each manager fights.
+ */
+static constexpr uint32_t TaskDefenseReserve_Threats[] = {
+    DEFENSE_THREAT_LAND,        DEFENSE_THREAT_LAND, DEFENSE_THREAT_AIR, DEFENSE_THREAT_LAND_STEALTH,
+    DEFENSE_THREAT_SEA_STEALTH, DEFENSE_THREAT_SEA,  DEFENSE_THREAT_SEA, DEFENSE_THREAT_AIR,
+};
+
 /* The managers order units in this order, so the anti-air managers get the factories first.
  */
 static constexpr int32_t TaskDefenseReserve_PlanningOrder[] = {
@@ -188,6 +205,31 @@ static int32_t TaskDefenseReserve_GetThreatenedArea(SpottedUnit& spotted_unit, c
     return result;
 }
 
+/* The kind of threat that an enemy unit is, 0 for a turret.
+ */
+static uint32_t TaskDefenseReserve_GetThreatKind(const SpottedUnit& spotted_unit) {
+    const uint32_t unit_flags = spotted_unit.GetUnitFlags();
+    uint32_t result = 0;
+
+    if (unit_flags & MOBILE_AIR_UNIT) {
+        result = DEFENSE_THREAT_AIR;
+
+    } else if (spotted_unit.GetUnitType() == COMMANDO) {
+        result = DEFENSE_THREAT_LAND_STEALTH;
+
+    } else if (spotted_unit.GetUnitType() == SUBMARNE) {
+        result = DEFENSE_THREAT_SEA_STEALTH;
+
+    } else if (unit_flags & MOBILE_SEA_UNIT) {
+        result = DEFENSE_THREAT_SEA;
+
+    } else if (unit_flags & MOBILE_LAND_UNIT) {
+        result = DEFENSE_THREAT_LAND;
+    }
+
+    return result;
+}
+
 bool TaskDefenseReserve::IsAdjacentToWater(UnitInfo* unit) {
     Point position;
     Rect bounds;
@@ -235,28 +277,37 @@ void TaskDefenseReserve::SendHome(UnitInfo* unit) {
     TaskManager.AppendTask(*move_home_task);
 }
 
-/* An area needs GoalPercent of the value of its threats, less the value of the turrets that cover it and can fire at
- * them. Land and sea threats share the ground turrets, and the anti-air need is split by the value of the area's
- * buildings inland and on the shore.
+/* The turrets of an area take on the threats that they can fight, and the managers need what is left of their kinds.
+ * The two for land and the two for sea halve it, the two against aircraft split it by the value of the area's
+ * buildings inland and on the shore. Turrets do not see Infiltrators and Submarines.
  */
 void TaskDefenseReserve::PlanNeeds(DefenseArea& area) {
-    const int32_t air = std::max(0, (area.threat_air * GoalPercent) / 100 - area.turrets_air);
-    const int32_t land = (area.threat_land * GoalPercent) / 100;
-    const int32_t sea = (area.threat_sea * GoalPercent) / 100;
-    const int32_t ground = std::max(0, land + sea - area.turrets_ground);
-    const int32_t land_need = (land + sea > 0) ? (ground * land) / (land + sea) : 0;
-    const int32_t sea_need = ground - land_need;
     const int32_t assets = area.assets_land + area.assets_sea;
-    const int32_t land_air_need = (assets > 0) ? (air * area.assets_land) / assets : air;
 
-    area.needs[DEFENSE_TYPE_BASIC_LAND] = land_need / 2;
-    area.needs[DEFENSE_TYPE_ADVANCED_LAND] = land_need / 2;
-    area.needs[DEFENSE_TYPE_LAND_ANTIAIR] = land_air_need;
-    area.needs[DEFENSE_TYPE_LAND_STEALTH] = (area.threat_stealth_land * GoalPercent) / 100;
-    area.needs[DEFENSE_TYPE_SEA_STEALTH] = (area.threat_stealth_sea * GoalPercent) / 100;
-    area.needs[DEFENSE_TYPE_BASIC_SEA] = sea_need / 2;
-    area.needs[DEFENSE_TYPE_ADVANCED_SEA] = sea_need / 2;
-    area.needs[DEFENSE_TYPE_SEA_ANTIAIR] = air - land_air_need;
+    area.threats.TakeOn(area.turrets, DEFENSE_THREAT_LAND | DEFENSE_THREAT_SEA | DEFENSE_THREAT_AIR, GoalPercent);
+
+    for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
+        area.needs[i] = area.threats.GetLeft(TaskDefenseReserve_Threats[i]) > 0 ? CombatForce::FullShare : 0;
+    }
+
+    area.needs[DEFENSE_TYPE_BASIC_LAND] /= 2;
+    area.needs[DEFENSE_TYPE_ADVANCED_LAND] /= 2;
+    area.needs[DEFENSE_TYPE_BASIC_SEA] /= 2;
+    area.needs[DEFENSE_TYPE_ADVANCED_SEA] /= 2;
+
+    if (assets > 0) {
+        area.needs[DEFENSE_TYPE_LAND_ANTIAIR] = static_cast<int32_t>(
+            static_cast<int64_t>(area.needs[DEFENSE_TYPE_LAND_ANTIAIR]) * area.assets_land / assets);
+    }
+
+    area.needs[DEFENSE_TYPE_SEA_ANTIAIR] -= area.needs[DEFENSE_TYPE_LAND_ANTIAIR];
+}
+
+/* The share that the unit takes on of the threats which the manager fights in the area.
+ */
+int32_t TaskDefenseReserve::GetShare(const DefenseArea& area, int32_t manager, UnitInfo& unit) {
+    return area.threats.GetShare(unit.GetUnitType(), unit.GetBaseValues(), TaskDefenseReserve_Threats[manager],
+                                 GoalPercent);
 }
 
 /* Only an idle member leaves, a member that waits in a repair shop too: one in repair, reload, upgrade or an attack
@@ -329,17 +380,17 @@ void TaskDefenseReserve::LeaveStation(UnitInfo& unit) {
     TaskManager.AppendTask(*task);
 }
 
-/* The nearest area that needs more of what the manager holds, or -1.
+/* The nearest area that needs more of what the manager holds and where the unit helps, or -1.
  */
 int32_t TaskDefenseReserve::FindHome(int32_t manager, UnitInfo& unit) {
     int32_t result = -1;
     int32_t minimum_distance = INT32_MAX;
 
     for (uint32_t i = 0; i < areas.size(); ++i) {
-        if (areas[i].values[manager] < areas[i].needs[manager]) {
+        if (areas[i].held[manager] < areas[i].needs[manager]) {
             const int32_t distance = Access_GetSquaredDistance(&unit, areas[i].center);
 
-            if (distance < minimum_distance) {
+            if (distance < minimum_distance && GetShare(areas[i], manager, unit) > 0) {
                 minimum_distance = distance;
                 result = static_cast<int32_t>(i);
             }
@@ -347,6 +398,18 @@ int32_t TaskDefenseReserve::FindHome(int32_t manager, UnitInfo& unit) {
     }
 
     return result;
+}
+
+void TaskDefenseReserve::JoinArea(int32_t index, int32_t manager, UnitInfo& unit) {
+    DefenseArea& defense_area = areas[index];
+    DefenseHome& home = homes[unit.GetId()];
+
+    home.site = defense_area.site;
+    home.area_index = index;
+    home.manager = manager;
+    home.share = GetShare(defense_area, manager, unit);
+
+    defense_area.held[manager] += home.share;
 }
 
 /* The area that a mobile member defends, or -1.
@@ -568,18 +631,13 @@ void TaskDefenseReserve::UpdateThreats() {
     const int32_t height = ResourceManager_MapSize.y;
 
     for (auto& defense_area : areas) {
-        defense_area.threat_land = 0;
-        defense_area.threat_sea = 0;
-        defense_area.threat_air = 0;
-        defense_area.threat_stealth_land = 0;
-        defense_area.threat_stealth_sea = 0;
-        defense_area.turrets_ground = 0;
-        defense_area.turrets_air = 0;
+        defense_area.threats.Clear();
+        defense_area.turrets.Clear();
         defense_area.threat_sites.clear();
 
         for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
             defense_area.needs[i] = 0;
-            defense_area.values[i] = 0;
+            defense_area.held[i] = 0;
         }
     }
 
@@ -601,26 +659,12 @@ void TaskDefenseReserve::UpdateThreats() {
             enemy_range = std::max(enemy_range, values->GetAttribute(ATTRIB_RANGE));
 
             if (index >= 0) {
-                DefenseArea& defense_area = areas[index];
-                const uint32_t unit_flags = (*it).GetUnitFlags();
-                const int32_t value = (*it).GetNormalRateBuildCost();
+                const uint32_t kind = TaskDefenseReserve_GetThreatKind(*it);
 
-                defense_area.threat_sites.push_back((*it).GetLastPosition());
+                areas[index].threat_sites.push_back((*it).GetLastPosition());
 
-                if (unit_flags & MOBILE_AIR_UNIT) {
-                    defense_area.threat_air += value;
-
-                } else if ((*it).GetUnitType() == COMMANDO) {
-                    defense_area.threat_stealth_land += value;
-
-                } else if ((*it).GetUnitType() == SUBMARNE) {
-                    defense_area.threat_stealth_sea += value;
-
-                } else if (unit_flags & MOBILE_SEA_UNIT) {
-                    defense_area.threat_sea += value;
-
-                } else if (unit_flags & MOBILE_LAND_UNIT) {
-                    defense_area.threat_land += value;
+                if (kind) {
+                    areas[index].threats.Add((*it).GetUnitType(), values, kind);
                 }
             }
         }
@@ -632,17 +676,7 @@ void TaskDefenseReserve::UpdateThreats() {
             const int32_t index = (*it).grid_x * height + (*it).grid_y;
 
             if (labels[index] >= 0 && distances[index] <= 2 * (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE)) {
-                DefenseArea& defense_area = areas[labels[index]];
-                const uint32_t target_types = Access_GetValidAttackTargetTypes((*it).GetUnitType());
-                const int32_t value = (*it).GetNormalRateBuildCost();
-
-                if (target_types & MOBILE_AIR_UNIT) {
-                    defense_area.turrets_air += value;
-                }
-
-                if (target_types & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT)) {
-                    defense_area.turrets_ground += value;
-                }
+                areas[labels[index]].turrets.Add((*it).GetUnitType(), (*it).GetBaseValues(), CombatForce::AllKinds);
             }
         }
     }
@@ -694,15 +728,12 @@ void TaskDefenseReserve::UpdateMembers() {
     std::sort(ranks.begin(), ranks.end());
 
     for (const auto& rank : ranks) {
-        DefenseArea& defense_area = areas[rank.area_index];
-        DefenseHome& home = homes[rank.id];
+        const DefenseArea& defense_area = areas[rank.area_index];
 
-        if (defense_area.values[rank.manager] < defense_area.needs[rank.manager] || !IsReleasable(*rank.unit)) {
-            defense_area.values[rank.manager] += rank.unit->GetNormalRateBuildCost();
-
-            home.site = defense_area.site;
-            home.area_index = rank.area_index;
-            home.manager = rank.manager;
+        if ((defense_area.held[rank.manager] < defense_area.needs[rank.manager] &&
+             GetShare(defense_area, rank.manager, *rank.unit) > 0) ||
+            !IsReleasable(*rank.unit)) {
+            JoinArea(rank.area_index, rank.manager, *rank.unit);
 
         } else {
             AILOG_LOG(log, "Release {} {} at [{},{}] from the area at [{},{}].",
@@ -718,14 +749,7 @@ void TaskDefenseReserve::UpdateMembers() {
         const int32_t index = FindHome(member.manager, *unit);
 
         if (index >= 0) {
-            DefenseArea& defense_area = areas[index];
-            DefenseHome& home = homes[member.id];
-
-            defense_area.values[member.manager] += unit->GetNormalRateBuildCost();
-
-            home.site = defense_area.site;
-            home.area_index = index;
-            home.manager = member.manager;
+            JoinArea(index, member.manager, *unit);
 
         } else if (IsReleasable(*unit)) {
             AILOG_LOG(log, "Release {} {} at [{},{}], no area needs it.",
@@ -736,29 +760,15 @@ void TaskDefenseReserve::UpdateMembers() {
         }
     }
 
+#if !defined(NDEBUG)
     for (const auto& defense_area : areas) {
-        const int32_t* const needs = defense_area.needs;
-        const int32_t* const values = defense_area.values;
-
-        if (defense_area.threat_land + defense_area.threat_sea + defense_area.threat_air +
-                defense_area.threat_stealth_land + defense_area.threat_stealth_sea >
-            0) {
-            AILOG_LOG(log,
-                      "Area at [{},{}]: threats land {}, sea {}, air {}, stealth {}; turrets ground {}, air {}; "
-                      "need/held land {}/{}, sea {}/{}, air {}/{}, stealth {}/{}.",
-                      defense_area.site.x + 1, defense_area.site.y + 1, defense_area.threat_land,
-                      defense_area.threat_sea, defense_area.threat_air,
-                      defense_area.threat_stealth_land + defense_area.threat_stealth_sea, defense_area.turrets_ground,
-                      defense_area.turrets_air, needs[DEFENSE_TYPE_BASIC_LAND] + needs[DEFENSE_TYPE_ADVANCED_LAND],
-                      values[DEFENSE_TYPE_BASIC_LAND] + values[DEFENSE_TYPE_ADVANCED_LAND],
-                      needs[DEFENSE_TYPE_BASIC_SEA] + needs[DEFENSE_TYPE_ADVANCED_SEA],
-                      values[DEFENSE_TYPE_BASIC_SEA] + values[DEFENSE_TYPE_ADVANCED_SEA],
-                      needs[DEFENSE_TYPE_LAND_ANTIAIR] + needs[DEFENSE_TYPE_SEA_ANTIAIR],
-                      values[DEFENSE_TYPE_LAND_ANTIAIR] + values[DEFENSE_TYPE_SEA_ANTIAIR],
-                      needs[DEFENSE_TYPE_LAND_STEALTH] + needs[DEFENSE_TYPE_SEA_STEALTH],
-                      values[DEFENSE_TYPE_LAND_STEALTH] + values[DEFENSE_TYPE_SEA_STEALTH]);
+        if (defense_area.threats.GetCount(CombatForce::AllKinds) > 0) {
+            AILOG_LOG(log, "Area at [{},{}]: {}threats {}, turrets {}.", defense_area.site.x + 1,
+                      defense_area.site.y + 1, GetCensus(defense_area), defense_area.threats.GetCensus(),
+                      defense_area.turrets.GetCensus());
         }
     }
+#endif /* !defined(NDEBUG) */
 
     for (auto& unit : releases) {
         if (IsStationed(*unit)) {
@@ -771,6 +781,38 @@ void TaskDefenseReserve::UpdateMembers() {
         }
     }
 }
+
+#if !defined(NDEBUG)
+/* The threats of each kind, how many of them the turrets leave, and what the managers need and hold.
+ */
+std::string TaskDefenseReserve::GetCensus(const DefenseArea& area) {
+    static const char* const names[] = {"land", "sea", "air", "infiltrators", "submarines"};
+    std::string result;
+
+    for (uint32_t i = 0; i < std::size(names); ++i) {
+        const uint32_t kind = 1u << i;
+
+        if (area.threats.GetCount(kind) > 0) {
+            int32_t need = 0;
+            int32_t held = 0;
+
+            for (int32_t j = 0; j < TASK_DEFENSE_MANAGER_COUNT; ++j) {
+                if (TaskDefenseReserve_Threats[j] == kind) {
+                    need += area.needs[j];
+                    held += area.held[j];
+                }
+            }
+
+            result += std::format("{} {}, left {:.1f}, need {}%, held {}%; ", names[i],
+                                  area.threats.GetCount(kind) / CombatForce::OneUnit,
+                                  static_cast<double>(area.threats.GetLeft(kind)) / CombatForce::OneUnit,
+                                  need / (CombatForce::FullShare / 100), held / (CombatForce::FullShare / 100));
+        }
+    }
+
+    return result;
+}
+#endif /* !defined(NDEBUG) */
 
 TaskDefenseReserve::TaskDefenseReserve(uint16_t team_, Point site_)
     : Task(team_, nullptr, TASK_PRIORITY_DEFENSE_RESERVE) {
@@ -875,18 +917,11 @@ void TaskDefenseReserve::AddUnit(UnitInfo& unit) {
                 managers[i].AddUnit(&unit);
 
                 if (index >= 0) {
-                    DefenseArea& defense_area = areas[index];
-                    DefenseHome& home = homes[unit.GetId()];
-
                     AILOG(log, "Defense reserve: {} {} defends the area at [{},{}].",
                           ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data(), unit.unit_id,
-                          defense_area.site.x + 1, defense_area.site.y + 1);
+                          areas[index].site.x + 1, areas[index].site.y + 1);
 
-                    defense_area.values[i] += unit.GetNormalRateBuildCost();
-
-                    home.site = defense_area.site;
-                    home.area_index = index;
-                    home.manager = i;
+                    JoinArea(index, i, unit);
                 }
 
                 unit.AddTask(this);
@@ -907,14 +942,13 @@ void TaskDefenseReserve::BeginTurn() {
 void TaskDefenseReserve::EndTurn() {
     SmartPointer<TaskObtainUnits> obtain_units_task;
     int32_t unit_counts[UNIT_END];
-    int32_t goals[TASK_DEFENSE_MANAGER_COUNT];
+    std::vector<DefenseDemand> demands;
 
     UpdateAreas();
     UpdateThreats();
     UpdateMembers();
 
     memset(unit_counts, 0, sizeof(unit_counts));
-    memset(goals, 0, sizeof(goals));
 
     for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
         managers[i].MaintainDefences(this);
@@ -945,15 +979,20 @@ void TaskDefenseReserve::EndTurn() {
         managers[i].EvaluateNeeds(m_team, unit_counts);
     }
 
-    /* the team builds for the needs of all its areas together, and each new unit joins an area that needs it */
-    for (const auto& defense_area : areas) {
-        for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
-            goals[i] += defense_area.needs[i];
-        }
-    }
-
     for (const int32_t manager : TaskDefenseReserve_PlanningOrder) {
-        managers[manager].PlanDefenses(goals[manager], &*obtain_units_task, unit_counts);
+        demands.clear();
+
+        for (const auto& defense_area : areas) {
+            DefenseDemand demand;
+
+            demand.threats = &defense_area.threats;
+            demand.kinds = TaskDefenseReserve_Threats[manager];
+            demand.lack = defense_area.needs[manager] - defense_area.held[manager];
+
+            demands.push_back(demand);
+        }
+
+        managers[manager].PlanDefenses(demands, GoalPercent, &*obtain_units_task, unit_counts);
     }
 
     TaskManager.AppendTask(*obtain_units_task);
@@ -1014,7 +1053,7 @@ void TaskDefenseReserve::RemoveUnit(UnitInfo& unit) {
 
     if (home != homes.end()) {
         if (home->second.area_index >= 0 && home->second.area_index < static_cast<int32_t>(areas.size())) {
-            areas[home->second.area_index].values[home->second.manager] -= unit.GetNormalRateBuildCost();
+            areas[home->second.area_index].held[home->second.manager] -= home->second.share;
         }
 
         homes.erase(home);

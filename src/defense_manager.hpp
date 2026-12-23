@@ -22,15 +22,24 @@
 #ifndef DEFENSE_MANAGER_HPP
 #define DEFENSE_MANAGER_HPP
 
+#include <vector>
+
+#include "combat_force.hpp"
 #include "taskobtainunits.hpp"
 #include "weighttable.hpp"
+
+/* What an area still lacks from a manager: a share of the threats of these kinds there.
+ */
+struct DefenseDemand {
+    const CombatForce* threats;
+    uint32_t kinds;
+    int32_t lack;
+};
 
 class DefenseManager {
     SmartList<UnitInfo> units;
     WeightTable weight_table;
     SmartObjectArray<ResourceID> unit_types;
-
-    int32_t GetMobileValue();
 
 public:
     DefenseManager();
@@ -44,7 +53,12 @@ public:
     void AddRule(uint16_t team, ResourceID unit_type, int32_t weight);
     void MaintainDefences(Task* task);
     void EvaluateNeeds(uint16_t team, int32_t* unit_counts);
-    void PlanDefenses(int32_t asset_value_goal, TaskObtainUnits* task, int32_t* unit_counts);
+
+    /* Orders what the demands lack beyond the units on order. The given percentage of the units that would win the
+     * fight is enough.
+     */
+    void PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, TaskObtainUnits* task,
+                      int32_t* unit_counts);
 };
 
 #endif /* DEFENSE_MANAGER_HPP */

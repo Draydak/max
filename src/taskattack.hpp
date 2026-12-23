@@ -143,7 +143,11 @@ public:
     uint32_t GetAccessFlags() const;
     bool IsExecutionPhase();
 
-    /* Sums the build cost of the units in the attack's kill tasks.
+    /* Adds the units in the attack's kill tasks and their escorts to the list.
+     */
+    void GetMembers(std::vector<UnitInfo*>& members);
+
+    /* Sums the strength of the members.
      */
     int32_t GetUnitValue();
 

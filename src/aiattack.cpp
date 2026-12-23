@@ -55,11 +55,11 @@ int32_t AiAttack_GetTargetValue(UnitInfo* unit) {
     int32_t result;
 
     int32_t attack_range = unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE);
-    int32_t turns_to_build = unit->GetBaseValues()->GetAttribute(ATTRIB_TURNS);
+    int32_t turns_to_build = Ai_GetDefinitionTurns(unit->GetUnitType());
 
     if (turns_to_build > 4) {
         if (attack_range >= 10 || unit->GetUnitType() == COMMANDO || unit->GetUnitType() == SUBMARNE ||
-            unit->GetBaseValues()->GetAttribute(ATTRIB_TURNS) < 8) {
+            turns_to_build < 8) {
             result = attack_range;
 
         } else {
@@ -586,7 +586,7 @@ bool AiAttack_FindAttackSupport(const SpottedUnit& target, SmartList<UnitInfo>* 
                 !TaskStealthOperation::HoldsFire(it->Get()) && AiAttack_CanAttack(it->Get(), target)) {
                 if ((target_type != LANDMINE && target_type != SEAMINE) ||
                     (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK_RADIUS) > 0 ||
-                    (*it).GetBaseValues()->GetAttribute(ATTRIB_TURNS) < 6) {
+                    Ai_GetDefinitionTurns((*it).GetUnitType()) < 6) {
                     Point position((*it).grid_x, (*it).grid_y);
 
                     if (((*it).GetBaseValues()->GetAttribute(ATTRIB_MOVE_AND_FIRE) &&
@@ -748,7 +748,7 @@ SpottedUnit* AiAttack_SelectTargetToAttack(UnitInfo* unit, int32_t range, int32_
 
                         if ((target_type != LANDMINE && target_type != SEAMINE) ||
                             base_values->GetAttribute(ATTRIB_ATTACK_RADIUS) > 0 ||
-                            base_values->GetAttribute(ATTRIB_TURNS) < 6) {
+                            Ai_GetDefinitionTurns(unit->GetUnitType()) < 6) {
                             if ((*it).IsVisible() ||
                                 AiPlayer_TerrainDistanceField->GetMinimumRange(unit_position, surface_type) <=
                                     static_cast<uint32_t>(unit_scan)) {
@@ -1431,7 +1431,7 @@ uint32_t AiAttack_GetTargetWorth(UnitInfo* attacker, const SpottedUnit& target) 
     if (AiAttack_IsValidAttackTarget(attacker, target) && target.GetHits() > 0) {
         int32_t value = (attacker->GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) *
                          UnitsManager_GetAttackDamage(attacker, target.GetUnitType(), target_values, 0) *
-                         target_values->GetAttribute(ATTRIB_TURNS) * 7) /
+                         Ai_GetStrengthInTurns(target) * 7) /
                         (target.GetHits() * 12);
 
         if (value >= 1) {

@@ -85,6 +85,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/builder.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/message_manager.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/defense_manager.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/combat_force.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/task.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskabstractsearch.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskactivate.cpp

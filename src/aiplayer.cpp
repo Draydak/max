@@ -247,11 +247,11 @@ int32_t AiPlayer::GetMilitaryValue() const {
     SmartList<UnitInfo>* const lists[] = {&UnitsManager_MobileLandSeaUnits, &UnitsManager_MobileAirUnits};
     int32_t result = 0;
 
-    // armed mobile units by build cost, as the attack census counts them
+    // armed mobile units by their strength, as the attack census counts them
     for (auto units : lists) {
         for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
             if ((*it).team == player_team && (*it).hits > 0 && (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0) {
-                result += (*it).GetNormalRateBuildCost();
+                result += Ai_GetStrength(*it);
             }
         }
     }
@@ -3394,7 +3394,7 @@ void AiPlayer::UnitLost(UnitInfo* unit) {
             domain = MOBILE_LAND_UNIT;
         }
 
-        kill_zones.AddLoss(Point(unit->grid_x, unit->grid_y), unit->team, domain, unit->GetNormalRateBuildCost(),
+        kill_zones.AddLoss(Point(unit->grid_x, unit->grid_y), unit->team, domain, Ai_GetStrength(*unit),
                            GameManager_TurnCounter);
 
         AILOG(log, "Team {}: {} of team {} lost at [{},{}], kill zone loss {}.", player_team,

@@ -24,6 +24,8 @@
 
 #include "unitinfo.hpp"
 
+class SpottedUnit;
+
 enum AiReactionStateType : uint8_t {
     AI_REACTION_STATE_IDLE = 0,              // Ready to process reactions
     AI_REACTION_STATE_PROCESSING = 1,        // Waiting for movements/processing
@@ -31,6 +33,22 @@ enum AiReactionStateType : uint8_t {
 };
 
 int32_t Ai_GetNormalRateBuildCost(ResourceID unit_type, uint16_t team);
+
+/* What a unit counts for when targets are ranked and attacks planned, in materials: the cost of its type by definition,
+ * and more the less the unit costs its team, as the team gets more of them for the same materials. A unit at three
+ * quarters of the price counts four thirds. An enemy counts by what the team has seen of it.
+ */
+int32_t Ai_GetStrength(const UnitInfo& unit);
+int32_t Ai_GetStrength(const SpottedUnit& target);
+
+/* The strength in build turns.
+ */
+int32_t Ai_GetStrengthInTurns(const SpottedUnit& target);
+
+/* The build turns of the type by definition, which tell its role whatever the type costs a team.
+ */
+int32_t Ai_GetDefinitionTurns(ResourceID unit_type);
+
 bool Ai_SetupStrategy(uint16_t team);
 void Ai_SetInfoMapPoint(Point point, uint16_t team);
 void Ai_MarkMineMapPoint(Point point, uint16_t team);

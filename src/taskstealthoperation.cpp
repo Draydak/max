@@ -666,7 +666,7 @@ TaskStealthOperation::Cut TaskStealthOperation::GetConnectorCut(uint16_t team, c
 
                 if (lacks) {
                     ++result.buildings;
-                    result.turns += map.members[i]->GetValues()->GetAttribute(ATTRIB_TURNS);
+                    result.turns += Ai_GetStrengthInTurns(*map.members[i]);
                     result.lacks |= lacks;
                 }
             }

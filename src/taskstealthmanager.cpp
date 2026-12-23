@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "access.hpp"
+#include "ai.hpp"
 #include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
@@ -89,7 +90,7 @@ static TaskStealthManager_Target TaskStealthManager_MakeTarget(uint16_t team, Sp
     result.size = size;
     result.danger = AiAttack_GetDanger(record, team);
     result.worth = (record.GetUnitFlags() & CONNECTOR_UNIT) ? TaskStealthOperation::GetConnectorCut(team, record).turns
-                                                            : record.GetValues()->GetAttribute(ATTRIB_TURNS);
+                                                            : Ai_GetStrengthInTurns(record);
     result.distance = TaskStealthManager_GetBaseDistance(team, record.GetLastPosition());
 
     return result;
@@ -792,7 +793,7 @@ bool TaskStealthManager::StartSabotage(UnitInfo& unit) {
 
                 if (distance <= reach * reach && AiAttack_IsStealthActionWorthy(&unit, *it)) {
                     const bool is_disabled = (*it).IsDisabled();
-                    const int32_t value = (*it).GetNormalRateBuildCost();
+                    const int32_t value = Ai_GetStrength(*it);
 
                     if ((!best_target || (is_disabled && !best_is_disabled) ||
                          (is_disabled == best_is_disabled &&

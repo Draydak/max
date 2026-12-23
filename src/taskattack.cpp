@@ -27,6 +27,7 @@
 
 #include "access.hpp"
 #include "accessmap.hpp"
+#include "ai.hpp"
 #include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
@@ -189,7 +190,7 @@ std::string TaskAttack::GetCensus() {
     for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
         for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
             ++unit_count;
-            unit_value += (*it2).GetNormalRateBuildCost();
+            unit_value += Ai_GetStrength(*it2);
         }
 
         (*it).GetEscorts(escorts);
@@ -198,7 +199,7 @@ std::string TaskAttack::GetCensus() {
     }
 
     for (UnitInfo* escort : escorts) {
-        escort_value += escort->GetNormalRateBuildCost();
+        escort_value += Ai_GetStrength(*escort);
     }
 
     if (kill_unit_task && kill_unit_task->GetSpottedUnit()) {
@@ -1158,10 +1159,10 @@ uint32_t TaskAttack::EvaluateUnitDomains() {
                     Task_IsRecruitable(it->Get(), m_team, task_priority) &&
                     weight_table.GetWeight((*it).GetUnitType())) {
                     if ((*it).flags & MOBILE_SEA_UNIT) {
-                        worth_of_sea_units += (*it).GetNormalRateBuildCost();
+                        worth_of_sea_units += Ai_GetStrength(*it);
 
                     } else {
-                        worth_of_land_units += (*it).GetNormalRateBuildCost();
+                        worth_of_land_units += Ai_GetStrength(*it);
                     }
                 }
             }
@@ -2554,20 +2555,24 @@ void TaskAttack::AssessEnemyUnits() {
 
 bool TaskAttack::IsExecutionPhase() { return op_state >= ATTACK_STATE_ADVANCE; }
 
-int32_t TaskAttack::GetUnitValue() {
-    std::vector<UnitInfo*> escorts;
-    int32_t result = 0;
-
+void TaskAttack::GetMembers(std::vector<UnitInfo*>& members) {
     for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
         for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
-            result += (*it2).GetNormalRateBuildCost();
+            members.push_back(it2->Get());
         }
 
-        (*it).GetEscorts(escorts);
+        (*it).GetEscorts(members);
     }
+}
 
-    for (UnitInfo* escort : escorts) {
-        result += escort->GetNormalRateBuildCost();
+int32_t TaskAttack::GetUnitValue() {
+    std::vector<UnitInfo*> members;
+    int32_t result = 0;
+
+    GetMembers(members);
+
+    for (UnitInfo* member : members) {
+        result += Ai_GetStrength(*member);
     }
 
     return result;
