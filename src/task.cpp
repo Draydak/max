@@ -711,9 +711,11 @@ void Task::EventZoneCleared(Zone* zone, bool status) {}
 
 void Task::EventTargetLost(SpottedUnit& target) {}
 
-ResourceID Task::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) { return unit_type; }
+ResourceID Task::ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child) { return unit_type; }
 
-std::vector<ResourceID> Task::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type) { return {builder_type}; }
+std::vector<ResourceID> Task::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type, const Task* child) {
+    return {builder_type};
+}
 
 bool Task::IsUrgent() { return m_parent && m_parent->IsUrgent(); }
 

@@ -22,7 +22,6 @@
 #include "defense_manager.hpp"
 
 #include "aiplayer.hpp"
-#include "builder.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "task_manager.hpp"
@@ -38,6 +37,28 @@ static DefenseDemand* DefenseManager_GetLargestDemand(std::vector<DefenseDemand>
     for (DefenseDemand& demand : demands) {
         if (demand.lack > 0 && (!result || demand.lack > result->lack)) {
             result = &demand;
+        }
+    }
+
+    return result;
+}
+
+/* The largest demand that a unit of the type helps with and the share that it takes on there, or none.
+ */
+static DefenseDemand* DefenseManager_FindDemand(std::vector<DefenseDemand>& demands, ResourceID unit_type,
+                                                UnitValues* values, int32_t percent, int32_t& share) {
+    DefenseDemand* result = nullptr;
+
+    share = 0;
+
+    for (DefenseDemand& demand : demands) {
+        if (demand.lack > 0 && (!result || demand.lack > result->lack)) {
+            const int32_t demand_share = demand.threats->GetShare(unit_type, values, demand.kinds, percent);
+
+            if (demand_share > 0) {
+                result = &demand;
+                share = demand_share;
+            }
         }
     }
 
@@ -108,6 +129,69 @@ void DefenseManager::AddRule(uint16_t team, ResourceID unit_type, int32_t weight
     weight_table.Add(unit_type, static_cast<uint16_t>(weight));
 }
 
+bool DefenseManager::HasRequest(const Task* task) const {
+    bool result = false;
+
+    for (auto it = requests.Begin(), it_end = requests.End(); it != it_end; ++it) {
+        if (it->Get() == task) {
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+/* What one unit of each type of the table takes on of the demand's threats. A type that stands still, that regenerates
+ * or that the mission leaves no time to build takes on nothing.
+ */
+std::vector<int32_t> DefenseManager::GetShares(const DefenseDemand& demand, int32_t percent, uint16_t team) const {
+    TeamUnits* const team_units = UnitsManager_TeamInfo[team].team_units;
+    const int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
+    std::vector<int32_t> result(weight_table.GetCount(), 0);
+
+    for (uint32_t i = 0; i < weight_table.GetCount(); ++i) {
+        const ResourceID unit_type = weight_table[i].unit_type;
+
+        SDL_assert(unit_type != INVALID_ID);
+
+        UnitValues* const unit_values = team_units->GetCurrentUnitValues(unit_type);
+
+        if (unit_values->GetAttribute(ATTRIB_TURNS) <= turns_till_mission_end &&
+            unit_values->GetAttribute(ATTRIB_SPEED) > 0 &&
+            !(ResourceManager_GetUnit(unit_type).GetFlags() & REGENERATING_UNIT)) {
+            result[i] = demand.threats->GetShare(unit_type, unit_values, demand.kinds, percent);
+        }
+    }
+
+    return result;
+}
+
+WeightTable DefenseManager::GetOrderTable(ResourceID unit_type, std::vector<DefenseDemand>& demands, int32_t percent,
+                                          uint16_t team) const {
+    UnitValues* const values = UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], unit_type);
+    const bool is_aircraft_ordered = ResourceManager_GetUnit(unit_type).GetFlags() & MOBILE_AIR_UNIT;
+    int32_t ordered_share;
+    const DefenseDemand* const demand = DefenseManager_FindDemand(demands, unit_type, values, percent, ordered_share);
+    std::vector<int32_t> shares(weight_table.GetCount(), 0);
+    WeightTable result(weight_table);
+
+    if (demand) {
+        shares = GetShares(*demand, percent, team);
+    }
+
+    for (uint32_t i = 0; i < result.GetCount(); ++i) {
+        const bool is_aircraft = ResourceManager_GetUnit(result[i].unit_type).GetFlags() & MOBILE_AIR_UNIT;
+
+        if (shares[i] < ordered_share || (is_aircraft_ordered && !is_aircraft)) {
+            shares[i] = 0;
+        }
+
+        result[i].weight = DefenseManager_GetWeight(result[i].weight, shares[i]);
+    }
+
+    return result;
+}
+
 void DefenseManager::MaintainDefences(Task* task) {
     SmartPointer<Task> maintenance_task;
 
@@ -155,26 +239,18 @@ void DefenseManager::PlanDefenses(std::vector<DefenseDemand>& demands, int32_t p
     const uint16_t team = task->GetTeam();
     TeamUnits* const team_units = UnitsManager_TeamInfo[team].team_units;
     SmartPointer<TaskObtainUnits> request;
-    std::vector<ResourceID> builder_types(weight_table.GetCount(), INVALID_ID);
-    std::vector<int32_t> shares(weight_table.GetCount());
+    std::vector<ResourceID> builder_types;
     DefenseDemand* demand;
 
+    for (uint32_t i = 0; i < weight_table.GetCount(); ++i) {
+        builder_types.push_back(AiPlayer_Teams[team].GetBuilderType(weight_table[i].unit_type));
+    }
+
     for (const ResourceID unit_type : GetOrderedTypes()) {
-        int32_t share = 0;
+        int32_t share;
 
-        demand = nullptr;
-
-        for (DefenseDemand& candidate : demands) {
-            if (candidate.lack > 0 && (!demand || candidate.lack > demand->lack)) {
-                const int32_t candidate_share = candidate.threats->GetShare(
-                    unit_type, team_units->GetCurrentUnitValues(unit_type), candidate.kinds, percent);
-
-                if (candidate_share > 0) {
-                    demand = &candidate;
-                    share = candidate_share;
-                }
-            }
-        }
+        demand =
+            DefenseManager_FindDemand(demands, unit_type, team_units->GetCurrentUnitValues(unit_type), percent, share);
 
         if (demand) {
             demand->lack -= share;
@@ -183,33 +259,12 @@ void DefenseManager::PlanDefenses(std::vector<DefenseDemand>& demands, int32_t p
 
     demand = DefenseManager_GetLargestDemand(demands);
 
-    if (demand) {
-        const int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
-
-        for (uint32_t i = 0; i < weight_table.GetCount(); ++i) {
-            const ResourceID unit_type = weight_table[i].unit_type;
-
-            SDL_assert(unit_type != INVALID_ID);
-
-            UnitValues* const unit_values = team_units->GetCurrentUnitValues(unit_type);
-
-            if (unit_values->GetAttribute(ATTRIB_TURNS) <= turns_till_mission_end &&
-                unit_values->GetAttribute(ATTRIB_SPEED) > 0 &&
-                !(ResourceManager_GetUnit(unit_type).GetFlags() & REGENERATING_UNIT)) {
-                builder_types[i] = Builder_GetBuilderType(team, unit_type);
-            }
-        }
-    }
-
     while (demand) {
+        std::vector<int32_t> shares = GetShares(*demand, percent, team);
         WeightTable table(weight_table);
 
         for (uint32_t i = 0; i < table.GetCount(); ++i) {
-            if (builder_types[i] != INVALID_ID && unit_counts[builder_types[i]] > 0) {
-                shares[i] = demand->threats->GetShare(
-                    table[i].unit_type, team_units->GetCurrentUnitValues(table[i].unit_type), demand->kinds, percent);
-
-            } else {
+            if (builder_types[i] == INVALID_ID || unit_counts[builder_types[i]] <= 0) {
                 shares[i] = 0;
             }
 

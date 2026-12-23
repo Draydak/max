@@ -590,14 +590,16 @@ public:
     virtual void EventTargetLost(SpottedUnit& target);
 
     /* The unit type that the task's need takes when a factory of the builder type starts an order of the type for it:
-     * the ordered type, another type of the factory, or none when the need takes nothing from the factory.
+     * the ordered type, another type of the factory, or none when the need takes nothing from the factory. The child
+     * is the task that asks for the order.
      */
-    virtual ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
+    virtual ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child);
 
     /* The factory types that can start an order of the unit type for the task's need, the first choice first: the
-     * builder type of the ordered type, unless the need takes other types in its place. Never empty.
+     * builder type of the ordered type, unless the need takes other types in its place. Never empty. The child is the
+     * task that asks for the order.
      */
-    virtual std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type);
+    virtual std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type, const Task* child);
 
     /* Whether the task serves an urgent need, so that its orders are built faster. A task is as urgent as its parent.
      */

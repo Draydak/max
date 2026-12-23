@@ -338,7 +338,7 @@ void TaskCreateUnit::UpdateFactoryTypes() {
     }
 
     if (m_parent) {
-        types = m_parent->FindFactoryTypes(unit_type, builder_type);
+        types = m_parent->FindFactoryTypes(unit_type, builder_type, this);
     }
 
     if (types != factory_types) {
@@ -389,7 +389,7 @@ void TaskCreateUnit::StartBuild() {
 
     if (IsStartable(*builder)) {
         const ResourceID factory_type = builder->GetUnitType();
-        const ResourceID need_type = m_parent ? m_parent->ChooseUnitType(unit_type, factory_type) : unit_type;
+        const ResourceID need_type = m_parent ? m_parent->ChooseUnitType(unit_type, factory_type, this) : unit_type;
 
         if (need_type != INVALID_ID) {
             SmartObjectArray<ResourceID> build_list;

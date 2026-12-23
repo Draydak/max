@@ -43,17 +43,6 @@
  */
 enum { COUNTER_STANDING_OUTRANGED, COUNTER_STANDING_EVEN, COUNTER_STANDING_OUTRANGING, COUNTER_STANDING_OUT_OF_REACH };
 
-/* A factory type that can start an order, and the weight of the best type that it builds for it.
- */
-struct TaskKillUnit_Factory {
-    ResourceID factory_type;
-    int32_t weight;
-};
-
-static bool TaskKillUnit_IsRankedBefore(const TaskKillUnit_Factory& factory, const TaskKillUnit_Factory& other) {
-    return factory.weight != other.weight ? factory.weight > other.weight : factory.factory_type < other.factory_type;
-}
-
 /* The damage that a unit of the type and values deals to the target in a turn.
  */
 static int32_t TaskKillUnit_GetDamage(ResourceID unit_type, UnitValues* values, const SpottedUnit& target) {
@@ -295,7 +284,7 @@ WeightTable TaskKillUnit::GetOrderTable(ResourceID unit_type) {
 /* The type against the target at this moment among the types that the factory builds and that the order may become,
  * none when there is no such type or no target.
  */
-ResourceID TaskKillUnit::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) {
+ResourceID TaskKillUnit::ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child) {
     ResourceID result = INVALID_ID;
 
     if (spotted_unit && m_parent) {
@@ -315,49 +304,18 @@ ResourceID TaskKillUnit::ChooseUnitType(ResourceID unit_type, ResourceID builder
     return result;
 }
 
-/* The factory types that build a type that the order may become, by the task's present table: that of the ordered type
- * first, the others by the weight of their best type.
+/* The factory types that build a type that the order may become, by the task's present table.
  */
-std::vector<ResourceID> TaskKillUnit::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type) {
-    std::vector<TaskKillUnit_Factory> factories;
-    std::vector<ResourceID> result;
+std::vector<ResourceID> TaskKillUnit::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type,
+                                                       const Task* child) {
+    std::vector<ResourceID> result(1, builder_type);
 
     if (spotted_unit && m_parent) {
         if (!weight_table.GetCount()) {
             FindVaildTypes();
         }
 
-        const WeightTable table(GetOrderTable(unit_type));
-
-        for (uint32_t i = 0; i < table.GetCount(); ++i) {
-            const ResourceID factory_type = AiPlayer_Teams[m_team].GetBuilderType(table[i].unit_type);
-
-            if (table[i].weight > 0 && factory_type != INVALID_ID) {
-                const int32_t weight = factory_type == builder_type ? INT32_MAX : table[i].weight;
-                size_t index = 0;
-
-                while (index < factories.size() && factories[index].factory_type != factory_type) {
-                    ++index;
-                }
-
-                if (index < factories.size()) {
-                    factories[index].weight = std::max(factories[index].weight, weight);
-
-                } else {
-                    factories.push_back({factory_type, weight});
-                }
-            }
-        }
-
-        std::sort(factories.begin(), factories.end(), TaskKillUnit_IsRankedBefore);
-
-        for (const TaskKillUnit_Factory& factory : factories) {
-            result.push_back(factory.factory_type);
-        }
-    }
-
-    if (result.empty()) {
-        result.push_back(builder_type);
+        result = AiPlayer_Teams[m_team].GetFactoryTypes(GetOrderTable(unit_type), builder_type);
     }
 
     return result;

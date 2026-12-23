@@ -305,6 +305,11 @@ public:
      */
     ResourceID GetBuilderType(ResourceID unit_type) const;
 
+    /* The factory types that build the types of the table: the given one first if it does, the others by the weight
+     * of their best type. The given one alone when the table offers no type.
+     */
+    std::vector<ResourceID> GetFactoryTypes(const WeightTable& table, ResourceID first_type) const;
+
     void SetInfoMapPoint(Point site);
 
     /* Whether the team searches for an enemy team in play of which it holds no record.

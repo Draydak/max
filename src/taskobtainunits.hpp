@@ -76,8 +76,8 @@ public:
     void EndTurn();
     bool IsEndTurnNeeded();
     void RemoveSelf();
-    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type);
-    std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type);
+    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child);
+    std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type, const Task* child);
 
     void AddUnit(ResourceID unit_type);
 

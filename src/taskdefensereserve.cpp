@@ -784,6 +784,60 @@ void TaskDefenseReserve::UpdateMembers() {
     }
 }
 
+/* What each area lacks from the manager.
+ */
+std::vector<DefenseDemand> TaskDefenseReserve::GetDemands(int32_t manager) const {
+    std::vector<DefenseDemand> result;
+
+    for (const auto& defense_area : areas) {
+        DefenseDemand demand;
+
+        demand.threats = &defense_area.threats;
+        demand.kinds = TaskDefenseReserve_Threats[manager];
+        demand.lack = defense_area.needs[manager] - defense_area.held[manager];
+
+        result.push_back(demand);
+    }
+
+    return result;
+}
+
+/* The types that an order of the request may become, from the table of the manager that made the request.
+ */
+WeightTable TaskDefenseReserve::GetOrderTable(ResourceID unit_type, const Task* request) {
+    WeightTable result;
+
+    for (int32_t i = 0; i < TASK_DEFENSE_MANAGER_COUNT; ++i) {
+        if (managers[i].HasRequest(request)) {
+            std::vector<DefenseDemand> demands = GetDemands(i);
+
+            result = managers[i].GetOrderTable(unit_type, demands, GoalPercent, m_team);
+        }
+    }
+
+    return result;
+}
+
+/* The defender that the factory builds in place of the ordered one, none when no area needs the order any more or the
+ * factory builds no equal or better one.
+ */
+ResourceID TaskDefenseReserve::ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child) {
+    WeightTable table(GetOrderTable(unit_type, child));
+
+    for (uint32_t i = 0; i < table.GetCount(); ++i) {
+        if (AiPlayer_Teams[m_team].GetBuilderType(table[i].unit_type) != builder_type) {
+            table[i].weight = 0;
+        }
+    }
+
+    return table.RollUnitType();
+}
+
+std::vector<ResourceID> TaskDefenseReserve::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type,
+                                                             const Task* child) {
+    return AiPlayer_Teams[m_team].GetFactoryTypes(GetOrderTable(unit_type, child), builder_type);
+}
+
 #if !defined(NDEBUG)
 /* The threats of each kind, how many of them the turrets leave, and what the managers need and hold.
  */
@@ -945,7 +999,6 @@ void TaskDefenseReserve::BeginTurn() {
 
 void TaskDefenseReserve::EndTurn() {
     int32_t unit_counts[UNIT_END];
-    std::vector<DefenseDemand> demands;
 
     UpdateAreas();
     UpdateThreats();
@@ -981,17 +1034,7 @@ void TaskDefenseReserve::EndTurn() {
     }
 
     for (const int32_t manager : TaskDefenseReserve_PlanningOrder) {
-        demands.clear();
-
-        for (const auto& defense_area : areas) {
-            DefenseDemand demand;
-
-            demand.threats = &defense_area.threats;
-            demand.kinds = TaskDefenseReserve_Threats[manager];
-            demand.lack = defense_area.needs[manager] - defense_area.held[manager];
-
-            demands.push_back(demand);
-        }
+        std::vector<DefenseDemand> demands = GetDemands(manager);
 
         managers[manager].PlanDefenses(demands, GoalPercent, this, site, unit_counts);
     }

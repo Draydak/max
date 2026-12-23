@@ -97,6 +97,8 @@ class TaskDefenseReserve : public Task {
     void UpdateAreas();
     void UpdateThreats();
     void UpdateMembers();
+    std::vector<DefenseDemand> GetDemands(int32_t manager) const;
+    WeightTable GetOrderTable(ResourceID unit_type, const Task* request);
 
 #if !defined(NDEBUG)
     static std::string GetCensus(const DefenseArea& area);
@@ -122,6 +124,8 @@ public:
     void RemoveSelf();
     void RemoveUnit(UnitInfo& unit);
     void EventEnemyUnitSpotted(UnitInfo& unit);
+    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child);
+    std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type, const Task* child);
 };
 
 #endif /* TASKDEFENSERESERVE_HPP */

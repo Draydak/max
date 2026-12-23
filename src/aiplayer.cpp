@@ -69,6 +69,17 @@
 AiPlayer AiPlayer_Teams[PLAYER_TEAM_MAX - 1];
 std::unique_ptr<TerrainDistanceField> AiPlayer_TerrainDistanceField;
 
+/* A factory type and the weight of the best type that it builds.
+ */
+struct AiPlayer_Factory {
+    ResourceID factory_type;
+    int32_t weight;
+};
+
+static bool AiPlayer_IsFactoryRankedBefore(const AiPlayer_Factory& factory, const AiPlayer_Factory& other) {
+    return factory.weight != other.weight ? factory.weight > other.weight : factory.factory_type < other.factory_type;
+}
+
 #if !defined(NDEBUG)
 /* The name of an attribute that upgrades or research raise, for the AI log.
  */
@@ -3369,6 +3380,43 @@ const KillZoneMap& AiPlayer::GetKillZones() const { return kill_zones; }
 
 ResourceID AiPlayer::GetBuilderType(ResourceID unit_type) const {
     return unit_type < builder_types.size() ? builder_types[unit_type] : INVALID_ID;
+}
+
+std::vector<ResourceID> AiPlayer::GetFactoryTypes(const WeightTable& table, ResourceID first_type) const {
+    std::vector<AiPlayer_Factory> factories;
+    std::vector<ResourceID> result;
+
+    for (uint32_t i = 0; i < table.GetCount(); ++i) {
+        const ResourceID factory_type = GetBuilderType(table[i].unit_type);
+
+        if (table[i].weight > 0 && factory_type != INVALID_ID) {
+            const int32_t weight = factory_type == first_type ? INT32_MAX : table[i].weight;
+            size_t index = 0;
+
+            while (index < factories.size() && factories[index].factory_type != factory_type) {
+                ++index;
+            }
+
+            if (index < factories.size()) {
+                factories[index].weight = std::max(factories[index].weight, weight);
+
+            } else {
+                factories.push_back({factory_type, weight});
+            }
+        }
+    }
+
+    std::sort(factories.begin(), factories.end(), AiPlayer_IsFactoryRankedBefore);
+
+    for (const AiPlayer_Factory& factory : factories) {
+        result.push_back(factory.factory_type);
+    }
+
+    if (result.empty()) {
+        result.push_back(first_type);
+    }
+
+    return result;
 }
 
 const ReachMap& AiPlayer::GetReachMap(ResourceID unit_type) {

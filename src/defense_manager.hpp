@@ -43,6 +43,7 @@ class DefenseManager {
     SmartList<TaskObtainUnits> requests;
 
     std::vector<ResourceID> GetOrderedTypes();
+    std::vector<int32_t> GetShares(const DefenseDemand& demand, int32_t percent, uint16_t team) const;
 
 public:
     DefenseManager();
@@ -54,6 +55,7 @@ public:
     bool RemoveUnit(UnitInfo* unit);
     SmartList<UnitInfo>& GetUnits();
     void AddRule(uint16_t team, ResourceID unit_type, int32_t weight);
+    bool HasRequest(const Task* task) const;
     void MaintainDefences(Task* task);
     void EvaluateNeeds(uint16_t team, int32_t* unit_counts);
 
@@ -62,6 +64,13 @@ public:
      */
     void PlanDefenses(std::vector<DefenseDemand>& demands, int32_t percent, Task* task, Point site,
                       int32_t* unit_counts);
+
+    /* The mobile types that may take the place of a unit of the type on order: those that take on at least as much of
+     * the largest demand that it helps with, by the weights that draw new units. Only an aircraft takes the place of
+     * an aircraft. No type has a weight when the unit helps with no demand.
+     */
+    WeightTable GetOrderTable(ResourceID unit_type, std::vector<DefenseDemand>& demands, int32_t percent,
+                              uint16_t team) const;
 };
 
 #endif /* DEFENSE_MANAGER_HPP */

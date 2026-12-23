@@ -434,7 +434,7 @@ void TaskObtainUnits::RequestUnits(ResourceID unit_type, uint16_t team, int32_t 
     if (Task_EstimateTurnsTillMissionEnd() >=
         UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
         const std::vector<ResourceID> factory_types =
-            FindFactoryTypes(unit_type, AiPlayer_Teams[team].GetBuilderType(unit_type));
+            FindFactoryTypes(unit_type, AiPlayer_Teams[team].GetBuilderType(unit_type), this);
 
         for (int32_t i = ordered_amount;
              i < requested_amount && TaskManager.IsOrderPaid(unit_type, factory_types, team, task_priority); ++i) {
@@ -456,12 +456,12 @@ void TaskObtainUnits::RemoveSelf() {
 /* The requester's need picks the type, and the request then waits for the type picked in place of the ordered one. None
  * when the request no longer waits for a unit of the ordered type.
  */
-ResourceID TaskObtainUnits::ChooseUnitType(ResourceID unit_type, ResourceID builder_type) {
+ResourceID TaskObtainUnits::ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child) {
     const int64_t index = units->Find(&unit_type);
     ResourceID result = INVALID_ID;
 
     if (index >= 0 && m_parent) {
-        result = m_parent->ChooseUnitType(unit_type, builder_type);
+        result = m_parent->ChooseUnitType(unit_type, builder_type, this);
 
         if (result != unit_type && result != INVALID_ID) {
             units.Remove(static_cast<uint32_t>(index));
@@ -472,9 +472,10 @@ ResourceID TaskObtainUnits::ChooseUnitType(ResourceID unit_type, ResourceID buil
     return result;
 }
 
-std::vector<ResourceID> TaskObtainUnits::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type) {
-    return m_parent ? m_parent->FindFactoryTypes(unit_type, builder_type)
-                    : Task::FindFactoryTypes(unit_type, builder_type);
+std::vector<ResourceID> TaskObtainUnits::FindFactoryTypes(ResourceID unit_type, ResourceID builder_type,
+                                                          const Task* child) {
+    return m_parent ? m_parent->FindFactoryTypes(unit_type, builder_type, this)
+                    : Task::FindFactoryTypes(unit_type, builder_type, child);
 }
 
 void TaskObtainUnits::DropUnitType(ResourceID unit_type) {
