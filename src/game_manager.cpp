@@ -107,6 +107,7 @@
 #define MENU_GUI_ITEM_TNT_MINIMAP_BUTTON 22
 #define MENU_GUI_ITEM_ENDTURN_BUTTON 23
 #define MENU_GUI_ITEM_3D_MINIMAP_BUTTON 24
+#define MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON 25
 
 #define MENU_DISPLAY_CONTROL_COORDINATES 0
 #define MENU_DISPLAY_CONTROL_UNIT_DESCRIPTION 1
@@ -283,11 +284,12 @@ static struct MenuGuiItem GameManager_MenuItems[] = {
     MENU_GUI_ITEM_DEF(WINDOW_TNT_MINIMAP, MINFL_OF, nullptr, nullptr, false, MENUOP),
     MENU_GUI_ITEM_DEF(WINDOW_ENDTURN_BUTTON, ENDTRN_U, nullptr, nullptr, false, MENUOP),
     MENU_GUI_ITEM_DEF(WINDOW_3D_MINIMAP, MINFL_OF, "3D", nullptr, false, MENUOP),
+    MENU_GUI_ITEM_DEF(WINDOW_3D_VIEW_MINIMAP, MINFL_OF, "TOP", nullptr, false, MENUOP),
 };
 
 static Point GameManager_MenuItemLabelOffsets[] = {
     {0, 2}, {0, 2}, {0, 0}, {0, 0}, {0, 0}, {-10, 2}, {0, 3}, {10, 2}, {0, 0}, {0, 3}, {0, 3}, {2, 2},
-    {2, 2}, {2, 4}, {2, 2}, {2, 2}, {2, 4}, {2, 2},   {2, 2}, {2, 4},  {0, 0}, {0, 0}, {0, 0}, {0, 4}, {0, 0},
+    {2, 2}, {2, 4}, {2, 2}, {2, 2}, {2, 4}, {2, 2},   {2, 2}, {2, 4},  {0, 0}, {0, 0}, {0, 0}, {0, 4}, {1, 4}, {2, 4},
 };
 
 static struct MenuDisplayControl GameManager_MenuDisplayControls[] = {
@@ -4094,9 +4096,14 @@ void GameManager_MenuClickFileButton(bool is_saving_allowed) {
 
     const auto mission_category = ResourceManager_GetMissionManager()->GetMission()->GetCategory();
 
-    auto save_slot = SaveLoadMenu_MenuLoop(mission_category, is_saving_allowed);
+    for (;;) {
+        auto save_slot = SaveLoadMenu_MenuLoop(mission_category, is_saving_allowed);
 
-    GameManager_LoadGame(save_slot, palette_buffer);
+        if (GameManager_LoadGame(save_slot, palette_buffer) || save_slot == 0) {
+            break;
+        }
+        palette_buffer = GameManager_MenuFadeOut();
+    }
 }
 
 void GameManager_MenuClickGridButton(bool rest_state) {
@@ -6000,6 +6007,15 @@ void GameManager_ProcessKey() {
         case 1000 + WINDOW_3D_MINIMAP: {
             ResourceManager_GetSoundManager().PlaySfx(IAMMO0);
             GameManager_Toggle3DView();
+        } break;
+
+        case 1000 + WINDOW_3D_VIEW_MINIMAP: {
+            ResourceManager_GetSoundManager().PlaySfx(IAMMO0);
+            const bool next_top_down = !Renderer3D_IsTopDown();
+            Renderer3D_SetTopDown(next_top_down);
+            if (GameManager_MenuItems[MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON].button) {
+                GameManager_MenuItems[MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON].button->SetRestState(next_top_down);
+            }
         } break;
 
         default: {
@@ -8165,6 +8181,21 @@ void GameManager_MenuInitButtons(bool mode) {
             GameManager_MenuItems[i].button = new (std::nothrow)
                 Button(GameManager_MenuItems[i].gfx, static_cast<ResourceID>(GameManager_MenuItems[i].gfx + 1),
                        window->window.ulx, window->window.uly);
+            if (i == MENU_GUI_ITEM_3D_MINIMAP_BUTTON || i == MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON) {
+                const Rect br = GameManager_MenuItems[i].button->GetBounds();
+                const int32_t bw = br.lrx - br.ulx;
+                const int32_t bh = br.lry - br.uly;
+                if (bw > 0 && bh > 0) {
+                    std::vector<uint8_t> up_px(static_cast<size_t>(bw) * static_cast<size_t>(bh));
+                    std::vector<uint8_t> dn_px(static_cast<size_t>(bw) * static_cast<size_t>(bh));
+                    const bool ok_up = CustomAssets_ApplyNamedPngToBuffer("MINBL_OF", bw, bh, up_px.data());
+                    const bool ok_dn = CustomAssets_ApplyNamedPngToBuffer("MINBL_ON", bw, bh, dn_px.data());
+                    GameManager_MenuItems[i].button->ReplaceUpDownBuffers(ok_up ? up_px.data() : nullptr,
+                                                                          ok_dn ? dn_px.data() : nullptr);
+                    GameManager_MenuItems[i].button->SetCustomTextureNames("MINBL_OF.png", "MINBL_ON.png");
+                    GameManager_MenuItems[i].button->SetDownCaptionOffset(-1, 1);
+                }
+            }
             r_value = 1000 + GameManager_MenuItems[i].wid;
             p_value = r_value;
 

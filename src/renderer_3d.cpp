@@ -43,6 +43,7 @@
 #include "shadow_shaders_dxil.hpp"
 #include "svga.h"
 #include "terrain_shaders_dxil.hpp"
+#include "text.hpp"
 #include "unitinfo.hpp"
 #include "units_manager.hpp"
 #include "unitvalues.hpp"
@@ -262,6 +263,10 @@ void UnprojectPoint(const Mat4& inv_vp, float ndc_x, float ndc_y, float ndc_z, f
     oz = z * inv_w;
 }
 
+bool g_enabled = false;
+bool g_top_down = false;
+int32_t g_debug_mode = 0;
+
 Mat4 ComputeCameraVP(int32_t width, int32_t height) {
     const float scale_to_tiles =
         static_cast<float>(Gfx_MapScalingFactor) /
@@ -273,22 +278,25 @@ Mat4 ComputeCameraVP(int32_t width, int32_t height) {
     const float visible_h = std::max(2.0f, static_cast<float>(height) * scale_to_tiles);
 
     constexpr float kFovY = 45.0f * (3.14159265f / 180.0f);
-    constexpr float kPitch = 58.0f * (3.14159265f / 180.0f);
     const float cam_dist = (0.5f * visible_h) / std::tan(0.5f * kFovY);
+    const float aspect = static_cast<float>(width) / static_cast<float>(height);
+    const Mat4 proj = Mat4Perspective(kFovY, aspect, 0.2f, 200.0f);
+
+    if (g_top_down) {
+        const Mat4 view = Mat4LookAt(target_x, cam_dist, target_z, target_x, 0.0f, target_z, 0.0f, 0.0f, -1.0f);
+        return Mat4Mul(proj, view);
+    }
+
+    constexpr float kPitch = 58.0f * (3.14159265f / 180.0f);
     const float cam_x = target_x;
     const float cam_y = cam_dist * std::sin(kPitch);
     const float cam_z = target_z + cam_dist * std::cos(kPitch);
-
-    const float aspect = static_cast<float>(width) / static_cast<float>(height);
-    const Mat4 proj = Mat4Perspective(kFovY, aspect, 0.2f, 200.0f);
     const Mat4 view = Mat4LookAt(cam_x, cam_y, cam_z, target_x, 0.0f, target_z, 0.0f, 1.0f, 0.0f);
     return Mat4Mul(proj, view);
 }
 
 SDL_GPUDevice* g_device = nullptr;
 SDL_Renderer* g_renderer = nullptr;
-bool g_enabled = false;
-int32_t g_debug_mode = 0;
 std::string g_last_error;
 
 SDL_GPUTexture* g_color_gpu_tex = nullptr;
@@ -299,6 +307,13 @@ SDL_GPUSampleCount g_sample_count = SDL_GPU_SAMPLECOUNT_1;
 SDL_Texture* g_color_sdl_tex = nullptr;
 int32_t g_tex_width = 0;
 int32_t g_tex_height = 0;
+
+SDL_GPUTexture* g_preview_gpu_tex = nullptr;
+SDL_GPUTexture* g_preview_msaa_tex = nullptr;
+SDL_GPUTexture* g_preview_depth_tex = nullptr;
+SDL_Texture* g_preview_sdl_tex = nullptr;
+int32_t g_preview_w = 0;
+int32_t g_preview_h = 0;
 
 SDL_GPUShader* g_terrain_vs = nullptr;
 SDL_GPUShader* g_terrain_ps = nullptr;
@@ -311,6 +326,17 @@ SDL_GPUGraphicsPipeline* g_model_pipeline = nullptr;
 SDL_GPUGraphicsPipeline* g_model_blend_pipeline = nullptr;
 SDL_GPUTexture* g_white_tex = nullptr;
 SDL_GPUTexture* g_flat_normal_tex = nullptr;
+SDL_GPUBuffer* g_decal_vb = nullptr;
+SDL_GPUBuffer* g_decal_ib = nullptr;
+std::unordered_map<uint64_t, SDL_GPUTexture*> g_decal_gpu_cache;
+struct DecalGpuEntry {
+    SDL_GPUTexture* tex{nullptr};
+    int16_t width{0};
+    int16_t height{0};
+    int16_t hotx{0};
+    int16_t hoty{0};
+};
+std::unordered_map<uint64_t, DecalGpuEntry> g_decal_entry_cache;
 
 constexpr Uint32 kShadowMapSize = 2048;
 SDL_GPUTexture* g_shadow_tex = nullptr;
@@ -320,6 +346,8 @@ SDL_GPUShader* g_shadow_ps = nullptr;
 SDL_GPUGraphicsPipeline* g_shadow_pipeline = nullptr;
 
 const World* g_terrain_world = nullptr;
+int32_t g_terrain_map_w = 0;
+int32_t g_terrain_map_h = 0;
 SDL_GPUTexture* g_terrain_tex = nullptr;
 SDL_GPUBuffer* g_terrain_vb = nullptr;
 SDL_GPUBuffer* g_terrain_ib = nullptr;
@@ -332,6 +360,8 @@ LoadedModel g_pad_2x2;
 bool g_pad_2x2_ready = false;
 LoadedModel g_base_block;
 bool g_base_block_ready = false;
+LoadedModel g_connector_arm;
+bool g_connector_arm_ready = false;
 std::unordered_map<int32_t, LoadedModel> g_unit_models;
 std::unordered_set<int32_t> g_logged_unmapped_types;
 bool g_models_loaded = false;
@@ -347,6 +377,8 @@ struct PreloadState {
     CpuLoadedModel pad_2x2;
     bool has_base_block = false;
     CpuLoadedModel base_block;
+    bool has_connector_arm = false;
+    CpuLoadedModel connector_arm;
     std::vector<std::pair<int32_t, CpuLoadedModel>> units;
 };
 PreloadState g_preload;
@@ -368,10 +400,11 @@ void StartAsyncPreload() {
             return ModelLoader3D_DecodeGlb(full_path, out_cpu);
         };
 
-        CpuLoadedModel p1, p2, bb;
+        CpuLoadedModel p1, p2, bb, ca;
         const bool ok1 = try_decode("buildings/pad_1x1.glb", p1);
         const bool ok2 = try_decode("buildings/pad_2x2.glb", p2);
         const bool okb = try_decode("buildings/BaseBlock.glb", bb);
+        const bool okc = try_decode("buildings/Connector_2.glb", ca);
 
         struct ModelMapping {
             ResourceID unit_type;
@@ -397,9 +430,18 @@ void StartAsyncPreload() {
             {ARTYTRRT, "buildings/Artillery.glb"},
             {ANTIMSSL, "buildings/MissileTurret.glb"},
             {BRIDGE, "buildings/Bridge.glb"},
+            {CNCT_4W, "buildings/Connector_1.glb"},
+            {ROAD, "buildings/Road.glb"},
+            {WTRPLTFM, "buildings/Waterplatform.glb"},
+            {LRGRUBLE, "buildings/CraterScrap.glb"},
+            {SMLRUBLE, "buildings/CraterScrap.glb"},
+            {CONSTRCT, "units/Constructor.glb"},
             {SCOUT, "units/scout.glb"},
             {TANK, "units/Tank.glb"},
             {MISSLLCH, "units/MissileCrawler.glb"},
+            {ROCKTLCH, "units/RocketLauncher.glb"},
+            {SCANNER, "units/Scanner.glb"},
+            {SURVEYOR, "units/Surveyor.glb"},
             {ENGINEER, "units/Engineer.glb"},
             {CORVETTE, "units/Corvette.glb"},
             {FIGHTER, "units/Fighter.glb"},
@@ -429,6 +471,10 @@ void StartAsyncPreload() {
             g_preload.has_base_block = true;
             g_preload.base_block = std::move(bb);
         }
+        if (okc) {
+            g_preload.has_connector_arm = true;
+            g_preload.connector_arm = std::move(ca);
+        }
         g_preload.units = std::move(decoded_units);
         g_preload.done = true;
         SDL_Log("Renderer3D: background model decode complete (%u unit/building models).",
@@ -444,12 +490,14 @@ void StopAsyncPreload() {
     g_preload.pad_1x1 = {};
     g_preload.pad_2x2 = {};
     g_preload.base_block = {};
+    g_preload.connector_arm = {};
     g_preload.units.clear();
     g_preload.started = false;
     g_preload.done = false;
     g_preload.has_pad_1x1 = false;
     g_preload.has_pad_2x2 = false;
     g_preload.has_base_block = false;
+    g_preload.has_connector_arm = false;
 }
 
 void DestroyModelResources() {
@@ -459,6 +507,8 @@ void DestroyModelResources() {
     g_unit_models.clear();
     g_models_loaded = false;
 
+    ModelLoader3D_Destroy(g_device, g_connector_arm);
+    g_connector_arm_ready = false;
     ModelLoader3D_Destroy(g_device, g_base_block);
     g_base_block_ready = false;
     ModelLoader3D_Destroy(g_device, g_pad_2x2);
@@ -534,6 +584,26 @@ void DestroyPipelineResources() {
             SDL_ReleaseGPUShader(g_device, g_model_ps);
             g_model_ps = nullptr;
         }
+        for (auto& kv : g_decal_gpu_cache) {
+            if (kv.second) {
+                SDL_ReleaseGPUTexture(g_device, kv.second);
+            }
+        }
+        g_decal_gpu_cache.clear();
+        for (auto& kv : g_decal_entry_cache) {
+            if (kv.second.tex) {
+                SDL_ReleaseGPUTexture(g_device, kv.second.tex);
+            }
+        }
+        g_decal_entry_cache.clear();
+        if (g_decal_vb) {
+            SDL_ReleaseGPUBuffer(g_device, g_decal_vb);
+            g_decal_vb = nullptr;
+        }
+        if (g_decal_ib) {
+            SDL_ReleaseGPUBuffer(g_device, g_decal_ib);
+            g_decal_ib = nullptr;
+        }
         if (g_terrain_pipeline) {
             SDL_ReleaseGPUGraphicsPipeline(g_device, g_terrain_pipeline);
             g_terrain_pipeline = nullptr;
@@ -572,6 +642,24 @@ void DestroyTargets() {
     }
     g_tex_width = 0;
     g_tex_height = 0;
+    if (g_preview_sdl_tex) {
+        SDL_DestroyTexture(g_preview_sdl_tex);
+        g_preview_sdl_tex = nullptr;
+    }
+    if (g_device && g_preview_depth_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_depth_tex);
+        g_preview_depth_tex = nullptr;
+    }
+    if (g_device && g_preview_msaa_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_msaa_tex);
+        g_preview_msaa_tex = nullptr;
+    }
+    if (g_device && g_preview_gpu_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_gpu_tex);
+        g_preview_gpu_tex = nullptr;
+    }
+    g_preview_w = 0;
+    g_preview_h = 0;
 }
 
 bool EnsureTargets(int32_t width, int32_t height) {
@@ -1021,6 +1109,10 @@ void EnsureModelsLoaded() {
             g_base_block_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.base_block, g_base_block);
             g_preload.base_block = {};
         }
+        if (g_preload.has_connector_arm) {
+            g_connector_arm_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.connector_arm, g_connector_arm);
+            g_preload.connector_arm = {};
+        }
         for (auto& [unit_id, cpu] : g_preload.units) {
             LoadedModel model;
             if (ModelLoader3D_UploadCpuModel(g_device, cpu, model)) {
@@ -1035,12 +1127,6 @@ bool EnsureTerrain(const World* world) {
     if (!world || !g_device) {
         return false;
     }
-    if (g_terrain_world == world && g_terrain_tex && g_terrain_vb && g_terrain_ib) {
-        return true;
-    }
-
-    DestroyTerrainResources();
-
     const Point map_size = world->GetMapSize();
     const uint16_t* tile_ids = world->GetTileIds();
     const uint8_t* tile_buf = world->GetTileBuffer();
@@ -1048,6 +1134,23 @@ bool EnsureTerrain(const World* world) {
     if (map_size.x <= 0 || map_size.y <= 0 || !tile_ids || !tile_buf || !pal || !pal->colors) {
         return false;
     }
+
+    uint32_t pal_bright_sum = 0;
+    const int32_t ncolors = std::min(pal->ncolors, 256);
+    for (int32_t i = 0; i < ncolors; ++i) {
+        const SDL_Color& c = pal->colors[i];
+        pal_bright_sum += static_cast<uint32_t>(c.r) + c.g + c.b;
+    }
+    if (pal_bright_sum == 0) {
+        return g_terrain_tex && g_terrain_vb && g_terrain_ib;
+    }
+
+    if (g_terrain_world == world && g_terrain_map_w == map_size.x && g_terrain_map_h == map_size.y &&
+        g_terrain_tex && g_terrain_vb && g_terrain_ib) {
+        return true;
+    }
+
+    DestroyTerrainResources();
 
     constexpr int32_t kSample = 32;
     constexpr int32_t kStep = GFX_MAP_TILE_SIZE / kSample;
@@ -1172,6 +1275,10 @@ bool EnsureTerrain(const World* world) {
     SDL_ReleaseGPUTransferBuffer(g_device, tb);
 
     g_terrain_world = world;
+    g_terrain_map_w = map_size.x;
+    g_terrain_map_h = map_size.y;
+
+    g_terrain_world = world;
     SDL_Log("Renderer3D: uploaded %dx%d terrain texture.", tex_w, tex_h);
     return true;
 }
@@ -1220,8 +1327,11 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
                      const float cam_pos[3], const LoadedModel& model, float wx, float wy, float wz, float yaw,
                      float sxz, float sy, const float team_rgb[3], float team_tint_strength, bool shadow_only,
                      float time_sec, bool is_active, bool is_turret, float turret_yaw, float emissive_pulse,
-                     bool draw_transparent_pass, bool is_radar = false, bool is_awac = false) {
-    const Mat4 recenter = Mat4Translate(-model.center_x, -model.min_y, -model.center_z);
+                     bool draw_transparent_pass, bool is_radar = false, bool is_awac = false,
+                     bool pivot_on_base = false) {
+    const float piv_x = pivot_on_base ? model.base_center_x : model.center_x;
+    const float piv_z = pivot_on_base ? model.base_center_z : model.center_z;
+    const Mat4 recenter = Mat4Translate(-piv_x, -model.min_y, -piv_z);
     const Mat4 rot = Mat4RotateY(yaw);
     const Mat4 scl = Mat4Scale(sxz, sy, sxz);
     const Mat4 trn = Mat4Translate(wx, wy, wz);
@@ -1245,13 +1355,20 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
         } else if (is_active && prim.node_name == "Filament_low") {
             local_mat = Mat4Mul(node_mat, Mat4RotateY(time_sec * 2.8f));
         } else if (is_radar && prim.node_name == "Dish_low") {
-            local_mat = Mat4Mul(node_mat, Mat4RotateY(time_sec * 1.4f));
-        } else if (is_awac && prim.node_name == "Radar") {
+            local_mat = Mat4Mul(node_mat, Mat4RotateY(-time_sec * 1.4f));
+        } else if ((is_awac || is_radar) && prim.node_name == "Radar") {
             const float px = node_mat.m[12];
             const float py = node_mat.m[13];
             const float pz = node_mat.m[14];
             local_mat = Mat4Mul(Mat4Translate(px, py, pz),
-                                Mat4Mul(Mat4RotateY(time_sec * 2.5f),
+                                Mat4Mul(Mat4RotateY(-time_sec * 2.5f),
+                                        Mat4Mul(Mat4Translate(-px, -py, -pz), node_mat)));
+        } else if (prim.is_turret_part && !is_turret) {
+            const float px = prim.turret_pivot[0];
+            const float py = prim.turret_pivot[1];
+            const float pz = prim.turret_pivot[2];
+            local_mat = Mat4Mul(Mat4Translate(px, py, pz),
+                                Mat4Mul(Mat4RotateY(turret_yaw),
                                         Mat4Mul(Mat4Translate(-px, -py, -pz), node_mat)));
         } else if (is_turret && !StartsWithCaseInsensitive(prim.node_name, "Base")) {
             local_mat = Mat4Mul(Mat4RotateY(turret_yaw), node_mat);
@@ -1320,20 +1437,53 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
     }
 }
 
+struct BuildingHeightBox {
+    float min_x;
+    float max_x;
+    float min_z;
+    float max_z;
+    float top_y;
+};
+
+static std::unordered_map<uint32_t, float> g_air_altitude_cache;
+
 void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4& vp, const Mat4& light_vp,
                   const float cam_pos[3], SmartList<UnitInfo>& list, bool is_air, bool shadow_only,
-                  bool draw_transparent_pass) {
+                  bool draw_transparent_pass, std::vector<BuildingHeightBox>* out_heights = nullptr,
+                  const std::vector<BuildingHeightBox>* obstacle_heights = nullptr, bool is_ground_cover = false) {
     const float time_sec = static_cast<float>(SDL_GetTicks()) * 0.001f;
+    static float s_last_air_time = 0.0f;
+    float air_dt = 0.0f;
+    if (is_air && shadow_only && !draw_transparent_pass) {
+        air_dt = std::clamp(time_sec - s_last_air_time, 0.0f, 0.1f);
+        s_last_air_time = time_sec;
+    }
+
+    const int32_t cull_x0 = GameManager_MapView.ulx - 6;
+    const int32_t cull_y0 = GameManager_MapView.uly - 6;
+    const int32_t cull_x1 = GameManager_MapView.lrx + 6;
+    const int32_t cull_y1 = GameManager_MapView.lry + 6;
 
     for (auto it = list.Begin(), it_end = list.End(); it != it_end; ++it) {
         const UnitInfo& unit = *it;
+        if (unit.grid_x < cull_x0 || unit.grid_x > cull_x1 || unit.grid_y < cull_y0 || unit.grid_y > cull_y1) {
+            continue;
+        }
         if (!GameManager_AllVisible && !unit.IsVisibleToTeam(GameManager_PlayerTeam)) {
             continue;
         }
         const ResourceID unit_type = unit.GetUnitType();
-        if (unit_type == LRGRUBLE || unit_type == SMLRUBLE) {
+        if ((unit.flags & (EXPLODING | MISSILE_UNIT)) || (unit.GetOrder() == ORDER_EXPLODE && unit.hits == 0)) {
             continue;
         }
+        if (is_ground_cover && unit_type != WTRPLTFM && unit_type != BRIDGE && unit_type != ROAD &&
+            unit_type != CNCT_4W) {
+            continue;
+        }
+        if (unit_type == LRGTAPE || unit_type == SMLTAPE || unit_type == LRGRUBLE || unit_type == SMLRUBLE) {
+            continue;
+        }
+        const bool is_rubble = (unit_type == LRGRUBLE || unit_type == SMLRUBLE);
 
         const float wx = static_cast<float>(unit.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
         const float wz = static_cast<float>(unit.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
@@ -1342,14 +1492,15 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
         const bool is_stationary_unit = (unit.flags & STATIONARY) != 0;
         const bool is_turret = (unit_type == GUNTURRT || unit_type == ANTIAIR || unit_type == ARTYTRRT ||
                                 unit_type == ANTIMSSL);
-        const bool is_complete_model = (unit_type == RADAR || unit_type == BRIDGE);
+        const bool is_complete_model = (unit_type == RADAR || unit_type == BRIDGE || unit_type == ROAD ||
+                                        unit_type == WTRPLTFM || unit_type == CNCT_4W || is_rubble);
         const float unit_yaw = -static_cast<float>(unit.angle) * (3.14159265f / 4.0f) +
-                               ((!is_building && !is_tape) ? 3.14159265f : 0.0f);
+                               ((!is_building && !is_tape && !is_rubble) ? 3.14159265f : 0.0f);
         const int32_t turret_dir = (unit.turret_image_index - unit.turret_image_base) & 0x07;
         const float turret_yaw = -static_cast<float>(turret_dir) * (3.14159265f / 4.0f) + 3.14159265f;
         const UnitOrderType order = unit.GetOrder();
         const bool is_building_constructor = (unit_type == CONSTRCT && order == ORDER_BUILD);
-        const bool is_2x2 = (unit_type == LRGTAPE || is_building_constructor) ||
+        const bool is_2x2 = (unit_type == LRGTAPE || unit_type == LRGRUBLE || is_building_constructor) ||
                             (is_building && (unit.x - unit.grid_x * GFX_MAP_TILE_SIZE) >= 48);
 
         const bool is_active = (order != ORDER_POWER_OFF && order != ORDER_DISABLE && order != ORDER_BUILD);
@@ -1376,11 +1527,12 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
             if (pad) {
                 const float pad_scale = pad_footprint / pad->footprint_size;
                 const float pad_h = std::max(pad->max_y - pad->min_y, 0.01f);
-                const float pad_sy = is_turret ? pad_scale : std::max(pad_scale, 0.06f / pad_h);
-                DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, *pad, wx, 0.0f, wz, 0.0f, pad_scale, pad_sy,
+                const float pad_sy = pad_scale;
+                const float pad_wy = is_turret ? 0.0f : std::min(0.0f, 0.06f - pad_h * pad_sy);
+                DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, *pad, wx, pad_wy, wz, 0.0f, pad_scale, pad_sy,
                                 team_rgb, 0.08f, shadow_only, time_sec, false, false, 0.0f, 1.0f,
                                 draw_transparent_pass);
-                base_y = pad_h * pad_sy;
+                base_y = pad_wy + pad_h * pad_sy;
             }
         }
 
@@ -1390,30 +1542,159 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
 
         float target_footprint =
             (is_2x2 && !is_building_constructor) ? 1.85f : ((is_building || is_stationary_unit) ? 0.85f : 0.75f);
-        if (unit_type == UNIT_START) {
+        if (unit_type == WTRPLTFM || unit_type == BRIDGE || unit_type == ROAD) {
+            target_footprint = (unit_type == ROAD) ? 1.0f : 0.98f;
+        } else if (unit_type == CNCT_4W) {
+            target_footprint = 0.24f;
+        } else if (unit_type == UNIT_START) {
             target_footprint *= 0.75f;
         }
         auto found = g_unit_models.find(static_cast<int32_t>(unit_type));
         const bool has_custom_model = (found != g_unit_models.end());
-        if (!has_custom_model && !shadow_only &&
-            g_logged_unmapped_types.insert(static_cast<int32_t>(unit_type)).second) {
-            SDL_Log("Renderer3D: unmapped unit_type=0x%X (%s, is_2x2=%d)", static_cast<unsigned>(unit_type),
-                    ResourceManager_GetUnit(unit_type).GetSingularName().data(), is_2x2 ? 1 : 0);
-        }
-        const LoadedModel* model = has_custom_model ? &found->second : (g_box_ready ? &g_box_model : nullptr);
-        if (!model) {
+        if (!has_custom_model) {
+            if (!shadow_only && g_logged_unmapped_types.insert(static_cast<int32_t>(unit_type)).second) {
+                SDL_Log("Renderer3D: unmapped unit_type=0x%X (%s, is_2x2=%d) -> using 2D sprite decal",
+                        static_cast<unsigned>(unit_type),
+                        ResourceManager_GetUnit(unit_type).GetSingularName().data(), is_2x2 ? 1 : 0);
+            }
             continue;
         }
+        const LoadedModel* model = &found->second;
 
         const float uniform_scale = target_footprint / model->footprint_size;
         const float sy = has_custom_model ? uniform_scale : (is_building ? 0.60f : 0.35f);
         const float sxz = has_custom_model ? uniform_scale : target_footprint;
 
+        if (unit_type == WTRPLTFM || unit_type == ROAD) {
+            base_y = std::min(0.0f, 0.04f - (model->max_y - model->min_y) * sy);
+        } else if (unit_type == BRIDGE) {
+            base_y = -0.05f;
+        }
+
+        if (is_air && obstacle_heights) {
+            float target_air_y = 0.65f;
+            for (const auto& b : *obstacle_heights) {
+                if (wx >= b.min_x && wx <= b.max_x && wz >= b.min_z && wz <= b.max_z) {
+                    target_air_y = std::max(target_air_y, b.top_y + 0.35f);
+                }
+            }
+            const uint32_t uid = unit.GetId();
+            auto ait = g_air_altitude_cache.find(uid);
+            if (ait == g_air_altitude_cache.end()) {
+                g_air_altitude_cache[uid] = target_air_y;
+                base_y = target_air_y;
+            } else {
+                if (shadow_only && !draw_transparent_pass && air_dt > 0.0f) {
+                    const float alpha = 1.0f - std::exp(-8.0f * air_dt);
+                    ait->second += (target_air_y - ait->second) * alpha;
+                }
+                base_y = ait->second;
+            }
+        }
+        if (out_heights && !is_air && !is_rubble) {
+            const float half = (is_2x2 && !is_building_constructor) ? 1.0f : 0.5f;
+            const float top_y = base_y + (model->max_y - model->min_y) * sy;
+            out_heights->push_back({wx - half, wx + half, wz - half, wz + half, top_y});
+        }
+
+        const float effective_turret_yaw = is_turret ? turret_yaw : (turret_yaw - unit_yaw);
+        float emissive_scale = 1.0f;
+        if (unit_type == POWGEN || unit_type == POWERSTN || unit_type == MININGST) {
+            emissive_scale = gen_pulse;
+        } else if (unit_type == ENGINEER || unit_type == CONSTRCT) {
+            emissive_scale = (order == ORDER_BUILD) ? (1.0f + std::sin(time_sec * 3.0f)) : 1.0f;
+        } else if (unit_type == RESEARCH) {
+            emissive_scale = is_active ? 1.5f : 0.0f;
+        }
         DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, *model, wx, base_y, wz,
                         is_turret ? 0.0f : unit_yaw, sxz, sy, team_rgb, has_custom_model ? 0.15f : 0.85f,
-                        shadow_only, time_sec, is_active, is_turret, turret_yaw,
-                        (unit_type == POWGEN || unit_type == POWERSTN) ? gen_pulse : 1.0f, draw_transparent_pass,
-                        unit_type == RADAR, unit_type == AWAC);
+                        shadow_only, time_sec, is_active, is_turret, effective_turret_yaw,
+                        emissive_scale, draw_transparent_pass,
+                        unit_type == RADAR || unit_type == SCANNER, unit_type == AWAC);
+
+        // Connector: repeat Connector_2.glb N, E, S, W toward adjacent buildings/connectors
+        if (unit_type == CNCT_4W && g_connector_arm_ready && unit.connectors) {
+            const float spire_h = (model->max_y - model->min_y) * sy;
+            const float arm_scale = 0.24f / g_connector_arm.footprint_size;
+            const float arm_h = (g_connector_arm.max_y - g_connector_arm.min_y) * arm_scale;
+            const float arm_y = std::max(0.0f, spire_h * 0.80f - arm_h * 0.5f);
+            struct ArmDir {
+                uint8_t mask;
+                float dx;
+                float dz;
+                float yaw;
+            };
+            static constexpr ArmDir kArmDirs[4] = {
+                {CONNECTOR_NORTH_LEFT, 0.0f, -1.0f, 1.5707963f},
+                {CONNECTOR_EAST_TOP, 1.0f, 0.0f, 0.0f},
+                {CONNECTOR_SOUTH_LEFT, 0.0f, 1.0f, -1.5707963f},
+                {CONNECTOR_WEST_TOP, -1.0f, 0.0f, 3.14159265f},
+            };
+            for (const auto& d : kArmDirs) {
+                if (unit.connectors & d.mask) {
+                    for (int seg = 0; seg < 2; ++seg) {
+                        const float dist = 0.16f + static_cast<float>(seg) * 0.22f;
+                        DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm, wx + d.dx * dist, arm_y,
+                                        wz + d.dz * dist, d.yaw, arm_scale, arm_scale, team_rgb, 0.15f, shadow_only,
+                                        time_sec, is_active, false, 0.0f, 1.0f, draw_transparent_pass);
+                    }
+                }
+            }
+        } else if ((is_building || is_stationary_unit) && unit_type != CNCT_4W && g_connector_arm_ready &&
+                   unit.connectors) {
+            const float arm_scale = 0.24f / g_connector_arm.footprint_size;
+            const float arm_h = (g_connector_arm.max_y - g_connector_arm.min_y) * arm_scale;
+            float arm_y = 0.24f;
+            auto cnct_it = g_unit_models.find(static_cast<int32_t>(CNCT_4W));
+            if (cnct_it != g_unit_models.end()) {
+                const LoadedModel& cm = cnct_it->second;
+                const float c_sy = 0.24f / cm.footprint_size;
+                const float spire_h = (cm.max_y - cm.min_y) * c_sy;
+                arm_y = std::max(0.0f, spire_h * 0.80f - arm_h * 0.5f);
+            }
+            struct BldgArm {
+                uint8_t mask;
+                float sub_x;
+                float sub_z;
+                float dx;
+                float dz;
+                float yaw;
+            };
+            if (is_2x2) {
+                static constexpr BldgArm kBldg2x2Arms[8] = {
+                    {CONNECTOR_NORTH_LEFT, -0.5f, -0.5f, 0.0f, -1.0f, 1.5707963f},
+                    {CONNECTOR_NORTH_RIGHT, 0.5f, -0.5f, 0.0f, -1.0f, 1.5707963f},
+                    {CONNECTOR_SOUTH_LEFT, -0.5f, 0.5f, 0.0f, 1.0f, -1.5707963f},
+                    {CONNECTOR_SOUTH_RIGHT, 0.5f, 0.5f, 0.0f, 1.0f, -1.5707963f},
+                    {CONNECTOR_EAST_TOP, 0.5f, -0.5f, 1.0f, 0.0f, 0.0f},
+                    {CONNECTOR_EAST_BOTTOM, 0.5f, 0.5f, 1.0f, 0.0f, 0.0f},
+                    {CONNECTOR_WEST_TOP, -0.5f, -0.5f, -1.0f, 0.0f, 3.14159265f},
+                    {CONNECTOR_WEST_BOTTOM, -0.5f, 0.5f, -1.0f, 0.0f, 3.14159265f},
+                };
+                for (const auto& a : kBldg2x2Arms) {
+                    if (unit.connectors & a.mask) {
+                        DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm,
+                                        wx + a.sub_x + a.dx * 0.42f, arm_y, wz + a.sub_z + a.dz * 0.42f, a.yaw,
+                                        arm_scale, arm_scale, team_rgb, 0.15f, shadow_only, time_sec, is_active, false,
+                                        0.0f, 1.0f, draw_transparent_pass);
+                    }
+                }
+            } else {
+                static constexpr BldgArm kBldg1x1Arms[4] = {
+                    {CONNECTOR_NORTH_LEFT, 0.0f, 0.0f, 0.0f, -1.0f, 1.5707963f},
+                    {CONNECTOR_EAST_TOP, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f},
+                    {CONNECTOR_SOUTH_LEFT, 0.0f, 0.0f, 0.0f, 1.0f, -1.5707963f},
+                    {CONNECTOR_WEST_TOP, 0.0f, 0.0f, -1.0f, 0.0f, 3.14159265f},
+                };
+                for (const auto& a : kBldg1x1Arms) {
+                    if (unit.connectors & a.mask) {
+                        DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm, wx + a.dx * 0.42f, arm_y,
+                                        wz + a.dz * 0.42f, a.yaw, arm_scale, arm_scale, team_rgb, 0.15f, shadow_only,
+                                        time_sec, is_active, false, 0.0f, 1.0f, draw_transparent_pass);
+                    }
+                }
+            }
+        }
 
         // Power Station: place 4 animated Power_Gen.glb units on its 4 corners
         if (unit_type == POWERSTN) {
@@ -1439,6 +1720,368 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
     }
 }
 
+SDL_GPUTexture* GetOrUploadDecalGpuTex(ResourceID ut, uint16_t img_idx) {
+    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(ut)) << 16) | img_idx;
+    auto it = g_decal_gpu_cache.find(key);
+    if (it != g_decal_gpu_cache.end()) {
+        return it->second;
+    }
+
+    SDL_GPUTexture* out_tex = nullptr;
+    uint8_t* sprite_data = ResourceManager_GetUnit(ut).GetSpriteData();
+    const SDL_Palette* pal = Svga_GetPalette();
+    if (sprite_data && pal && pal->colors && g_device) {
+        auto* multi = reinterpret_cast<struct ImageMultiHeader*>(sprite_data);
+        if (img_idx < multi->image_count) {
+            const int32_t offset =
+                reinterpret_cast<const int32_t*>(sprite_data + sizeof(multi->image_count))[img_idx];
+            auto* frame = reinterpret_cast<struct ImageMultiFrameHeader*>(sprite_data + offset);
+            if (frame && frame->width > 0 && frame->height > 0 && frame->width <= 512 && frame->height <= 512) {
+                const size_t tex_bytes = static_cast<size_t>(frame->width) * static_cast<size_t>(frame->height) * 4u;
+                std::vector<uint8_t> rgba(tex_bytes, 0u);
+                const uint32_t* row_offsets = reinterpret_cast<const uint32_t*>(&frame->rows);
+                for (int32_t ry = 0; ry < frame->height; ++ry) {
+                    const uint8_t* p = &sprite_data[row_offsets[ry]];
+                    int32_t rx = 0;
+                    while (*p != 0xFF) {
+                        const uint8_t skip = *p++;
+                        const uint8_t count = *p++;
+                        rx += skip;
+                        for (uint8_t k = 0; k < count; ++k) {
+                            if (rx < frame->width) {
+                                const SDL_Color& c = pal->colors[p[k]];
+                                const size_t di = (static_cast<size_t>(ry) * frame->width + rx) * 4u;
+                                rgba[di + 0] = c.r;
+                                rgba[di + 1] = c.g;
+                                rgba[di + 2] = c.b;
+                                rgba[di + 3] = 255;
+                            }
+                            ++rx;
+                        }
+                        p += count;
+                    }
+                }
+
+                SDL_GPUTextureCreateInfo ti{};
+                ti.type = SDL_GPU_TEXTURETYPE_2D;
+                ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+                ti.width = static_cast<Uint32>(frame->width);
+                ti.height = static_cast<Uint32>(frame->height);
+                ti.layer_count_or_depth = 1;
+                ti.num_levels = 1;
+                ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
+                out_tex = SDL_CreateGPUTexture(g_device, &ti);
+                if (out_tex) {
+                    SDL_GPUTransferBufferCreateInfo tbi{};
+                    tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+                    tbi.size = static_cast<Uint32>(tex_bytes);
+                    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(g_device, &tbi);
+                    if (tb) {
+                        if (void* mapped = SDL_MapGPUTransferBuffer(g_device, tb, false)) {
+                            std::memcpy(mapped, rgba.data(), tex_bytes);
+                            SDL_UnmapGPUTransferBuffer(g_device, tb);
+                        }
+                        if (SDL_GPUCommandBuffer* ucmd = SDL_AcquireGPUCommandBuffer(g_device)) {
+                            if (SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(ucmd)) {
+                                SDL_GPUTextureTransferInfo tti{};
+                                tti.transfer_buffer = tb;
+                                tti.offset = 0;
+                                tti.pixels_per_row = static_cast<Uint32>(frame->width);
+                                tti.rows_per_layer = static_cast<Uint32>(frame->height);
+                                SDL_GPUTextureRegion reg{};
+                                reg.texture = out_tex;
+                                reg.w = static_cast<Uint32>(frame->width);
+                                reg.h = static_cast<Uint32>(frame->height);
+                                reg.d = 1;
+                                SDL_UploadToGPUTexture(cp, &tti, &reg, false);
+                                SDL_EndGPUCopyPass(cp);
+                            }
+                            SDL_SubmitGPUCommandBuffer(ucmd);
+                        }
+                        SDL_ReleaseGPUTransferBuffer(g_device, tb);
+                    }
+                }
+            }
+        }
+    }
+
+    g_decal_gpu_cache.emplace(key, out_tex);
+    return out_tex;
+}
+
+bool EnsureDecalBuffers() {
+    if (g_decal_vb && g_decal_ib) {
+        return true;
+    }
+    if (!g_device) {
+        return false;
+    }
+    const ModelVertex verts[4] = {
+        {-0.5f, 0.0f, -0.5f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+        {0.5f, 0.0f, -0.5f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+        {0.5f, 0.0f, 0.5f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+        {-0.5f, 0.0f, 0.5f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 1.0f},
+    };
+    const uint32_t indices[6] = {0, 1, 2, 0, 2, 3};
+
+    SDL_GPUBufferCreateInfo vbi{};
+    vbi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
+    vbi.size = sizeof(verts);
+    g_decal_vb = SDL_CreateGPUBuffer(g_device, &vbi);
+
+    SDL_GPUBufferCreateInfo ibi{};
+    ibi.usage = SDL_GPU_BUFFERUSAGE_INDEX;
+    ibi.size = sizeof(indices);
+    g_decal_ib = SDL_CreateGPUBuffer(g_device, &ibi);
+    if (!g_decal_vb || !g_decal_ib) {
+        return false;
+    }
+
+    SDL_GPUTransferBufferCreateInfo tbi{};
+    tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    tbi.size = static_cast<Uint32>(sizeof(verts) + sizeof(indices));
+    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(g_device, &tbi);
+    if (!tb) {
+        return false;
+    }
+    if (uint8_t* mapped = static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(g_device, tb, false))) {
+        std::memcpy(mapped, verts, sizeof(verts));
+        std::memcpy(mapped + sizeof(verts), indices, sizeof(indices));
+        SDL_UnmapGPUTransferBuffer(g_device, tb);
+    }
+    if (SDL_GPUCommandBuffer* ucmd = SDL_AcquireGPUCommandBuffer(g_device)) {
+        if (SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(ucmd)) {
+            SDL_GPUTransferBufferLocation vs{tb, 0};
+            SDL_GPUBufferRegion vd{g_decal_vb, 0, sizeof(verts)};
+            SDL_UploadToGPUBuffer(cp, &vs, &vd, false);
+
+            SDL_GPUTransferBufferLocation is{tb, static_cast<Uint32>(sizeof(verts))};
+            SDL_GPUBufferRegion id{g_decal_ib, 0, sizeof(indices)};
+            SDL_UploadToGPUBuffer(cp, &is, &id, false);
+            SDL_EndGPUCopyPass(cp);
+        }
+        SDL_SubmitGPUCommandBuffer(ucmd);
+    }
+    SDL_ReleaseGPUTransferBuffer(g_device, tb);
+    return true;
+}
+
+const DecalGpuEntry* GetOrUploadSpriteDecal(ResourceID ut, uint16_t img_idx, uint16_t team,
+                                              const ColorIndex* color_lut, bool is_shadow) {
+    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(ut)) << 24) |
+                         (static_cast<uint64_t>(img_idx) << 8) |
+                         (is_shadow ? 0x80u : static_cast<uint64_t>(team & 0x7Fu));
+    auto it = g_decal_entry_cache.find(key);
+    if (it != g_decal_entry_cache.end()) {
+        return it->second.tex ? &it->second : nullptr;
+    }
+
+    DecalGpuEntry entry{};
+    auto& base_u = ResourceManager_GetUnit(ut);
+    uint8_t* sprite_data = is_shadow ? base_u.GetShadowData() : base_u.GetSpriteData();
+    const SDL_Palette* pal = Svga_GetPalette();
+    if (sprite_data && pal && pal->colors && g_device) {
+        auto* multi = reinterpret_cast<struct ImageMultiHeader*>(sprite_data);
+        if (img_idx < multi->image_count) {
+            const int32_t offset =
+                reinterpret_cast<const int32_t*>(sprite_data + sizeof(multi->image_count))[img_idx];
+            auto* frame = reinterpret_cast<struct ImageMultiFrameHeader*>(sprite_data + offset);
+            if (frame && frame->width > 0 && frame->height > 0 && frame->width <= 512 && frame->height <= 512) {
+                const size_t tex_bytes = static_cast<size_t>(frame->width) * static_cast<size_t>(frame->height) * 4u;
+                std::vector<uint8_t> rgba(tex_bytes, 0u);
+                const uint32_t* row_offsets = reinterpret_cast<const uint32_t*>(&frame->rows);
+                for (int32_t ry = 0; ry < frame->height; ++ry) {
+                    const uint8_t* p = &sprite_data[row_offsets[ry]];
+                    int32_t rx = 0;
+                    while (*p != 0xFF) {
+                        const uint8_t skip = *p++;
+                        const uint8_t count = *p++;
+                        rx += skip;
+                        for (uint8_t k = 0; k < count; ++k) {
+                            if (rx < frame->width) {
+                                const size_t di = (static_cast<size_t>(ry) * frame->width + rx) * 4u;
+                                if (is_shadow) {
+                                    rgba[di + 0] = 0;
+                                    rgba[di + 1] = 0;
+                                    rgba[di + 2] = 0;
+                                    rgba[di + 3] = 115;
+                                } else {
+                                    const uint8_t pidx = color_lut ? color_lut[p[k]] : p[k];
+                                    const SDL_Color& c = pal->colors[pidx];
+                                    rgba[di + 0] = c.r;
+                                    rgba[di + 1] = c.g;
+                                    rgba[di + 2] = c.b;
+                                    rgba[di + 3] = 255;
+                                }
+                            }
+                            ++rx;
+                        }
+                        p += count;
+                    }
+                }
+
+                SDL_GPUTextureCreateInfo ti{};
+                ti.type = SDL_GPU_TEXTURETYPE_2D;
+                ti.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+                ti.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+                ti.width = static_cast<Uint32>(frame->width);
+                ti.height = static_cast<Uint32>(frame->height);
+                ti.layer_count_or_depth = 1;
+                ti.num_levels = 1;
+                ti.sample_count = SDL_GPU_SAMPLECOUNT_1;
+                SDL_GPUTexture* out_tex = SDL_CreateGPUTexture(g_device, &ti);
+                if (out_tex) {
+                    SDL_GPUTransferBufferCreateInfo tbi{};
+                    tbi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+                    tbi.size = static_cast<Uint32>(tex_bytes);
+                    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(g_device, &tbi);
+                    if (tb) {
+                        if (void* mapped = SDL_MapGPUTransferBuffer(g_device, tb, false)) {
+                            std::memcpy(mapped, rgba.data(), tex_bytes);
+                            SDL_UnmapGPUTransferBuffer(g_device, tb);
+                        }
+                        if (SDL_GPUCommandBuffer* ucmd = SDL_AcquireGPUCommandBuffer(g_device)) {
+                            if (SDL_GPUCopyPass* cp = SDL_BeginGPUCopyPass(ucmd)) {
+                                SDL_GPUTextureTransferInfo tti{};
+                                tti.transfer_buffer = tb;
+                                tti.offset = 0;
+                                tti.pixels_per_row = static_cast<Uint32>(frame->width);
+                                tti.rows_per_layer = static_cast<Uint32>(frame->height);
+                                SDL_GPUTextureRegion reg{};
+                                reg.texture = out_tex;
+                                reg.w = static_cast<Uint32>(frame->width);
+                                reg.h = static_cast<Uint32>(frame->height);
+                                reg.d = 1;
+                                SDL_UploadToGPUTexture(cp, &tti, &reg, false);
+                                SDL_EndGPUCopyPass(cp);
+                            }
+                            SDL_SubmitGPUCommandBuffer(ucmd);
+                        }
+                        SDL_ReleaseGPUTransferBuffer(g_device, tb);
+                    }
+                    entry.tex = out_tex;
+                    entry.width = frame->width;
+                    entry.height = frame->height;
+                    entry.hotx = frame->hotx;
+                    entry.hoty = frame->hoty;
+                }
+            }
+        }
+    }
+
+    auto [ins, _] = g_decal_entry_cache.emplace(key, entry);
+    return ins->second.tex ? &ins->second : nullptr;
+}
+
+void DrawGroundDecals(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4& vp, const Mat4& light_vp,
+                      const float cam_pos[3]) {
+    if (!g_model_blend_pipeline || !g_white_tex || !g_flat_normal_tex || !EnsureDecalBuffers()) {
+        return;
+    }
+    SDL_BindGPUGraphicsPipeline(pass, g_model_blend_pipeline);
+    SDL_GPUBufferBinding vb_bind{g_decal_vb, 0};
+    SDL_BindGPUVertexBuffers(pass, 0, &vb_bind, 1);
+    SDL_GPUBufferBinding ib_bind{g_decal_ib, 0};
+    SDL_BindGPUIndexBuffer(pass, &ib_bind, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+
+    const int32_t cull_x0 = GameManager_MapView.ulx - 6;
+    const int32_t cull_y0 = GameManager_MapView.uly - 6;
+    const int32_t cull_x1 = GameManager_MapView.lrx + 6;
+    const int32_t cull_y1 = GameManager_MapView.lry + 6;
+
+    auto draw_entry = [&](const DecalGpuEntry* e, float wx, float wy, float wz, float scale_mul = 1.0f) {
+        if (!e || !e->tex) {
+            return;
+        }
+        const float sw = (static_cast<float>(e->width) / static_cast<float>(GFX_MAP_TILE_SIZE)) * scale_mul;
+        const float sh = (static_cast<float>(e->height) / static_cast<float>(GFX_MAP_TILE_SIZE)) * scale_mul;
+        const float cx = wx + ((0.5f * static_cast<float>(e->width) - static_cast<float>(e->hotx)) /
+                               static_cast<float>(GFX_MAP_TILE_SIZE)) *
+                                  scale_mul;
+        const float cz = wz + ((0.5f * static_cast<float>(e->height) - static_cast<float>(e->hoty)) /
+                               static_cast<float>(GFX_MAP_TILE_SIZE)) *
+                                  scale_mul;
+        const Mat4 m = Mat4Mul(Mat4Translate(cx, wy, cz), Mat4Scale(sw, 1.0f, sh));
+
+        ModelVsUniforms vs_u;
+        vs_u.mvp = Mat4Mul(vp, m);
+        vs_u.model = m;
+        vs_u.light_mvp = Mat4Mul(light_vp, m);
+        SDL_PushGPUVertexUniformData(cmd, 0, &vs_u, sizeof(vs_u));
+
+        ModelPsUniforms ps_u{};
+        ps_u.base_color_factor[0] = 1.0f;
+        ps_u.base_color_factor[1] = 1.0f;
+        ps_u.base_color_factor[2] = 1.0f;
+        ps_u.base_color_factor[3] = 1.0f;
+        ps_u.light_dir[0] = -0.45f;
+        ps_u.light_dir[1] = 0.82f;
+        ps_u.light_dir[2] = -0.35f;
+        ps_u.pbr_factors[0] = 0.0f;
+        ps_u.pbr_factors[1] = 0.9f;
+        ps_u.cam_pos[0] = cam_pos[0];
+        ps_u.cam_pos[1] = cam_pos[1];
+        ps_u.cam_pos[2] = cam_pos[2];
+        ps_u.cam_pos[3] = static_cast<float>(g_debug_mode);
+        SDL_PushGPUFragmentUniformData(cmd, 0, &ps_u, sizeof(ps_u));
+
+        SDL_GPUTextureSamplerBinding tex_binds[5] = {
+            {e->tex, g_terrain_sampler},
+            {g_shadow_tex, g_shadow_sampler},
+            {g_flat_normal_tex, g_terrain_sampler},
+            {g_white_tex, g_terrain_sampler},
+            {g_white_tex, g_terrain_sampler},
+        };
+        SDL_BindGPUFragmentSamplers(pass, 0, tex_binds, 5);
+        SDL_DrawGPUIndexedPrimitives(pass, 6, 1, 0, 0, 0);
+    };
+
+    auto draw_decal_list = [&](SmartList<UnitInfo>& dlist, bool is_air) {
+        for (auto it = dlist.Begin(), it_end = dlist.End(); it != it_end; ++it) {
+            const UnitInfo& unit = *it;
+            if (unit.grid_x < cull_x0 || unit.grid_x > cull_x1 || unit.grid_y < cull_y0 || unit.grid_y > cull_y1) {
+                continue;
+            }
+            const ResourceID ut = unit.GetUnitType();
+            if ((unit.flags & (EXPLODING | MISSILE_UNIT)) || (unit.GetOrder() == ORDER_EXPLODE && unit.hits == 0)) {
+                continue;
+            }
+            const bool is_force_decal = (ut == LRGRUBLE || ut == SMLRUBLE || ut == LRGTAPE || ut == SMLTAPE);
+            if (!is_force_decal && g_unit_models.find(static_cast<int32_t>(ut)) != g_unit_models.end()) {
+                continue;
+            }
+            if (!GameManager_AllVisible && !unit.IsVisibleToTeam(GameManager_PlayerTeam)) {
+                continue;
+            }
+            const float wx = static_cast<float>(unit.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+            const float wz = static_cast<float>(unit.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+            if (!is_force_decal) {
+                const float sx = wx - static_cast<float>(unit.shadow_offset.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float sz = wz - static_cast<float>(unit.shadow_offset.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                draw_entry(GetOrUploadSpriteDecal(ut, unit.image_index, unit.team, nullptr, true), sx, 0.013f, sz);
+            }
+            const bool is_tape_u = (ut == LRGTAPE || ut == SMLTAPE);
+            const float wy = is_air ? 0.55f : (is_tape_u ? 0.14f : (is_force_decal ? 0.016f : 0.022f));
+            draw_entry(GetOrUploadSpriteDecal(ut, unit.image_index, unit.team, unit.color_cycling_lut, false), wx, wy,
+                       wz, is_tape_u ? 1.05f : 1.0f);
+            if (unit.flags & (TURRET_SPRITE | SPINNING_TURRET)) {
+                const float twx =
+                    wx + static_cast<float>(unit.turret_offset_x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float twz =
+                    wz + static_cast<float>(unit.turret_offset_y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                draw_entry(GetOrUploadSpriteDecal(ut, unit.turret_image_index, unit.team, unit.color_cycling_lut, false),
+                           twx, wy + 0.004f, twz);
+            }
+        }
+    };
+
+    draw_decal_list(UnitsManager_GroundCoverUnits, false);
+    draw_decal_list(UnitsManager_StationaryUnits, false);
+    draw_decal_list(UnitsManager_MobileLandSeaUnits, false);
+    draw_decal_list(UnitsManager_MobileAirUnits, true);
+}
+
 }  // namespace
 
 void Renderer3D_Init(SDL_GPUDevice* device, SDL_Renderer* renderer) {
@@ -1456,8 +2099,38 @@ void Renderer3D_Init(SDL_GPUDevice* device, SDL_Renderer* renderer) {
     }
 }
 
+struct ParticleSpriteEntry {
+    SDL_Texture* tex{nullptr};
+    int16_t width{0};
+    int16_t height{0};
+    int16_t hotx{0};
+    int16_t hoty{0};
+};
+
+static std::unordered_map<int32_t, SDL_Texture*> g_overlay_sprite_cache;
+static std::unordered_map<std::string, SDL_Texture*> g_unit_name_cache;
+static std::unordered_map<uint64_t, ParticleSpriteEntry> g_particle_sprite_cache;
+
 void Renderer3D_Shutdown() {
     StopAsyncPreload();
+    for (auto& kv : g_overlay_sprite_cache) {
+        if (kv.second) {
+            SDL_DestroyTexture(kv.second);
+        }
+    }
+    g_overlay_sprite_cache.clear();
+    for (auto& kv : g_unit_name_cache) {
+        if (kv.second) {
+            SDL_DestroyTexture(kv.second);
+        }
+    }
+    g_unit_name_cache.clear();
+    for (auto& kv : g_particle_sprite_cache) {
+        if (kv.second.tex) {
+            SDL_DestroyTexture(kv.second.tex);
+        }
+    }
+    g_particle_sprite_cache.clear();
     DestroyModelResources();
     DestroyTerrainResources();
     DestroyPipelineResources();
@@ -1465,6 +2138,17 @@ void Renderer3D_Shutdown() {
     g_enabled = false;
     g_device = nullptr;
     g_renderer = nullptr;
+}
+
+void Renderer3D_ResetWorld() {
+    if (g_terrain_world || g_terrain_tex) {
+        DestroyTerrainResources();
+        g_terrain_world = nullptr;
+        g_terrain_map_w = 0;
+        g_terrain_map_h = 0;
+        g_air_altitude_cache.clear();
+        g_logged_unmapped_types.clear();
+    }
 }
 
 bool Renderer3D_IsAvailable() { return g_device != nullptr && g_renderer != nullptr; }
@@ -1483,6 +2167,15 @@ void Renderer3D_SetEnabled(bool enabled) {
 }
 
 void Renderer3D_Toggle() { Renderer3D_SetEnabled(!g_enabled); }
+
+bool Renderer3D_IsTopDown() { return g_top_down; }
+
+void Renderer3D_SetTopDown(bool top_down) {
+    if (g_top_down != top_down) {
+        g_top_down = top_down;
+        SDL_Log("Renderer3D: camera view -> %s", g_top_down ? "top-down" : "2.5D angled");
+    }
+}
 
 int32_t Renderer3D_CycleDebugMode() {
     g_debug_mode = (g_debug_mode + 1) % 7;
@@ -1536,8 +2229,8 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
     const float cam_dist = (0.5f * visible_h) / std::tan(0.5f * kFovY);
     const float cam_pos[3] = {
         target_x,
-        cam_dist * std::sin(kPitch),
-        target_z + cam_dist * std::cos(kPitch),
+        g_top_down ? cam_dist : (cam_dist * std::sin(kPitch)),
+        g_top_down ? target_z : (target_z + cam_dist * std::cos(kPitch)),
     };
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
     const float shadow_extent = visible_h * std::max(aspect, 1.0f) * 0.9f;
@@ -1547,6 +2240,9 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
     const Mat4 light_view = Mat4LookAt(target_x - 0.45f * 45.0f, 0.82f * 45.0f, target_z - 0.35f * 45.0f,
                                        target_x, 0.0f, target_z, 0.0f, 1.0f, 0.0f);
     const Mat4 light_vp = Mat4Mul(light_proj, light_view);
+
+    std::vector<BuildingHeightBox> building_heights;
+    building_heights.reserve(128);
 
     // Pass 1: Shadow depth map
     {
@@ -1561,9 +2257,13 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
         if (SDL_GPURenderPass* spass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &shadow_target)) {
             if (g_shadow_pipeline) {
                 SDL_BindGPUGraphicsPipeline(spass, g_shadow_pipeline);
-                DrawUnitList(cmd, spass, vp, light_vp, cam_pos, UnitsManager_StationaryUnits, false, true, false);
+                DrawUnitList(cmd, spass, vp, light_vp, cam_pos, UnitsManager_GroundCoverUnits, false, true, false,
+                             nullptr, nullptr, true);
+                DrawUnitList(cmd, spass, vp, light_vp, cam_pos, UnitsManager_StationaryUnits, false, true, false,
+                             &building_heights, nullptr);
                 DrawUnitList(cmd, spass, vp, light_vp, cam_pos, UnitsManager_MobileLandSeaUnits, false, true, false);
-                DrawUnitList(cmd, spass, vp, light_vp, cam_pos, UnitsManager_MobileAirUnits, true, true, false);
+                DrawUnitList(cmd, spass, vp, light_vp, cam_pos, UnitsManager_MobileAirUnits, true, true, false, nullptr,
+                             &building_heights);
             }
             SDL_EndGPURenderPass(spass);
         }
@@ -1613,15 +2313,24 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
         }
 
         if (g_model_pipeline && g_model_blend_pipeline && g_white_tex) {
+            DrawGroundDecals(cmd, pass, vp, light_vp, cam_pos);
+
             SDL_BindGPUGraphicsPipeline(pass, g_model_pipeline);
-            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_StationaryUnits, false, false, false);
+            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_GroundCoverUnits, false, false, false,
+                         nullptr, nullptr, true);
+            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_StationaryUnits, false, false, false,
+                         building_heights.empty() ? &building_heights : nullptr, nullptr);
             DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_MobileLandSeaUnits, false, false, false);
-            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_MobileAirUnits, true, false, false);
+            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_MobileAirUnits, true, false, false, nullptr,
+                         &building_heights);
 
             SDL_BindGPUGraphicsPipeline(pass, g_model_blend_pipeline);
+            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_GroundCoverUnits, false, false, true,
+                         nullptr, nullptr, true);
             DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_StationaryUnits, false, false, true);
             DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_MobileLandSeaUnits, false, false, true);
-            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_MobileAirUnits, true, false, true);
+            DrawUnitList(cmd, pass, vp, light_vp, cam_pos, UnitsManager_MobileAirUnits, true, false, true, nullptr,
+                         &building_heights);
         }
 
         SDL_EndGPURenderPass(pass);
@@ -1890,6 +2599,91 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
         }
     }
 
+    auto get_overlay_sprite = [&](ResourceID id) -> SDL_Texture* {
+        const int32_t key = static_cast<int32_t>(id);
+        auto it = g_overlay_sprite_cache.find(key);
+        if (it != g_overlay_sprite_cache.end()) {
+            return it->second;
+        }
+        const auto* hdr = reinterpret_cast<const ImageSimpleHeader*>(ResourceManager_LoadResource(id));
+        const SDL_Palette* pal = Svga_GetPalette();
+        if (!hdr || hdr->width <= 0 || hdr->height <= 0 || !pal || !pal->colors) {
+            g_overlay_sprite_cache[key] = nullptr;
+            return nullptr;
+        }
+        SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
+                                             hdr->width, hdr->height);
+        if (!tex) {
+            g_overlay_sprite_cache[key] = nullptr;
+            return nullptr;
+        }
+        SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+        std::vector<uint32_t> rgba(static_cast<size_t>(hdr->width) * static_cast<size_t>(hdr->height));
+        const uint8_t* src = reinterpret_cast<const uint8_t*>(hdr + 1);
+        for (size_t i = 0; i < rgba.size(); ++i) {
+            if (src[i] == hdr->transparent_color) {
+                rgba[i] = 0u;
+            } else {
+                const SDL_Color& c = pal->colors[src[i]];
+                rgba[i] = (static_cast<uint32_t>(c.r) << 24) | (static_cast<uint32_t>(c.g) << 16) |
+                          (static_cast<uint32_t>(c.b) << 8) | 0xFFu;
+            }
+        }
+        SDL_UpdateTexture(tex, nullptr, rgba.data(), hdr->width * static_cast<int32_t>(sizeof(uint32_t)));
+        g_overlay_sprite_cache[key] = tex;
+        return tex;
+    };
+
+    // Survey markers (raw materials, fuel, gold) using original M.A.X. sprites
+    const bool show_survey =
+        GameManager_DisplayButtonSurvey ||
+        (GameManager_SelectedUnit != nullptr && Access_IsSurveyorOverlayActive(&*GameManager_SelectedUnit));
+    if (show_survey && ResourceManager_CargoMap) {
+        const CTInfo* team_info = &UnitsManager_TeamInfo[GameManager_PlayerTeam];
+        const uint16_t mask = (GameManager_MaxSurvey ? 0xFFFFu : 0x0000u) |
+                              (team_info && team_info->team_units ? team_info->team_units->hash_team_id : 0u);
+        const int32_t x0 = std::max<int32_t>(0, GameManager_MapView.ulx - 2);
+        const int32_t y0 = std::max<int32_t>(0, GameManager_MapView.uly - 2);
+        const int32_t x1 = std::min<int32_t>(ResourceManager_MapSize.x - 1, GameManager_MapView.lrx + 2);
+        const int32_t y1 = std::min<int32_t>(ResourceManager_MapSize.y - 1, GameManager_MapView.lry + 2);
+        for (int32_t gy = y0; gy <= y1; ++gy) {
+            for (int32_t gx = x0; gx <= x1; ++gx) {
+                const uint16_t val = ResourceManager_CargoMap[ResourceManager_MapSize.x * gy + gx];
+                if (!(val & mask) || Access_GetModifiedSurfaceType(gx, gy) == SURFACE_TYPE_AIR) {
+                    continue;
+                }
+                const int32_t resource_value = std::min<int32_t>(val & CARGO_MASK, 16);
+                ResourceID rid = INVALID_ID;
+                if (Gfx_ZoomLevel > 16) {
+                    const ResourceID base = (val & CARGO_GOLD) ? GOLDMK0 : ((val & CARGO_FUEL) ? FUELMK0 : RAWMSK0);
+                    rid = static_cast<ResourceID>(base + resource_value);
+                } else if (resource_value > 0) {
+                    const ResourceID base = (val & CARGO_GOLD) ? SMGDMK1 : ((val & CARGO_FUEL) ? SMFLMK1 : SMRWMK1);
+                    rid = static_cast<ResourceID>(base + resource_value - 1);
+                }
+                if (rid == INVALID_ID) {
+                    continue;
+                }
+                if (SDL_Texture* tex = get_overlay_sprite(rid)) {
+                    float sx, sy, sx_edge, sy_edge;
+                    if (project(static_cast<float>(gx) + 0.5f, 0.02f, static_cast<float>(gy) + 0.5f, sx, sy) &&
+                        project(static_cast<float>(gx) + 1.0f, 0.02f, static_cast<float>(gy) + 0.5f, sx_edge,
+                                sy_edge)) {
+                        float tw = 0.0f, th = 0.0f;
+                        SDL_GetTextureSize(tex, &tw, &th);
+                        const float tile_px = std::max(8.0f, std::abs(sx_edge - sx) * 2.0f);
+                        const float scale = std::min(1.0f, (tile_px * 0.72f) / std::max(1.0f, std::max(tw, th)));
+                        const float dw = tw * scale;
+                        const float dh = th * scale;
+                        const SDL_FRect dst = {sx - dw * 0.5f, sy - dh * 0.5f, dw, dh};
+                        SDL_RenderTexture(renderer, tex, nullptr, &dst);
+                    }
+                }
+            }
+        }
+    }
+
     auto draw_unit_list_2d = [&](SmartList<UnitInfo>& list, bool is_air) {
         for (auto it = list.Begin(), it_end = list.End(); it != it_end; ++it) {
             const UnitInfo& unit = *it;
@@ -1897,7 +2691,14 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
                 continue;
             }
             const bool is_selected = (&*GameManager_SelectedUnit == &unit);
-            if (!GameManager_DisplayButtonHits && !is_selected) {
+            const bool want_hits = GameManager_DisplayButtonHits;
+            const bool want_ammo = GameManager_DisplayButtonAmmo && unit.team == GameManager_PlayerTeam;
+            const bool want_name = GameManager_DisplayButtonNames && unit.team == GameManager_PlayerTeam &&
+                                   (unit.flags & SELECTABLE);
+            const bool want_colors = GameManager_DisplayButtonColors && !(unit.flags & STATIONARY) &&
+                                     (unit.flags & SELECTABLE);
+            const bool want_status = GameManager_DisplayButtonStatus && (unit.flags & SELECTABLE);
+            if (!want_hits && !want_ammo && !want_name && !want_colors && !want_status) {
                 continue;
             }
             const ResourceID ut = unit.GetUnitType();
@@ -1908,13 +2709,63 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
             if (!base_vals) {
                 continue;
             }
-            const int32_t max_hits = base_vals->GetAttribute(ATTRIB_HITS);
-            if (max_hits <= 0) {
-                continue;
-            }
 
             const float wx = static_cast<float>(unit.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
             const float wz = static_cast<float>(unit.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+
+            if (want_colors) {
+                float team_rgb[3];
+                GetTeamColor(unit.team, team_rgb);
+                const Uint8 cr = static_cast<Uint8>(std::clamp(team_rgb[0] * 255.0f, 0.0f, 255.0f));
+                const Uint8 cg = static_cast<Uint8>(std::clamp(team_rgb[1] * 255.0f, 0.0f, 255.0f));
+                const Uint8 cb = static_cast<Uint8>(std::clamp(team_rgb[2] * 255.0f, 0.0f, 255.0f));
+                const float h = 0.45f;
+                float c0x, c0y, c1x, c1y, c2x, c2y, c3x, c3y;
+                if (project(wx - h, 0.025f, wz - h, c0x, c0y) && project(wx + h, 0.025f, wz - h, c1x, c1y) &&
+                    project(wx + h, 0.025f, wz + h, c2x, c2y) && project(wx - h, 0.025f, wz + h, c3x, c3y)) {
+                    SDL_SetRenderDrawColor(renderer, cr, cg, cb, 235);
+                    SDL_RenderLine(renderer, c0x, c0y, c1x, c1y);
+                    SDL_RenderLine(renderer, c1x, c1y, c2x, c2y);
+                    SDL_RenderLine(renderer, c2x, c2y, c3x, c3y);
+                    SDL_RenderLine(renderer, c3x, c3y, c0x, c0y);
+                }
+            }
+
+            if (want_status) {
+                if (unit.GetOrder() == ORDER_DISABLE) {
+                    if (SDL_Texture* tex = get_overlay_sprite(IL_DSBLD)) {
+                        float dsx, dsy;
+                        if (project(wx, 0.25f, wz, dsx, dsy)) {
+                            float tw = 0.0f, th = 0.0f;
+                            SDL_GetTextureSize(tex, &tw, &th);
+                            const SDL_FRect dst = {dsx - tw * 0.5f, dsy - th * 0.5f, tw, th};
+                            SDL_RenderTexture(renderer, tex, nullptr, &dst);
+                        }
+                    }
+                } else if (unit.speed > 0 || unit.shots > 0) {
+                    SDL_Texture* t_spd = unit.speed > 0 ? get_overlay_sprite(IL_SPEED) : nullptr;
+                    SDL_Texture* t_sht = unit.shots > 0 ? get_overlay_sprite(IL_SHOTS) : nullptr;
+                    float dsx, dsy;
+                    if ((t_spd || t_sht) && project(wx, 0.05f, wz + 0.35f, dsx, dsy)) {
+                        float w1 = 0.0f, h1 = 0.0f, w2 = 0.0f, h2 = 0.0f;
+                        if (t_spd) SDL_GetTextureSize(t_spd, &w1, &h1);
+                        if (t_sht) SDL_GetTextureSize(t_sht, &w2, &h2);
+                        const float gap = (t_spd && t_sht) ? 3.0f : 0.0f;
+                        const float total_w = w1 + w2 + gap;
+                        float cur_x = dsx - total_w * 0.5f;
+                        if (t_spd) {
+                            const SDL_FRect dst = {cur_x, dsy - h1 * 0.5f, w1, h1};
+                            SDL_RenderTexture(renderer, t_spd, nullptr, &dst);
+                            cur_x += w1 + gap;
+                        }
+                        if (t_sht) {
+                            const SDL_FRect dst = {cur_x, dsy - h2 * 0.5f, w2, h2};
+                            SDL_RenderTexture(renderer, t_sht, nullptr, &dst);
+                        }
+                    }
+                }
+            }
+
             const float top_y = is_air ? 1.25f : 0.95f;
             float sx, sy;
             if (!project(wx, top_y, wz, sx, sy)) {
@@ -1924,28 +2775,223 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
             const float bar_w = is_selected ? 36.0f : 26.0f;
             const float bar_h = 4.0f;
             const float bx = sx - bar_w * 0.5f;
-            const float by = sy - 6.0f;
+            float cur_by = sy - 6.0f;
 
-            const SDL_FRect bg = {bx - 1.0f, by - 1.0f, bar_w + 2.0f, bar_h + 2.0f};
-            SDL_SetRenderDrawColor(renderer, 10, 12, 16, 210);
-            SDL_RenderFillRect(renderer, &bg);
+            auto draw_bar = [&](int32_t actual, int32_t max_val) {
+                if (max_val <= 0) {
+                    return false;
+                }
+                const SDL_FRect bg = {bx - 1.0f, cur_by - 1.0f, bar_w + 2.0f, bar_h + 2.0f};
+                SDL_SetRenderDrawColor(renderer, 10, 12, 16, 210);
+                SDL_RenderFillRect(renderer, &bg);
+                const float ratio = std::clamp(static_cast<float>(actual) / static_cast<float>(max_val), 0.0f, 1.0f);
+                const SDL_FRect fg = {bx, cur_by, bar_w * ratio, bar_h};
+                if (ratio > 0.5f) {
+                    SDL_SetRenderDrawColor(renderer, 60, 220, 90, 240);
+                } else if (ratio > 0.25f) {
+                    SDL_SetRenderDrawColor(renderer, 235, 195, 50, 240);
+                } else {
+                    SDL_SetRenderDrawColor(renderer, 235, 65, 65, 240);
+                }
+                SDL_RenderFillRect(renderer, &fg);
+                cur_by += bar_h + 2.0f;
+                return true;
+            };
 
-            const float ratio = std::clamp(static_cast<float>(unit.hits) / static_cast<float>(max_hits), 0.0f, 1.0f);
-            const SDL_FRect fg = {bx, by, bar_w * ratio, bar_h};
-            if (ratio > 0.5f) {
-                SDL_SetRenderDrawColor(renderer, 60, 220, 90, 240);
-            } else if (ratio > 0.25f) {
-                SDL_SetRenderDrawColor(renderer, 235, 195, 50, 240);
-            } else {
-                SDL_SetRenderDrawColor(renderer, 235, 65, 65, 240);
+            if (want_hits) {
+                draw_bar(unit.hits, base_vals->GetAttribute(ATTRIB_HITS));
             }
-            SDL_RenderFillRect(renderer, &fg);
+            if (want_ammo) {
+                draw_bar(unit.ammo, base_vals->GetAttribute(ATTRIB_AMMO));
+            }
+            if (want_name) {
+                char text[64];
+                const_cast<UnitInfo&>(unit).GetDisplayName(text, sizeof(text));
+                if (text[0] != '\0') {
+                    const bool is_b = (unit.flags & BUILDING) != 0;
+                    const bool is_st = (unit.flags & STATIONARY) != 0;
+                    const bool is_2x2 = (is_b || is_st) && (unit.x - unit.grid_x * GFX_MAP_TILE_SIZE) >= 48;
+                    const int32_t zoom_lvl = is_b ? Gfx_ZoomLevel : (Gfx_ZoomLevel / 2);
+                    const int32_t font_id =
+                        (zoom_lvl >= 42) ? GNW_TEXT_FONT_1 : ((zoom_lvl >= 24) ? GNW_TEXT_FONT_5 : GNW_TEXT_FONT_2);
+                    const int32_t box_w = is_2x2 ? 120 : (is_b ? 72 : 64);
+                    const int32_t box_h = is_2x2 ? 72 : 44;
+                    const std::string key = std::string(text) + "|" + std::to_string(font_id) + "|" +
+                                            std::to_string(box_w);
+                    SDL_Texture* ntex = nullptr;
+                    auto nit = g_unit_name_cache.find(key);
+                    if (nit != g_unit_name_cache.end()) {
+                        ntex = nit->second;
+                    } else {
+                        const auto prev_font = Text_GetFont();
+                        Text_SetFont(font_id);
+                        std::vector<uint8_t> idx_buf(static_cast<size_t>(box_w) * static_cast<size_t>(box_h), 0u);
+                        Rect text_area{2, 2, box_w - 3, box_h - 3};
+                        Rect draw_area{0, 0, box_w - 1, box_h - 1};
+                        Text_AutofitTextBox(idx_buf.data(), static_cast<uint16_t>(box_w), text, &text_area,
+                                            &draw_area, GNW_TEXT_OUTLINE | COLOR_YELLOW, true);
+                        Text_SetFont(prev_font);
+
+                        const SDL_Palette* pal = Svga_GetPalette();
+                        if (pal && pal->colors) {
+                            ntex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
+                                                     box_w, box_h);
+                            if (ntex) {
+                                SDL_SetTextureBlendMode(ntex, SDL_BLENDMODE_BLEND);
+                                SDL_SetTextureScaleMode(ntex, SDL_SCALEMODE_LINEAR);
+                                std::vector<uint32_t> rgba(idx_buf.size());
+                                for (size_t k = 0; k < idx_buf.size(); ++k) {
+                                    const uint8_t px = idx_buf[k];
+                                    if (px == 0u) {
+                                        rgba[k] = 0u;
+                                    } else {
+                                        const SDL_Color& c = pal->colors[px];
+                                        rgba[k] = (static_cast<uint32_t>(c.r) << 24) |
+                                                  (static_cast<uint32_t>(c.g) << 16) |
+                                                  (static_cast<uint32_t>(c.b) << 8) | 0xFFu;
+                                    }
+                                }
+                                SDL_UpdateTexture(ntex, nullptr, rgba.data(),
+                                                  box_w * static_cast<int32_t>(sizeof(uint32_t)));
+                            }
+                        }
+                        g_unit_name_cache[key] = ntex;
+                    }
+                    if (ntex) {
+                        float nx, ny;
+                        if (project(wx, is_b ? 0.30f : 0.20f, wz, nx, ny)) {
+                            const SDL_FRect dst = {nx - box_w * 0.5f, ny - box_h * 0.5f,
+                                                   static_cast<float>(box_w), static_cast<float>(box_h)};
+                            SDL_RenderTexture(renderer, ntex, nullptr, &dst);
+                        }
+                    }
+                }
+            }
         }
     };
 
     draw_unit_list_2d(UnitsManager_StationaryUnits, false);
     draw_unit_list_2d(UnitsManager_MobileLandSeaUnits, false);
     draw_unit_list_2d(UnitsManager_MobileAirUnits, true);
+
+    // Combat FX: projectiles, rockets, torpedoes, smoke trails, and explosions
+    {
+        auto get_particle_sprite = [&](ResourceID ut, uint16_t img_idx) -> const ParticleSpriteEntry* {
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(ut)) << 16) | img_idx;
+            auto it = g_particle_sprite_cache.find(key);
+            if (it != g_particle_sprite_cache.end()) {
+                return it->second.tex ? &it->second : nullptr;
+            }
+            ParticleSpriteEntry entry{};
+            uint8_t* sprite_data = ResourceManager_GetUnit(ut).GetSpriteData();
+            const SDL_Palette* pal = Svga_GetPalette();
+            if (sprite_data && pal && pal->colors) {
+                auto* multi = reinterpret_cast<struct ImageMultiHeader*>(sprite_data);
+                if (img_idx < multi->image_count) {
+                    const int32_t offset =
+                        reinterpret_cast<const int32_t*>(sprite_data + sizeof(multi->image_count))[img_idx];
+                    auto* frame = reinterpret_cast<struct ImageMultiFrameHeader*>(sprite_data + offset);
+                    if (frame && frame->width > 0 && frame->height > 0 && frame->width <= 512 && frame->height <= 512) {
+                        std::vector<uint32_t> rgba(static_cast<size_t>(frame->width) * static_cast<size_t>(frame->height),
+                                                   0u);
+                        const uint32_t* row_offsets = reinterpret_cast<const uint32_t*>(&frame->rows);
+                        for (int32_t ry = 0; ry < frame->height; ++ry) {
+                            const uint8_t* p = &sprite_data[row_offsets[ry]];
+                            int32_t rx = 0;
+                            while (*p != 0xFF) {
+                                const uint8_t skip = *p++;
+                                const uint8_t count = *p++;
+                                rx += skip;
+                                for (uint8_t k = 0; k < count; ++k) {
+                                    if (rx < frame->width) {
+                                        const SDL_Color& c = pal->colors[p[k]];
+                                        rgba[static_cast<size_t>(ry) * frame->width + rx] =
+                                            (static_cast<uint32_t>(c.r) << 24) | (static_cast<uint32_t>(c.g) << 16) |
+                                            (static_cast<uint32_t>(c.b) << 8) | 0xFFu;
+                                    }
+                                    ++rx;
+                                }
+                                p += count;
+                            }
+                        }
+                        if (SDL_Texture* tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA8888,
+                                                                 SDL_TEXTUREACCESS_STATIC, frame->width, frame->height)) {
+                            SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+                            SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+                            SDL_UpdateTexture(tex, nullptr, rgba.data(),
+                                              frame->width * static_cast<int32_t>(sizeof(uint32_t)));
+                            entry.tex = tex;
+                            entry.width = frame->width;
+                            entry.height = frame->height;
+                            entry.hotx = frame->hotx;
+                            entry.hoty = frame->hoty;
+                        }
+                    }
+                }
+            }
+            auto [ins, _] = g_particle_sprite_cache.emplace(key, entry);
+            return ins->second.tex ? &ins->second : nullptr;
+        };
+
+        auto draw_fx_list = [&](SmartList<UnitInfo>& fx_list, bool only_exploding) {
+            for (auto it = fx_list.Begin(), it_end = fx_list.End(); it != it_end; ++it) {
+                const UnitInfo& punit = *it;
+                if (only_exploding && !(punit.flags & (EXPLODING | MISSILE_UNIT)) &&
+                    !(punit.GetOrder() == ORDER_EXPLODE && punit.hits == 0)) {
+                    continue;
+                }
+                if (!GameManager_AllVisible && !punit.IsVisibleToTeam(GameManager_PlayerTeam)) {
+                    const auto* hm = UnitsManager_TeamInfo[GameManager_PlayerTeam].heat_map.get();
+                    if (!hm || hm->GetComplete(punit.grid_x, punit.grid_y) == 0) {
+                        continue;
+                    }
+                }
+                const ResourceID ut = punit.GetUnitType();
+                const float wx = static_cast<float>(punit.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float wz = static_cast<float>(punit.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float wy = (ut == ROCKET || ut == RKTSMOKE || ut == AIREXPLD)
+                                     ? 0.55f
+                                     : ((ut == TORPEDO) ? 0.05f : 0.25f);
+
+                float sx, sy, sx_edge, sy_edge;
+                if (!project(wx, wy, wz, sx, sy) || !project(wx + 1.0f, wy, wz, sx_edge, sy_edge)) {
+                    continue;
+                }
+
+                if (ut == ROCKET || ut == TORPEDO) {
+                    static constexpr float kDirX[8] = {0.0f, 0.707f, 1.0f, 0.707f, 0.0f, -0.707f, -1.0f, -0.707f};
+                    static constexpr float kDirZ[8] = {-1.0f, -0.707f, 0.0f, 0.707f, 1.0f, 0.707f, 0.0f, -0.707f};
+                    const int32_t dir = punit.angle & 0x07;
+                    float tx, ty;
+                    if (project(wx - kDirX[dir] * 0.45f, wy, wz - kDirZ[dir] * 0.45f, tx, ty)) {
+                        if (ut == ROCKET) {
+                            SDL_SetRenderDrawColor(renderer, 255, 165, 50, 215);
+                        } else {
+                            SDL_SetRenderDrawColor(renderer, 160, 230, 255, 195);
+                        }
+                        SDL_RenderLine(renderer, sx, sy, tx, ty);
+                    }
+                }
+
+                if (const ParticleSpriteEntry* pse = get_particle_sprite(ut, punit.image_index)) {
+                    const float tile_px = std::max(16.0f, std::abs(sx_edge - sx));
+                    const float scale = tile_px / 64.0f;
+                    const SDL_FRect dst = {
+                        sx - static_cast<float>(pse->hotx) * scale,
+                        sy - static_cast<float>(pse->hoty) * scale,
+                        static_cast<float>(pse->width) * scale,
+                        static_cast<float>(pse->height) * scale,
+                    };
+                    SDL_RenderTexture(renderer, pse->tex, nullptr, &dst);
+                }
+            }
+        };
+
+        draw_fx_list(UnitsManager_StationaryUnits, true);
+        draw_fx_list(UnitsManager_MobileLandSeaUnits, true);
+        draw_fx_list(UnitsManager_MobileAirUnits, true);
+        draw_fx_list(UnitsManager_ParticleUnits, false);
+    }
 
     // Draw crisp 3D-projected corner selection brackets around GameManager_SelectedUnit
     if (GameManager_SelectedUnit != nullptr) {
@@ -1975,4 +3021,189 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
     }
 
     SDL_SetRenderClipRect(renderer, nullptr);
+}
+
+bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int32_t uly, int32_t w, int32_t h) {
+    if (!renderer || !Renderer3D_IsEnabled() || w <= 0 || h <= 0 || GameManager_SelectedUnit == nullptr) {
+        return false;
+    }
+    const UnitInfo& sel = *GameManager_SelectedUnit;
+    const ResourceID ut = sel.GetUnitType();
+    if (ut != GUNTURRT && ut != ANTIAIR && ut != ARTYTRRT && ut != ANTIMSSL) {
+        return false;
+    }
+    EnsureModelsLoaded();
+    auto found = g_unit_models.find(static_cast<int32_t>(ut));
+    if (found == g_unit_models.end() || !g_model_pipeline || !g_model_blend_pipeline || !g_white_tex) {
+        return false;
+    }
+
+    if (!g_preview_sdl_tex || g_preview_w != w || g_preview_h != h) {
+        if (g_preview_sdl_tex) {
+            SDL_DestroyTexture(g_preview_sdl_tex);
+            g_preview_sdl_tex = nullptr;
+        }
+        if (g_device && g_preview_depth_tex) {
+            SDL_ReleaseGPUTexture(g_device, g_preview_depth_tex);
+            g_preview_depth_tex = nullptr;
+        }
+        if (g_device && g_preview_msaa_tex) {
+            SDL_ReleaseGPUTexture(g_device, g_preview_msaa_tex);
+            g_preview_msaa_tex = nullptr;
+        }
+        if (g_device && g_preview_gpu_tex) {
+            SDL_ReleaseGPUTexture(g_device, g_preview_gpu_tex);
+            g_preview_gpu_tex = nullptr;
+        }
+        g_preview_w = 0;
+        g_preview_h = 0;
+
+        SDL_GPUTextureCreateInfo ci{};
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ci.width = static_cast<Uint32>(w);
+        ci.height = static_cast<Uint32>(h);
+        ci.layer_count_or_depth = 1;
+        ci.num_levels = 1;
+        ci.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        g_preview_gpu_tex = SDL_CreateGPUTexture(g_device, &ci);
+        if (!g_preview_gpu_tex) {
+            return false;
+        }
+        if (g_sample_count != SDL_GPU_SAMPLECOUNT_1) {
+            SDL_GPUTextureCreateInfo mi = ci;
+            mi.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+            mi.sample_count = g_sample_count;
+            g_preview_msaa_tex = SDL_CreateGPUTexture(g_device, &mi);
+        }
+        SDL_GPUTextureCreateInfo di{};
+        di.type = SDL_GPU_TEXTURETYPE_2D;
+        di.format = g_depth_format;
+        di.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+        di.width = static_cast<Uint32>(w);
+        di.height = static_cast<Uint32>(h);
+        di.layer_count_or_depth = 1;
+        di.num_levels = 1;
+        di.sample_count = g_preview_msaa_tex ? g_sample_count : SDL_GPU_SAMPLECOUNT_1;
+        g_preview_depth_tex = SDL_CreateGPUTexture(g_device, &di);
+        if (!g_preview_depth_tex) {
+            return false;
+        }
+        const SDL_PropertiesID props = SDL_CreateProperties();
+        SDL_SetPointerProperty(props, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, g_preview_gpu_tex);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_RGBA32);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, w);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, h);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
+        g_preview_sdl_tex = SDL_CreateTextureWithProperties(g_renderer, props);
+        SDL_DestroyProperties(props);
+        if (!g_preview_sdl_tex) {
+            return false;
+        }
+        SDL_SetTextureBlendMode(g_preview_sdl_tex, SDL_BLENDMODE_BLEND);
+        g_preview_w = w;
+        g_preview_h = h;
+    }
+
+    static float s_preview_yaw = 0.45f;
+    static uint64_t s_last_ticks = 0;
+    const uint64_t now = SDL_GetTicks();
+    const float dt = s_last_ticks ? std::clamp(static_cast<float>(now - s_last_ticks) * 0.001f, 0.0f, 0.1f) : 0.0f;
+    s_last_ticks = now;
+    if (GameManager_PlayFlic) {
+        s_preview_yaw -= dt * 0.85f;
+    }
+
+    const float aspect = static_cast<float>(w) / static_cast<float>(h);
+    const Mat4 proj = Mat4Perspective(40.0f * (3.14159265f / 180.0f), aspect, 0.1f, 50.0f);
+    const float cam_pos[3] = {0.0f, 1.05f, 2.05f};
+    const Mat4 view = Mat4LookAt(cam_pos[0], cam_pos[1], cam_pos[2], 0.0f, 0.35f, 0.0f, 0.0f, 1.0f, 0.0f);
+    const Mat4 vp = Mat4Mul(proj, view);
+    const Mat4 light_vp = Mat4Identity();
+
+    if (SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_device)) {
+        SDL_GPUColorTargetInfo ct{};
+        ct.clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
+        ct.load_op = SDL_GPU_LOADOP_CLEAR;
+        if (g_preview_msaa_tex) {
+            ct.texture = g_preview_msaa_tex;
+            ct.resolve_texture = g_preview_gpu_tex;
+            ct.store_op = SDL_GPU_STOREOP_RESOLVE;
+        } else {
+            ct.texture = g_preview_gpu_tex;
+            ct.store_op = SDL_GPU_STOREOP_STORE;
+        }
+        SDL_GPUDepthStencilTargetInfo dt_info{};
+        dt_info.texture = g_preview_depth_tex;
+        dt_info.clear_depth = 1.0f;
+        dt_info.load_op = SDL_GPU_LOADOP_CLEAR;
+        dt_info.store_op = SDL_GPU_STOREOP_DONT_CARE;
+        dt_info.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+        dt_info.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+
+        if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt_info)) {
+            const LoadedModel& model = found->second;
+            const float scale = 1.05f / std::max(0.01f, model.footprint_size);
+            float team_rgb[3];
+            GetTeamColor(sel.team, team_rgb);
+
+            SDL_BindGPUGraphicsPipeline(pass, g_model_pipeline);
+            DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, model, 0.0f, 0.0f, 0.0f,
+                            s_preview_yaw, scale, scale, team_rgb, 0.15f, false, 0.0f, true,
+                            false, 0.0f, 1.0f, false, false, false, true);
+            SDL_BindGPUGraphicsPipeline(pass, g_model_blend_pipeline);
+            DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, model, 0.0f, 0.0f, 0.0f,
+                            s_preview_yaw, scale, scale, team_rgb, 0.15f, false, 0.0f, true,
+                            false, 0.0f, 1.0f, true, false, false, true);
+            SDL_EndGPURenderPass(pass);
+        }
+        SDL_SubmitGPUCommandBuffer(cmd);
+    }
+
+    const SDL_Rect clip = {ulx, uly, w, h};
+    const SDL_FRect dst = {static_cast<float>(ulx), static_cast<float>(uly), static_cast<float>(w),
+                           static_cast<float>(h)};
+    SDL_SetRenderClipRect(renderer, &clip);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderFillRect(renderer, &dst);
+
+    auto project_prev = [&](float wx, float wy, float wz, float& sx, float& sy) -> bool {
+        const float* m = vp.m;
+        const float cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
+        const float cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
+        const float cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+        if (cw <= 0.05f) {
+            return false;
+        }
+        sx = static_cast<float>(ulx) + ((cx / cw) * 0.5f + 0.5f) * static_cast<float>(w);
+        sy = static_cast<float>(uly) + (0.5f - (cy / cw) * 0.5f) * static_cast<float>(h);
+        return true;
+    };
+
+    SDL_SetRenderDrawColor(renderer, 46, 76, 175, 225);
+    constexpr float kCos45 = 0.70710678f;
+    constexpr float kGridHalf = 2.4f;
+    constexpr int kGridSteps = 10;
+    for (int i = -kGridSteps; i <= kGridSteps; ++i) {
+        const float u = static_cast<float>(i) * (kGridHalf / static_cast<float>(kGridSteps));
+        // Line along +v and line along +u, rotated 45 deg into a diamond grid (kept in front of cam_z=2.05)
+        auto draw_diag = [&](float u0, float v0, float u1, float v1) {
+            const float x0 = (u0 - v0) * kCos45;
+            const float z0 = (u0 + v0) * kCos45 - 0.35f;
+            const float x1 = (u1 - v1) * kCos45;
+            const float z1 = (u1 + v1) * kCos45 - 0.35f;
+            float sx0, sy0, sx1, sy1;
+            if (project_prev(x0, 0.0f, z0, sx0, sy0) && project_prev(x1, 0.0f, z1, sx1, sy1)) {
+                SDL_RenderLine(renderer, sx0, sy0, sx1, sy1);
+            }
+        };
+        draw_diag(u, -kGridHalf, u, 1.8f);
+        draw_diag(-kGridHalf, u, 1.8f, u);
+    }
+
+    SDL_RenderTexture(renderer, g_preview_sdl_tex, nullptr, &dst);
+    SDL_SetRenderClipRect(renderer, nullptr);
+    return true;
 }

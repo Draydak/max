@@ -23,6 +23,49 @@ Visit the [Installation Guideline](https://klei1984.github.io/max/install/) arti
 
 ---
 
+### 2.5D / 3D Remaster (`3d-remaster`)
+
+This branch builds on top of the `hd-enhancements` fork, adding an optional hardware-accelerated **2.5D / 3D remaster view** powered by `SDL_GPU` while keeping all original M.A.X. gameplay, AI, and mechanics intact.
+
+- **Instant 2D / 3D Toggle:** Press **`Spacebar`** or click the **`3D`** button next to the minimap to switch between classic 2D and 2.5D/3D at any time.
+- **Angled 2.5D & Top-Down Views:** Click the **`TOP`** button next to the minimap to toggle between the tilted 2.5D perspective and a straight top-down 3D view.
+- **PBR 3D Models & Real-Time Shadows:** Loads `.glb` models with albedo, normal, metallic/roughness, emissive, transparency, animated parts (power generators, radar dishes, AWAC/Scanner, rotating turrets, mining stations), and directional shadows.
+- **Seamless Sprite Fallbacks & Tactical Overlays:** Units and buildings without a `.glb` model automatically render using their original M.A.X. sprite and shadow decals. All tactical overlays (Survey, Range/Scan rings, Movement Paths, Status, Hits, Ammo, Colors, Names), combat FX, and a rotating 3D HUD preview for turrets (controlled by Play/Pause) work in 3D mode.
+
+#### Installing the 3D Remaster (Windows)
+
+A prebuilt Windows executable (`max-port.exe`) and the 3D models archive are available on the **Releases** page. *(Users on other operating systems will need to build from source; note that the included 3D shaders currently target Windows D3D12/DXIL.)*
+
+1. Install M.A.X. Port with your original 1996 M.A.X. game data (`MAX.RES`, etc.).
+2. Place `max-port.exe` from this branch's Release into your M.A.X. game folder.
+3. Extract the **3D models `.zip`** into your game folder so `models/` sits next to `max-port.exe`.
+4. **Custom Theme Recommended:** This branch rearranges the minimap buttons (`3D`, `TOP`, `2X`, `TNT`) and adds blank button graphics (`MINBL_OF.png` / `MINBL_ON.png`). It works best with at least the basic custom theme (`custom/<theme_name>/`) installed and selected in **Setup → Theme**.
+
+```text
+<M.A.X. Game Folder>/
+├── max-port.exe
+├── MAX.RES
+├── models/
+│   ├── MODEL_STATUS.md        # Model list & credits/licensing
+│   ├── buildings/             # Building, turret, pad, bridge, water platform & connector .glb files
+│   └── units/                 # Land, sea & air unit .glb files
+└── custom/
+    └── <theme_name>/
+        ├── ui_big/
+        ├── ui_simple/         # Includes MINBL_OF.png / MINBL_ON.png for 3D & TOP minimap buttons
+        └── fonts/
+```
+
+#### Controls & Shortcuts
+- **`Spacebar` / `3D` button:** Toggle 2D ↔ 2.5D/3D view
+- **`TOP` button:** Toggle 2.5D angled ↔ top-down 3D view
+- **`F9`:** Cycle PBR shader debug views (Full PBR, Albedo, Normals, Metallic, Roughness, Emissive, Shadows)
+
+> [!NOTE]
+> The M.A.X. Port source code remains under the **MIT** license. The separately distributed 3D model pack is licensed under **CC BY-NC-SA 4.0** (see `models/MODEL_STATUS.md` for details and attributions).
+
+---
+
 ### HD Enhancements Fork (`hd-enhancements`)
 
 This fork builds directly on [klei1984/max](https://github.com/klei1984/max) with optional high-resolution true-color UI/artwork support, native-resolution TTF font rendering, and quality-of-life improvements while preserving the original game data requirements and gameplay rules:

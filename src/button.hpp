@@ -45,6 +45,10 @@ class Button {
     ResourceID overlay_id;
     int32_t overlay_ulx;
     int32_t overlay_uly;
+    std::string custom_up_png;
+    std::string custom_down_png;
+    int16_t down_caption_offset_x{0};
+    int16_t down_caption_offset_y{0};
     struct ButtonCaption {
         std::string text;
         Rect rect;
@@ -94,6 +98,9 @@ public:
     void CopyDownDisabled(ResourceID id);
     void CopyUp(uint8_t* data);
     void CopyDown(uint8_t* data);
+    void ReplaceUpDownBuffers(const uint8_t* up_px, const uint8_t* down_px);
+    void SetCustomTextureNames(const char* up_png, const char* down_png);
+    void SetDownCaptionOffset(int16_t dx, int16_t dy);
     void CopyUpDisabled(uint8_t* data);
     void CopyDownDisabled(uint8_t* data);
 

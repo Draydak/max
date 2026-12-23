@@ -54,6 +54,8 @@ struct CpuModelPrimitive {
     float roughness_factor = 1.0f;
     float emissive_factor[3] = {0.0f, 0.0f, 0.0f};
     bool is_transparent = false;
+    bool is_turret_part = false;
+    float turret_pivot[3] = {0.0f, 0.0f, 0.0f};
     std::string node_name;
     float node_transform[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 };
@@ -65,6 +67,8 @@ struct CpuLoadedModel {
     float min_y = 0.0f;
     float max_y = 1.0f;
     float center_z = 0.0f;
+    float base_center_x = 0.0f;
+    float base_center_z = 0.0f;
     float footprint_size = 1.0f;
 };
 
@@ -81,6 +85,8 @@ struct ModelPrimitive {
     float roughness_factor = 1.0f;
     float emissive_factor[3] = {0.0f, 0.0f, 0.0f};
     bool is_transparent = false;
+    bool is_turret_part = false;
+    float turret_pivot[3] = {0.0f, 0.0f, 0.0f};
     std::string node_name;
     float node_transform[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 };
@@ -92,6 +98,8 @@ struct LoadedModel {
     float min_y = 0.0f;
     float max_y = 1.0f;
     float center_z = 0.0f;
+    float base_center_x = 0.0f;
+    float base_center_z = 0.0f;
     float footprint_size = 1.0f;
 };
 

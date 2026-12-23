@@ -36,6 +36,7 @@ void Renderer3D_Init(SDL_GPUDevice* device, SDL_Renderer* renderer);
  * \brief Release all SDL_GPU 3D resources.
  */
 void Renderer3D_Shutdown();
+void Renderer3D_ResetWorld();
 
 /**
  * \brief Query or toggle whether the 2.5D/3D map view is currently active.
@@ -44,6 +45,8 @@ bool Renderer3D_IsAvailable();
 bool Renderer3D_IsEnabled();
 void Renderer3D_SetEnabled(bool enabled);
 void Renderer3D_Toggle();
+bool Renderer3D_IsTopDown();
+void Renderer3D_SetTopDown(bool top_down);
 int32_t Renderer3D_CycleDebugMode();
 const char* Renderer3D_GetDebugModeName();
 const char* Renderer3D_GetLastError();
@@ -64,6 +67,7 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height);
  * \brief Draw 2D screen-space unit overlays (health bars, team pips) projected from the 3D view.
  */
 void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer);
+bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int32_t uly, int32_t w, int32_t h);
 
 /**
  * \brief Convert a logical screen coordinate inside WINDOW_MAIN_MAP into world map pixels via y=0 ray-plane intersection.

@@ -119,11 +119,25 @@ int32_t GetOrDecodeTexture(const cgltf_texture_view& tv, std::unordered_map<cons
 
 void ProcessNodeCpu(const cgltf_node* node, const float* parent_mat,
                     std::unordered_map<const cgltf_image*, int32_t>& img_cache, CpuLoadedModel& out_cpu, float& min_x,
-                    float& max_x, float& min_y, float& max_y, float& min_z, float& max_z) {
+                    float& max_x, float& min_y, float& max_y, float& min_z, float& max_z, bool in_turret = false,
+                    const float* turret_pivot_in = nullptr) {
     float local_mat[16];
     cgltf_node_transform_local(node, local_mat);
     float world_mat[16];
     Mat4Multiply(parent_mat, local_mat, world_mat);
+
+    bool next_in_turret = in_turret;
+    float next_turret_pivot[3] = {0.0f, 0.0f, 0.0f};
+    if (turret_pivot_in) {
+        std::memcpy(next_turret_pivot, turret_pivot_in, sizeof(next_turret_pivot));
+    }
+    if (!in_turret && node->name &&
+        (SDL_strncasecmp(node->name, "Turret", 6) == 0)) {
+        next_in_turret = true;
+        next_turret_pivot[0] = world_mat[12];
+        next_turret_pivot[1] = world_mat[13];
+        next_turret_pivot[2] = world_mat[14];
+    }
 
     if (node->mesh) {
         for (cgltf_size p = 0; p < node->mesh->primitives_count; ++p) {
@@ -157,6 +171,8 @@ void ProcessNodeCpu(const cgltf_node* node, const float* parent_mat,
             if (node->name) {
                 cpu_prim.node_name = node->name;
             }
+            cpu_prim.is_turret_part = next_in_turret;
+            std::memcpy(cpu_prim.turret_pivot, next_turret_pivot, sizeof(cpu_prim.turret_pivot));
             std::memcpy(cpu_prim.node_transform, world_mat, sizeof(cpu_prim.node_transform));
 
             cpu_prim.verts.resize(pos_acc->count);
@@ -319,7 +335,8 @@ void ProcessNodeCpu(const cgltf_node* node, const float* parent_mat,
     }
 
     for (cgltf_size c = 0; c < node->children_count; ++c) {
-        ProcessNodeCpu(node->children[c], world_mat, img_cache, out_cpu, min_x, max_x, min_y, max_y, min_z, max_z);
+        ProcessNodeCpu(node->children[c], world_mat, img_cache, out_cpu, min_x, max_x, min_y, max_y, min_z, max_z,
+                       next_in_turret, next_turret_pivot);
     }
 }
 
@@ -368,6 +385,35 @@ bool ModelLoader3D_DecodeGlb(const std::filesystem::path& path, CpuLoadedModel& 
     out_cpu.min_y = min_y;
     out_cpu.max_y = max_y;
     out_cpu.center_z = 0.5f * (min_z + max_z);
+    out_cpu.base_center_x = out_cpu.center_x;
+    out_cpu.base_center_z = out_cpu.center_z;
+    {
+        float bmin_x = std::numeric_limits<float>::max();
+        float bmax_x = std::numeric_limits<float>::lowest();
+        float bmin_z = std::numeric_limits<float>::max();
+        float bmax_z = std::numeric_limits<float>::lowest();
+        bool found_base = false;
+        for (const auto& cp : out_cpu.primitives) {
+            if (SDL_strncasecmp(cp.node_name.c_str(), "Base", 4) == 0 ||
+                SDL_strncasecmp(cp.node_name.c_str(), "Chassis", 7) == 0) {
+                for (const auto& v : cp.verts) {
+                    const float wx = cp.node_transform[0] * v.x + cp.node_transform[4] * v.y +
+                                     cp.node_transform[8] * v.z + cp.node_transform[12];
+                    const float wz = cp.node_transform[2] * v.x + cp.node_transform[6] * v.y +
+                                     cp.node_transform[10] * v.z + cp.node_transform[14];
+                    bmin_x = std::min(bmin_x, wx);
+                    bmax_x = std::max(bmax_x, wx);
+                    bmin_z = std::min(bmin_z, wz);
+                    bmax_z = std::max(bmax_z, wz);
+                    found_base = true;
+                }
+            }
+        }
+        if (found_base) {
+            out_cpu.base_center_x = 0.5f * (bmin_x + bmax_x);
+            out_cpu.base_center_z = 0.5f * (bmin_z + bmax_z);
+        }
+    }
     out_cpu.footprint_size = std::max({max_x - min_x, max_z - min_z, 0.001f});
 
     SDL_Log("ModelLoader3D: decoded %s (%u primitives, %u unique textures, bounds=%.2fx%.2fx%.2f)",
@@ -492,6 +538,8 @@ bool ModelLoader3D_UploadCpuModel(SDL_GPUDevice* device, const CpuLoadedModel& c
         op.roughness_factor = cp.roughness_factor;
         std::memcpy(op.emissive_factor, cp.emissive_factor, sizeof(op.emissive_factor));
         op.is_transparent = cp.is_transparent;
+        op.is_turret_part = cp.is_turret_part;
+        std::memcpy(op.turret_pivot, cp.turret_pivot, sizeof(op.turret_pivot));
         op.node_name = cp.node_name;
         std::memcpy(op.node_transform, cp.node_transform, sizeof(op.node_transform));
     }
@@ -550,6 +598,8 @@ bool ModelLoader3D_UploadCpuModel(SDL_GPUDevice* device, const CpuLoadedModel& c
     out_model.min_y = cpu.min_y;
     out_model.max_y = cpu.max_y;
     out_model.center_z = cpu.center_z;
+    out_model.base_center_x = cpu.base_center_x;
+    out_model.base_center_z = cpu.base_center_z;
     out_model.footprint_size = cpu.footprint_size;
     return true;
 }

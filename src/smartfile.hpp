@@ -64,7 +64,7 @@ public:
     bool Read(std::string& text) noexcept;
     bool Read(std::vector<uint8_t>& buffer) noexcept;
     [[nodiscard]] uint32_t ReadObjectCount() noexcept;
-    [[nodiscard]] FileObject* ReadObject() noexcept;
+    [[nodiscard]] FileObject* ReadObject();
     [[nodiscard]] SmartFileFormat GetFormat() noexcept;
 };
 

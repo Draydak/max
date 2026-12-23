@@ -525,7 +525,8 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
                         const int32_t save_slot = SaveLoadMenu_FirstSaveSlotOnPage + save_slot_index;
                         const auto save_file_category = SaveLoad_GetSaveFileCategory(mission_category);
 
-                        if (SaveLoad_GetSaveFileInfo(save_file_category, save_slot, save_file_info)) {
+                        if (SaveLoad_GetSaveFileInfo(save_file_category, save_slot, save_file_info) &&
+                            SaveLoad_IsSaveFileFormatSupported(save_file_info.version)) {
                             switch (save_file_info.version) {
                                 case static_cast<uint32_t>(SmartFileFormat::V70): {
                                     std::string hash;

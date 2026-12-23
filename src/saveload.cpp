@@ -1088,7 +1088,9 @@ bool SaveLoad_LoadFormatV71(SmartFileReader& file, const MissionCategory mission
 
     file.Read(version);
 
-    SDL_assert(version == static_cast<uint32_t>(SmartFileFormat::V71));
+    if (version != static_cast<uint32_t>(SmartFileFormat::V71)) {
+        return false;
+    }
 
     file.Read(save_file_category);
     file.Read(binary_script);
@@ -1669,20 +1671,28 @@ bool SaveLoad_Load(const std::filesystem::path& filepath, const MissionCategory 
     SmartFileReader file;
 
     if (file.Open(filepath.string())) {
-        switch (file.GetFormat()) {
-            case SmartFileFormat::V70: {
-                result = SaveLoad_LoadFormatV70(file, mission_category, is_remote_game, ini_load_mode);
-            } break;
+        try {
+            switch (file.GetFormat()) {
+                case SmartFileFormat::V70: {
+                    result = SaveLoad_LoadFormatV70(file, mission_category, is_remote_game, ini_load_mode);
+                } break;
 
-            case SmartFileFormat::V71: {
-                result = SaveLoad_LoadFormatV71(file, mission_category, is_remote_game, ini_load_mode);
-            } break;
+                case SmartFileFormat::V71: {
+                    result = SaveLoad_LoadFormatV71(file, mission_category, is_remote_game, ini_load_mode);
+                } break;
 
-            default: {
-                MessageManager_DrawMessage(_(61ef), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODAL, true);
+                default: {
+                    result = false;
+                } break;
+            }
+        } catch (const std::exception& e) {
+            SDL_Log("SaveLoad_Load error: %s", e.what());
+            result = false;
+        }
 
-                result = false;
-            } break;
+        if (!result) {
+            MessageManager_DrawMessage("Incompatible or outdated save file.", MESSAGE_BOX_WARNING,
+                                       MESSAGE_BOX_MODAL, true);
         }
 
     } else {

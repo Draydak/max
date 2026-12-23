@@ -93,6 +93,8 @@ uint8_t* CustomAssets_LoadSimpleImage(ResourceID id, const ImageSimpleHeader* or
 uint8_t* CustomAssets_LoadScaledSimpleImage(ResourceID id, int32_t target_w, int32_t target_h, int16_t ulx, int16_t uly,
                                             uint8_t transparent_index);
 
+bool CustomAssets_ApplyNamedPngToBuffer(const char* name, int32_t target_w, int32_t target_h, uint8_t* out_indices);
+
 /**
  * \brief Load a loose PNG override for a big image (custom/<profile>/ui_big/<NAME>.png).
  *

@@ -169,6 +169,35 @@ uint8_t* Button::GetUpData() const {
     return buffer;
 }
 
+void Button::SetCustomTextureNames(const char* up_png, const char* down_png) {
+    custom_up_png = up_png ? up_png : "";
+    custom_down_png = down_png ? down_png : "";
+}
+
+void Button::SetDownCaptionOffset(int16_t dx, int16_t dy) {
+    down_caption_offset_x = dx;
+    down_caption_offset_y = dy;
+}
+
+void Button::ReplaceUpDownBuffers(const uint8_t* up_px, const uint8_t* down_px) {
+    if (up_px && width > 0 && height > 0) {
+        delete up;
+        up = new (std::nothrow) Image(static_cast<int16_t>(ulx), static_cast<int16_t>(uly),
+                                      static_cast<int16_t>(width), static_cast<int16_t>(height));
+        if (up && up->GetData()) {
+            std::memcpy(up->GetData(), up_px, static_cast<size_t>(width) * static_cast<size_t>(height));
+        }
+    }
+    if (down_px && width > 0 && height > 0) {
+        delete down;
+        down = new (std::nothrow) Image(static_cast<int16_t>(ulx), static_cast<int16_t>(uly),
+                                        static_cast<int16_t>(width), static_cast<int16_t>(height));
+        if (down && down->GetData()) {
+            std::memcpy(down->GetData(), down_px, static_cast<size_t>(width) * static_cast<size_t>(height));
+        }
+    }
+}
+
 uint8_t* Button::GetDownData() const {
     uint8_t* buffer;
 
@@ -356,10 +385,16 @@ SDL_Texture* Button::CreateHiresCaptionTexture(WinID target_wid, bool use_down_c
         Text_SetFont(cap.font);
         const int32_t font_h = Text_GetHeight();
         const double inv_scale = zoomed ? 1.0 : (1.0 / std::max(0.1, text_scale));
-        const int32_t cap_ulx = static_cast<int32_t>(cap.rect.ulx * inv_scale + 0.5);
+        const int32_t press_dx = use_down_color ? (zoomed ? static_cast<int32_t>(down_caption_offset_x * text_scale)
+                                                          : down_caption_offset_x)
+                                                : 0;
+        const int32_t press_dy = use_down_color ? (zoomed ? static_cast<int32_t>(down_caption_offset_y * text_scale)
+                                                          : down_caption_offset_y)
+                                                : 0;
+        const int32_t cap_ulx = static_cast<int32_t>(cap.rect.ulx * inv_scale + 0.5) + press_dx;
         const int32_t cap_w = static_cast<int32_t>((cap.rect.lrx - cap.rect.ulx) * inv_scale + 0.5);
         const int32_t raw_uly = ((cap.rect.lry - cap.rect.uly - font_h) / 2) + cap.rect.uly;
-        const int32_t uly_cap = zoomed ? raw_uly : (static_cast<int32_t>(raw_uly * inv_scale + 0.5) + 2);
+        const int32_t uly_cap = (zoomed ? raw_uly : (static_cast<int32_t>(raw_uly * inv_scale + 0.5) + 2)) + press_dy;
         const FontColor& fc = override_color ? *override_color : (use_down_color ? cap.color_down : cap.color_up);
         if (!Text_BlitNativeLineToSurface(surf, cap.font, cap.text.c_str(), static_cast<float>(text_scale), cap_ulx,
                                           uly_cap, cap_w, true, fc, true)) {
@@ -526,8 +561,10 @@ void Button::RegisterButton(WinID wid) {
     win_get_rect(wid, &win_rect);
     if (up_id != INVALID_ID && down_id != INVALID_ID &&
         (up_id == ENDTRN_U || Svga_IsButtonOverlayAllowed(wid, win_rect.ulx + ulx, win_rect.uly + uly, width, height))) {
-        up_tex = CustomAssets_GetTexture(up_id);
-        down_tex = CustomAssets_GetTexture(down_id);
+        up_tex = !custom_up_png.empty() ? CustomAssets_GetNamedTexture("ui_simple", custom_up_png.c_str())
+                                        : CustomAssets_GetTexture(up_id);
+        down_tex = !custom_down_png.empty() ? CustomAssets_GetNamedTexture("ui_simple", custom_down_png.c_str())
+                                            : CustomAssets_GetTexture(down_id);
     }
     const bool use_true_color_overlay = (up_tex != nullptr && up != nullptr && down != nullptr);
     bool use_hires_caption = false;
@@ -668,7 +705,11 @@ void Button::RegisterButton(WinID wid) {
 
                 w_cap.buffer = cap_down_buf.data();
                 w_cap.width = width;
-                Text_TextLine(&w_cap, cap.text.c_str(), cap.rect.ulx, uly_cap, cap_w, true, cap.color_down);
+                const double scale = WindowManager_GetScale();
+                Text_TextLine(&w_cap, cap.text.c_str(),
+                              cap.rect.ulx + static_cast<int32_t>(down_caption_offset_x * scale),
+                              uly_cap + static_cast<int32_t>(down_caption_offset_y * scale), cap_w, true,
+                              cap.color_down);
             }
             Text_SetFont(prev_font);
             Svga_SetButtonOverlayCaptions(bid, cap_up_buf.data(), cap_down_buf.data(), width, height);

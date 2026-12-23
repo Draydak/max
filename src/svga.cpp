@@ -1611,6 +1611,9 @@ void Svga_BackgroundProcess(void) {
             }
         }
 
+        if (GameManager_GameState < GAME_STATE_8_IN_GAME) {
+            Renderer3D_ResetWorld();
+        }
         if (!use_zoom && Renderer3D_IsEnabled() && GameManager_GameState >= GAME_STATE_8_IN_GAME) {
             if (WindowInfo* map_win = WindowManager_GetWindow(WINDOW_MAIN_MAP)) {
                 const int32_t win_w = map_win->window.lrx - map_win->window.ulx + 1;
@@ -1802,6 +1805,11 @@ void Svga_BackgroundProcess(void) {
                         }
                     }
                 }
+            }
+            if (WindowInfo* fw = WindowManager_GetWindow(WINDOW_CORNER_FLIC)) {
+                const int32_t fw_w = fw->window.lrx - fw->window.ulx + 1;
+                const int32_t fw_h = fw->window.lry - fw->window.uly + 1;
+                Renderer3D_DrawCornerTurretPreview(sdlRenderer, fw->window.ulx, fw->window.uly, fw_w, fw_h);
             }
         }
 

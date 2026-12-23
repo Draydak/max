@@ -539,6 +539,35 @@ uint8_t* CustomAssets_LoadScaledSimpleImage(ResourceID id, int32_t target_w, int
     return out_buf;
 }
 
+bool CustomAssets_ApplyNamedPngToBuffer(const char* name, int32_t target_w, int32_t target_h, uint8_t* out_indices) {
+    if (!name || !out_indices || target_w <= 0 || target_h <= 0 || g_active_profile.empty() ||
+        g_active_profile == kOriginalProfile) {
+        return false;
+    }
+
+    const std::filesystem::path filepath =
+        ResourceManager_FilePathGameBase / "custom" / g_active_profile / "ui_simple" / (std::string(name) + ".png");
+    SDL_Surface* loaded = SDL_LoadPNG(filepath.string().c_str());
+    if (!loaded) {
+        return false;
+    }
+    SDL_Surface* rgba = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(loaded);
+    if (!rgba) {
+        return false;
+    }
+
+    EnsureHudPaletteLoaded();
+    if (!g_hud_palette_loaded) {
+        SDL_DestroySurface(rgba);
+        return false;
+    }
+
+    const bool ok = QuantizeSurfaceToIndexed(rgba, target_w, target_h, g_hud_palette, true, 0, out_indices);
+    SDL_DestroySurface(rgba);
+    return ok;
+}
+
 bool CustomAssets_LoadBigImage(ResourceID id, const ImageBigHeader* original, std::vector<uint8_t>& out_pixels) {
     if (g_active_profile.empty() || g_active_profile == kOriginalProfile || !original) {
         return false;
