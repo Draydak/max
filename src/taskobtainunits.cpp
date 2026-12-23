@@ -127,7 +127,7 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
 
     for (auto unit = list->Begin(), unit_end = list->End(); unit != unit_end; ++unit) {
         if ((*unit).team == m_team && (*unit).GetUnitType() == unit_type) {
-            if ((*unit).GetOrder() == ORDER_BUILD &&
+            if ((*unit).GetOrder() == ORDER_BUILD && !(*unit).IsHeldByDisable() &&
                 ((*unit).flags & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT))) {
                 speed = (*unit).build_time * (*unit).GetBaseValues()->GetAttribute(ATTRIB_SPEED) +
                         Access_GetApproximateDistance(point.x - (*unit).grid_x, point.y - (*unit).grid_y);

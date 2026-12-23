@@ -3997,14 +3997,17 @@ void UnitsManager_ProcessUnitOrders(SmartList<UnitInfo>* units) {
     }
 }
 
-/* the building decided to power up, power down, start or stop building, and the next tick carries it out */
+/* the building decided to power up, power down, start or stop building, and the next tick carries it out, unlike an
+ * order that the disable holds
+ */
 bool UnitsManager_IsEconomyOrderOpen(const UnitInfo* unit) {
     const UnitOrderType order = unit->GetOrder();
     const UnitOrderStateType state = unit->GetOrderState();
 
-    return ((order == ORDER_POWER_ON || order == ORDER_POWER_OFF) && state == ORDER_STATE_INIT) ||
-           (order == ORDER_BUILD && (state == ORDER_STATE_INIT || state == ORDER_STATE_BUILD_CANCEL ||
-                                     state == ORDER_STATE_BUILD_ABORT));
+    return !unit->IsHeldByDisable() &&
+           (((order == ORDER_POWER_ON || order == ORDER_POWER_OFF) && state == ORDER_STATE_INIT) ||
+            (order == ORDER_BUILD &&
+             (state == ORDER_STATE_INIT || state == ORDER_STATE_BUILD_CANCEL || state == ORDER_STATE_BUILD_ABORT)));
 }
 
 /* carries out the open economy orders of the team's buildings now instead of in the next tick */
@@ -5149,17 +5152,19 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
         } break;
     }
 
-    if (parent->IsPowered()) {
-        parent->PowerDown();
-
-        is_found = true;
-    }
-
     SmartPointer<UnitInfo> unit_copy(parent->MakeCopy());
 
     parent->path = nullptr;
 
     parent->SetDisabled(true);
+    parent->disabled_turns_remaining = turns_disabled;
+
+    // the disable is in place before the power goes down, or the economy switches the building on again
+    if (parent->IsPowered()) {
+        parent->PowerDown();
+
+        is_found = true;
+    }
 
     if (UnitsManager_Units[parent->team] == parent) {
         UnitsManager_Units[parent->team] = nullptr;
@@ -5167,7 +5172,6 @@ void UnitsManager_DisableUnit(UnitInfo* unit) {
 
     parent->RemoveTasks();
     parent->ClearUnitList();
-    parent->disabled_turns_remaining = turns_disabled;
 
     Access_UpdateMapStatus(&*parent, true);
     Access_UpdateMapStatus(&*unit_copy, false);

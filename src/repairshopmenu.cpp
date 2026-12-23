@@ -836,7 +836,7 @@ void RepairShopMenu_OnClick_ActivateAll(ButtonID bid, intptr_t value) {
                         RepairShopMenu_ProcessOrders(&*unit, ORDER_ACTIVATE, true);
 
                     } else {
-                        while (unit->GetOrder() == ORDER_ACTIVATE) {
+                        while (unit->GetOrder() == ORDER_ACTIVATE && !unit->IsHeldByDisable()) {
                             UnitsManager_ProcessOrders();
                             GameManager_ProcessState(true);
                         }
@@ -975,8 +975,10 @@ bool RepairShopMenu_IsShopUsable(const UnitInfo* shop) {
     return !shop->IsDisabled() && shop->team == GameManager_PlayerTeam;
 }
 
+/* Runs the game until the shop has carried out the order, or until a disable holds it.
+ */
 void RepairShopMenu_ProcessOrders(UnitInfo* unit, uint8_t order, bool process_tick) {
-    while (unit->GetOrder() == order) {
+    while (unit->GetOrder() == order && !unit->IsHeldByDisable()) {
         GameManager_ProcessState(process_tick);
     }
 

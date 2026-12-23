@@ -2509,7 +2509,8 @@ void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
         if (orders == ORDER_DISABLE) {
             status_bits |= STATUS_DISABLED;
 
-            if (prior_orders == ORDER_DISABLE) {
+            // a power switch that has not run ends with the disable
+            if (prior_orders == ORDER_DISABLE || prior_orders == ORDER_POWER_ON || prior_orders == ORDER_POWER_OFF) {
                 prior_orders = ORDER_AWAIT;
                 prior_state = ORDER_STATE_EXECUTING_ORDER;
             }
