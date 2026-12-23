@@ -858,6 +858,8 @@ TaskDefenseReserve::TaskDefenseReserve(uint16_t team_, Point site_)
 
     managers[DEFENSE_TYPE_LAND_ANTIAIR].AddRule(m_team, ALNPLANE, 1);
 
+    managers[DEFENSE_TYPE_LAND_STEALTH].AddRule(m_team, INFANTRY, 12);
+
     managers[DEFENSE_TYPE_SEA_STEALTH].AddRule(m_team, CORVETTE, 12);
 
     if (ai_strategy != AI_STRATEGY_AIR && ai_strategy != AI_STRATEGY_FAST_ATTACK &&
