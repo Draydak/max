@@ -354,13 +354,15 @@ bool TaskDefenseReserve::IsStationAlarmed(UnitInfo& unit, UnitInfo& shop) {
 }
 
 /* Whether a member of the area can wait stored in the shop: the shop stands in the area and takes the member, it keeps
- * StationFreeSlots slots free, and no enemy in sight alarms the member there. A member that can fire at aircraft, which
- * strike and leave within a turn, or that is damaged waits outside.
+ * StationFreeSlots slots free, and no enemy in sight alarms the member there. Damaged members wait outside, and so do
+ * those that can fire at aircraft, which strike and leave within a turn, and those that detect hidden units, as a
+ * stored unit detects nothing.
  */
 bool TaskDefenseReserve::IsStation(UnitInfo& unit, UnitInfo& shop, int32_t area) {
     return shop.team == m_team && shop.hits > 0 && (shop.flags & STATIONARY) &&
            unit.hits == unit.GetBaseValues()->GetAttribute(ATTRIB_HITS) &&
            !(Access_GetValidAttackTargetTypes(unit.GetUnitType()) & MOBILE_AIR_UNIT) &&
+           !Access_IsStealthLandDetector(unit.GetUnitType()) && !Access_IsStealthSeaDetector(unit.GetUnitType()) &&
            IsInsideArea(area, Point(shop.grid_x, shop.grid_y)) &&
            Access_GetReceiverUnit(&unit, shop.grid_x, shop.grid_y) == &shop &&
            Access_GetStoredUnitCount(&shop) + StationFreeSlots < shop.GetBaseValues()->GetAttribute(ATTRIB_STORAGE) &&
