@@ -2042,6 +2042,15 @@ void UnitsManager_ScaleUnit(UnitInfo* unit, const OrderRequest request, const Un
     unit->RefreshScreen();
 }
 
+/* The pursuers that stand within range of their enemy fire in the tick that notes them. A disable runs ticks inside a
+ * tick while it waits for the builder, so the notes go at both ends of a tick.
+ */
+static void UnitsManager_ClearPursuers() {
+    for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX; ++team) {
+        UnitsManager_Units[team] = nullptr;
+    }
+}
+
 void UnitsManager_ProcessOrders() {
     ORDER_LOG_TICK();
 
@@ -2051,9 +2060,7 @@ void UnitsManager_ProcessOrders() {
 
     Ai_ClearTasksPendingFlags();
 
-    for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX; ++team) {
-        UnitsManager_Units[team] = nullptr;
-    }
+    UnitsManager_ClearPursuers();
 
     UnitsManager_OrdersPending = false;
     UnitsManager_CombatEffectsActive = false;
@@ -2111,6 +2118,8 @@ void UnitsManager_ProcessOrders() {
             UnitsManager_AssessAttacks();
         }
     }
+
+    UnitsManager_ClearPursuers();
 
     if (UnitsManager_PendingAirGroupLeader && Access_ProcessNewGroupOrder(UnitsManager_PendingAirGroupLeader.Get())) {
         UnitsManager_PendingAirGroupLeader = nullptr;
