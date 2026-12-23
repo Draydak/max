@@ -828,7 +828,7 @@ bool TaskTransport_FindPassenger(UnitInfo& transporter, UnitInfo** passenger, Po
 
 void TaskTransport_EndRide(UnitInfo& transporter, UnitInfo& client) {
     if (client.GetTask() && client.GetTask()->GetType() == TaskType_TaskMove) {
-        dynamic_cast<TaskMove*>(client.GetTask())->RemoveTransport();
+        dynamic_cast<TaskMove*>(client.GetTask())->EndRide();
     }
 
     Task_RemindMoveFinished(&client, true);

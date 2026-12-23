@@ -111,6 +111,8 @@ TaskMove::TaskMove(UnitInfo* unit, Task* task, uint16_t minimum_distance_, uint8
     finish_on_arrival = false;
     is_optional = false;
     move_order_issued = false;
+    is_set_down = false;
+    is_dumped = false;
     stop_cell_searches = 0;
 }
 
@@ -140,6 +142,8 @@ TaskMove::TaskMove(UnitInfo* unit, void (*result_callback_)(Task* task, UnitInfo
     finish_on_arrival = false;
     is_optional = false;
     move_order_issued = false;
+    is_set_down = false;
+    is_dumped = false;
     stop_cell_searches = 0;
 }
 
@@ -189,6 +193,19 @@ ResourceID TaskMove::GetTransporterType() const { return transporter_unit_type; 
 Point TaskMove::GetTransporterWaypoint() const { return transport_waypoint; }
 
 void TaskMove::RemoveTransport() { transporter_unit_type = INVALID_ID; }
+
+/* The path planned before the ride led to the boarding cell.
+ */
+void TaskMove::EndRide() {
+    planned_path.Clear();
+    transporter_unit_type = INVALID_ID;
+    is_set_down = true;
+}
+
+void TaskMove::Dump(Point site) {
+    passenger_destination = site;
+    is_dumped = true;
+}
 
 void TaskMove::AddUnit(UnitInfo& unit) {
     AILOG(log, "Move: add {}.", ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data());
@@ -269,6 +286,11 @@ bool TaskMove::Execute(UnitInfo& unit) {
                     result = true;
 
                 } else if (!passenger) {
+                    result = true;
+
+                } else if (is_set_down) {
+                    ContinueFromDropOff();
+
                     result = true;
 
                 } else {
@@ -955,6 +977,32 @@ void TaskMove::RetryMove() {
 
     } else {
         Finished(TASKMOVE_RESULT_BLOCKED);
+    }
+}
+
+/* At its destination the move ends as a success, short of it the passenger searches the rest of its way. A dumped
+ * passenger is blocked.
+ */
+void TaskMove::ContinueFromDropOff() {
+    const Point position(passenger->grid_x, passenger->grid_y);
+
+    AILOG(log, "Set down at [{},{}], destination [{},{}].", position.x + 1, position.y + 1, destination_waypoint.x + 1,
+          destination_waypoint.y + 1);
+
+    is_set_down = false;
+
+    if (destination_waypoint.x < 0 || Access_GetSquaredDistance(position, destination_waypoint) <= minimum_distance) {
+        Finished(TASKMOVE_RESULT_SUCCESS);
+
+    } else if (is_dumped) {
+        Finished(TASKMOVE_RESULT_BLOCKED);
+
+    } else {
+        passenger_waypoint = destination_waypoint;
+        transport_waypoint = destination_waypoint;
+        passenger_destination = destination_waypoint;
+
+        Search(true);
     }
 }
 

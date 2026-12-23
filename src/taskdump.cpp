@@ -125,7 +125,7 @@ void TaskDump::Search() {
                 !Ai_IsDangerousLocation(&*passenger, site, CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE)) {
                 AILOG_LOG(log, "Position [{},{}].", site.x + 1, site.y + 1);
 
-                task_move->SetDestination(site);
+                task_move->Dump(site);
                 RemoveTask();
 
                 return;

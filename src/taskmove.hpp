@@ -52,6 +52,10 @@ class TaskMove : public Task {
     bool finish_on_arrival;
     bool is_optional;
     bool move_order_issued;
+    // the transporter has set the passenger down, and the rest of the way is not planned yet
+    bool is_set_down;
+    // the transporter could not get on and unloads the passenger where it can
+    bool is_dumped;
     uint8_t path_result;
     uint8_t stop_cell_searches;
     std::vector<Point> blocked_cells;
@@ -66,6 +70,7 @@ class TaskMove : public Task {
     void LeaveTransport();
     void ProcessPath(Point site, GroundPath* path);
     void RetryMove();
+    void ContinueFromDropOff();
     void FindTransport(ResourceID unit_type);
     void TranscribeTransportPath(Point site, GroundPath* path);
     bool CheckAirPath();
@@ -188,6 +193,15 @@ public:
     ResourceID GetTransporterType() const;
     Point GetTransporterWaypoint() const;
     void RemoveTransport();
+
+    /* The transporter has set the passenger down.
+     */
+    void EndRide();
+
+    /* The transporter cannot get on and unloads the passenger at the site.
+     */
+    void Dump(Point site);
+
     bool IsReadyForTransport();
 
     /* The drop-off is held by a unit of the team; true once that has lasted since before the previous turn.

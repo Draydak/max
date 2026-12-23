@@ -251,7 +251,7 @@ void TaskAssistMove::EventUnitLoaded(UnitInfo& unit1, UnitInfo& unit2) { Task_Re
 
 void TaskAssistMove::EventUnitUnloaded(UnitInfo& unit1, UnitInfo& unit2) {
     if (unit2.GetTask() && unit2.GetTask()->GetType() == TaskType_TaskMove) {
-        dynamic_cast<TaskMove*>(unit2.GetTask())->RemoveTransport();
+        dynamic_cast<TaskMove*>(unit2.GetTask())->EndRide();
     }
 
     Task_RemindMoveFinished(&unit1);
