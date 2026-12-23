@@ -69,5 +69,12 @@ float4 main(PSInput input) : SV_Target {
         rgb = lerp(rgb, deep_tint, smoothstep(0.05f, 0.95f, depth) * 0.82f);
     }
 
+    // Optional tile grid overlay (shore_color.w > 0.5)
+    if (shore_color.w > 0.5f) {
+        float2 g = abs(frac(input.world_pos.xz - 0.5f) - 0.5f) / max(fwidth(input.world_pos.xz), 1e-4f);
+        float grid_alpha = 1.0f - saturate(min(g.x, g.y) - 0.35f);
+        rgb = lerp(rgb, float3(0.08f, 0.10f, 0.12f), grid_alpha * 0.55f);
+    }
+
     return float4(rgb, base.a);
 }

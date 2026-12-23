@@ -121,5 +121,14 @@ float4 main(PSInput input) : SV_Target {
 
     // Shallow water is more transparent so the varied seabed shows through
     float alpha = saturate(lerp(0.20f, 0.86f, smoothstep(0.02f, 0.78f, depth)) + breaking_foam * 0.55f);
+
+    // Optional tile grid overlay (water_color.w > 0.5)
+    if (water_color.w > 0.5f) {
+        float2 g = abs(frac(input.world_pos.xz - 0.5f) - 0.5f) / max(fwidth(input.world_pos.xz), 1e-4f);
+        float grid_alpha = 1.0f - saturate(min(g.x, g.y) - 0.35f);
+        col = lerp(col, float3(0.10f, 0.14f, 0.22f), grid_alpha * 0.55f);
+        alpha = max(alpha, grid_alpha * 0.55f);
+    }
+
     return float4(col, alpha);
 }

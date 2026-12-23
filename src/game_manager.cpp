@@ -3961,6 +3961,7 @@ static void GameManager_Toggle3DView() {
         std::string msg = std::string("2.5D View unavailable: ") + (err && *err ? err : "no GPU device");
         MessageManager_DrawMessage(msg.c_str(), MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
         if (GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button) {
+            GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].disabled = false;
             GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button->SetRestState(false);
         }
         return;
@@ -3969,6 +3970,7 @@ static void GameManager_Toggle3DView() {
     Renderer3D_Toggle();
     const bool enabled = Renderer3D_IsEnabled();
     if (GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button) {
+        GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].disabled = enabled;
         GameManager_MenuItems[MENU_GUI_ITEM_3D_MINIMAP_BUTTON].button->SetRestState(enabled);
     }
     MessageManager_DrawMessage(enabled ? "2.5D View: ON" : "2.5D View: OFF", MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
@@ -6014,6 +6016,7 @@ void GameManager_ProcessKey() {
             const bool next_top_down = !Renderer3D_IsTopDown();
             Renderer3D_SetTopDown(next_top_down);
             if (GameManager_MenuItems[MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON].button) {
+                GameManager_MenuItems[MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON].disabled = next_top_down;
                 GameManager_MenuItems[MENU_GUI_ITEM_3D_VIEW_MINIMAP_BUTTON].button->SetRestState(next_top_down);
             }
         } break;
@@ -8194,6 +8197,8 @@ void GameManager_MenuInitButtons(bool mode) {
                                                                           ok_dn ? dn_px.data() : nullptr);
                     GameManager_MenuItems[i].button->SetCustomTextureNames("MINBL_OF.png", "MINBL_ON.png");
                     GameManager_MenuItems[i].button->SetDownCaptionOffset(-1, 1);
+                    GameManager_MenuItems[i].disabled =
+                        (i == MENU_GUI_ITEM_3D_MINIMAP_BUTTON) ? Renderer3D_IsEnabled() : Renderer3D_IsTopDown();
                 }
             }
             r_value = 1000 + GameManager_MenuItems[i].wid;
