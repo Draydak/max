@@ -46,7 +46,7 @@ bool RunScript(void* const handle, const ResourceID script, const ScriptParamete
                std::string* error = nullptr);
 bool CallFunction(void* const handle, const char* const name, const ScriptParameters& args, ScriptParameters& results,
                   std::string* error = nullptr);
-bool SetTimeBudget(void* const handle, const uint64_t time_budget = 0uLL);
+bool SetInstructionBudget(void* const handle, const uint64_t instruction_budget = 0uLL);
 void* CreateContext(const ScriptType type);
 void DestroyContext(void* handle);
 

@@ -39,8 +39,8 @@ namespace Scripter {
 struct Context {
     lua_State* m_lua;
     uint8_t m_type;
-    uint64_t m_timestamp;
-    uint64_t m_timebudget;
+    uint64_t m_instructions;
+    uint64_t m_instruction_budget;
 };
 
 using MaxEnumType = std::vector<std::pair<const char*, int>>;
@@ -50,8 +50,8 @@ using MaxRegistryType = std::unordered_map<MaxRegistryKeyType, MaxRegistryValueT
 
 using MaxRegistryFunctionMapType = std::unordered_map<MaxRegistryKeyType, MaxRegistryFunctionType>;
 
-constexpr uint64_t TimeBudgetMinimum = 10uLL;
-constexpr uint64_t TimeBudgetTickRate = 1000uLL;
+constexpr uint64_t InstructionBudgetMinimum = 1000000uLL;
+constexpr int InstructionCountRate = 1000;
 
 static MaxRegistryType MaxRegistry;
 static std::mutex MaxRegistryMutex;
@@ -127,7 +127,7 @@ static void GetSurveyedResource(const lua_Integer team, const lua_Integer grid_x
                                 lua_Integer* const cargo_type, lua_Integer* const cargo_amount);
 static int LuaGetSurveyedResource(lua_State* lua);
 static void RegisterGetSurveyedResource(lua_State* lua);
-static void TimoutHook(lua_State* lua, lua_Debug* ar);
+static void InstructionBudgetHook(lua_State* lua, lua_Debug* ar);
 static int LuaPrintRedirect(lua_State* lua);
 static inline void AddEnum(lua_State* lua, const char* global_name, const MaxEnumType& fields);
 static inline void ScriptLuaValuesToResults(lua_State* lua, ScriptParameters& results);
@@ -1174,7 +1174,11 @@ static bool CallLoadedFunction(Context* const context, const ScriptParameters& a
 
     ScriptArgsToLuaValues(context->m_lua, args);
 
-    context->m_timestamp = SDL_GetTicks();
+    context->m_instructions = 0uLL;
+
+    if (context->m_instruction_budget > 0uLL) {
+        lua_sethook(context->m_lua, InstructionBudgetHook, LUA_MASKCOUNT, InstructionCountRate);
+    }
 
     if (lua_pcall(context->m_lua, args.size(), results.size(), 0) != LUA_OK) {
         if (error) {
@@ -1275,26 +1279,26 @@ bool CallFunction(void* const handle, const char* const name, const ScriptParame
     return CallLoadedFunction(context, args, results, error);
 }
 
-static void TimoutHook(lua_State* lua, lua_Debug* ar) {
+/* A call that runs too long ends at the same instruction on every machine, so nothing here reads the clock. */
+static void InstructionBudgetHook(lua_State* lua, lua_Debug* ar) {
     Context* const context = *static_cast<Context**>(lua_getextraspace(lua));
-    const auto timestamp = SDL_GetTicks();
 
     SDL_assert(context and context->m_lua == lua);
 
-    if ((timestamp - context->m_timestamp) > context->m_timebudget) {
-        (void)luaL_error(lua, "Script ran out of time budget");
+    context->m_instructions += InstructionCountRate;
+
+    if (context->m_instructions > context->m_instruction_budget) {
+        (void)luaL_error(lua, "Script ran out of instruction budget");
     }
 }
 
-bool SetTimeBudget(void* const handle, const uint64_t time_budget) {
+bool SetInstructionBudget(void* const handle, const uint64_t instruction_budget) {
     auto context = static_cast<Context*>(handle);
     bool result;
 
     if (context and context->m_lua) {
-        context->m_timebudget = (time_budget > TimeBudgetMinimum) ? time_budget : TimeBudgetMinimum;
-        context->m_timestamp = 0uLL;
-
-        lua_sethook(context->m_lua, TimoutHook, LUA_MASKCOUNT, TimeBudgetTickRate);
+        context->m_instruction_budget =
+            (instruction_budget > InstructionBudgetMinimum) ? instruction_budget : InstructionBudgetMinimum;
 
         result = true;
 
@@ -1727,8 +1731,8 @@ void* CreateContext(const ScriptType type) {
 
             context->m_lua = lua;
             context->m_type = type;
-            context->m_timebudget = 0uLL;
-            context->m_timestamp = 0uLL;
+            context->m_instruction_budget = 0uLL;
+            context->m_instructions = 0uLL;
 
             {
                 MaxEnumType fields(UNIT_END + 1);
