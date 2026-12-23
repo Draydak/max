@@ -24,11 +24,16 @@
 
 #include "airpath.hpp"
 #include "builderpath.hpp"
+#include "enums.hpp"
 #include "groundpath.hpp"
 #include "path.hpp"
 #include "unitpath.hpp"
 
 class UnitInfo;
+
+// a step enters its cell as it stands, whether or not the unit's team sees what is in it
+inline constexpr uint32_t Paths_StepAccess =
+    AccessModifier_IgnoreVisibility | AccessModifier_MovesUnderBridge | AccessModifier_SameClassBlocks;
 
 bool Paths_RequestPath(UnitInfo* unit, int32_t mode);
 AirPath* Paths_GetAirPath(UnitInfo* unit);

@@ -341,9 +341,7 @@ bool GroundPath::Execute(UnitInfo* unit) {
 
     Paths_IsOccupied(target_grid_x, target_grid_y, unit->angle, unit->team);
 
-    cost = Access_IsAccessible(
-        unit->GetUnitType(), unit->team, target_grid_x, target_grid_y,
-        AccessModifier_IgnoreVisibility | AccessModifier_MovesUnderBridge | AccessModifier_SameClassBlocks);
+    cost = Access_IsAccessible(unit->GetUnitType(), unit->team, target_grid_x, target_grid_y, Paths_StepAccess);
 
     if (cost) {
         if (offset_x && offset_y) {

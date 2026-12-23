@@ -3511,6 +3511,9 @@ void UnitInfo::SetDisabled(bool disabled) noexcept {
     ORDER_LOG_WRITE(this);
 }
 
+/* A hidden unit makes way for a mover that would find it: it steps into a cell that it can enter and pay for. False
+ * when it keeps its cell, so that the mover's team finds it.
+ */
 bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
     bool result;
 
@@ -3566,16 +3569,14 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
 
                         /* while the best cell is on land, a carrier's water cell at any angle can still beat it */
                         if (best_cost == 0 || unit_angle > best_angle || (is_clntrans && !best_is_water)) {
-                            step_cost = Access_IsAccessible(unit_type, team, position.x, position.y,
-                                                            AccessModifier_SameClassBlocks);
+                            step_cost = Access_IsAccessible(unit_type, team, position.x, position.y, Paths_StepAccess);
 
                             if (direction & 0x01) {
                                 step_cost = (step_cost * 3) / 2;
                             }
 
                             if (step_cost) {
-                                if ((step_cost <= speed * 4 + move_fraction) ||
-                                    UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_COMPUTER) {
+                                if (step_cost <= speed * 4 + move_fraction) {
                                     // For CLNTRANS, check if candidate position keeps unit underwater (on water)
                                     bool candidate_is_water{false};
 
