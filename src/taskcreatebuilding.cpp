@@ -93,6 +93,9 @@ TaskCreateBuilding::TaskCreateBuilding(UnitInfo* unit_, TaskManageBuildings* man
     if (unit_->GetOrderState() == ORDER_STATE_UNIT_READY) {
         op_state = CREATE_BUILDING_STATE_MOVING_OFF_SITE;
 
+        // a constructor that came back from a failed way off stands in another cell of the site
+        site = Point(unit_->GetParent()->grid_x, unit_->GetParent()->grid_y);
+
     } else {
         op_state = CREATE_BUILDING_STATE_BUILDING;
     }

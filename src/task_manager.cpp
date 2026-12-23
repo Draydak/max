@@ -845,6 +845,29 @@ void TaskManager::ClearUnitTasksAndRemindAvailable(UnitInfo* unit, bool priority
     }
 }
 
+/* Sends a mobile builder that has lost its tasks off the building it finished. The building comes to its manager
+ * through its own task, or through a new one that takes both if it has none.
+ */
+static void TaskManager_SendOffSite(UnitInfo& builder) {
+    UnitInfo* const building = builder.GetParent();
+    Task* const manager = AiPlayer_Teams[builder.team].FindManager(Point(building->grid_x, building->grid_y));
+
+    if (manager) {
+        AILOG(log, "Task manager: send {} {} off its finished {}.",
+              ResourceManager_GetUnit(builder.GetUnitType()).GetSingularName().data(), builder.unit_id,
+              ResourceManager_GetUnit(building->GetUnitType()).GetSingularName().data());
+
+        if (building->team == builder.team && !building->GetTask()) {
+            manager->AddUnit(builder);
+
+        } else {
+            SmartPointer<Task> activate_task(new (std::nothrow) TaskActivate(&builder, manager, building));
+
+            TaskManager.AppendTask(*activate_task);
+        }
+    }
+}
+
 void TaskManager::FindTaskForUnit(UnitInfo* unit) {
     if (UnitsManager_TeamInfo[unit->team].team_type == TEAM_TYPE_COMPUTER) {
         if (!(unit->flags & STATIONARY) || unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO) ||
@@ -904,6 +927,13 @@ void TaskManager::FindTaskForUnit(UnitInfo* unit) {
                             AppendTask(*create_unit_task);
                         }
                     }
+
+                    return;
+                }
+
+                // a mobile builder works again only after it has left its finished building
+                if (unit->IsHoldingFinishedUnit()) {
+                    TaskManager_SendOffSite(*unit);
 
                     return;
                 }
