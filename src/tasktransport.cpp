@@ -38,6 +38,7 @@ TaskTransport::TaskTransport(TaskMove* task_move_, ResourceID transporter)
     transporter_unit_type = transporter;
     task_move = task_move_;
     waypoint = task_move_->GetTransporterWaypoint();
+    is_asking_clients = false;
     move_tasks.PushBack(*task_move_);
     task_move_->GetPassenger()->AddDelayedTask(this);
 }
@@ -481,12 +482,20 @@ uint8_t TaskTransport::GetType() const { return TaskType_TaskTransport; }
  */
 bool TaskTransport::IsNeeded() { return !unit_transporter; }
 
-// a transport has no parent, it is as urgent as the units that wait for it
+/* A transport has no parent, it is as urgent as the units that wait for it. A unit that works for the transport
+ * itself, on the way to build the factory of its transporter, adds nothing: asked again, the transport says no.
+ */
 bool TaskTransport::IsUrgent() {
     bool result = false;
 
-    for (auto it = move_tasks.Begin(), it_end = move_tasks.End(); it != it_end && !result; ++it) {
-        result = (*it).IsUrgent();
+    if (!is_asking_clients) {
+        is_asking_clients = true;
+
+        for (auto it = move_tasks.Begin(), it_end = move_tasks.End(); it != it_end && !result; ++it) {
+            result = (*it).IsUrgent();
+        }
+
+        is_asking_clients = false;
     }
 
     return result;

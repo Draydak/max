@@ -33,6 +33,8 @@ class TaskTransport : public Task {
     SmartPointer<TaskMove> task_move;
     SmartPointer<TaskObtainUnits> task_obtain_units;
     Point waypoint;
+    // its clients are being asked whether they are urgent
+    bool is_asking_clients;
 
     void AddClients(SmartList<TaskMove>* list);
     bool ChooseNewTask();
