@@ -883,20 +883,21 @@ void TaskManageBuildings::ClearBuildingAreas(uint16_t** construction_map, TaskCr
         }
     }
 
-    if (!TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, MINELAYR)) {
-        for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End();
-             it != it_end; ++it) {
-            if ((*it).team == m_team && (*it).GetUnitType() == LANDMINE) {
-                construction_map[(*it).grid_x][(*it).grid_y] = AREA_OBSTRUCTED;
-            }
-        }
-    }
+    {
+        const bool has_minelayers =
+            TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, MINELAYR);
+        const bool has_sea_minelayers =
+            TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, SEAMNLYR);
 
-    if (!TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, SEAMNLYR)) {
+        // a mine of the team that no minelayer can lift now is an obstacle
         for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End();
              it != it_end; ++it) {
-            if ((*it).team == m_team && (*it).GetUnitType() == SEAMINE) {
-                construction_map[(*it).grid_x][(*it).grid_y] = AREA_OBSTRUCTED;
+            if ((*it).team == m_team && ((*it).GetUnitType() == LANDMINE || (*it).GetUnitType() == SEAMINE)) {
+                const bool has_layers = (*it).GetUnitType() == LANDMINE ? has_minelayers : has_sea_minelayers;
+
+                if (!has_layers || AiPlayer_Teams[m_team].IsClearingBlocked(Point((*it).grid_x, (*it).grid_y))) {
+                    construction_map[(*it).grid_x][(*it).grid_y] = AREA_OBSTRUCTED;
+                }
             }
         }
     }

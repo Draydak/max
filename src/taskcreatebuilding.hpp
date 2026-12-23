@@ -38,8 +38,9 @@ class TaskCreateBuilding : public TaskCreate {
     bool needs_water_platforms;
     // whether a bridge to the building was given up, so that the way there is planned again
     bool needs_bridges;
-    Point rubble_wait_site;
-    int32_t rubble_wait_turn;
+    // the site and the turn since which rubble or a mine there cannot be cleared
+    Point clearing_wait_site;
+    int32_t clearing_wait_turn;
     // the last turn in which the builders did not get to the site
     int32_t site_lost_turn;
     SmartList<Task> tasks;
@@ -60,6 +61,7 @@ class TaskCreateBuilding : public TaskCreate {
     void BeginBuilding();
     void Abort();
     void Finish();
+    void WaitForClearing(const UnitInfo& obstacle);
     bool RequestMineRemoval();
     bool RequestRubbleRemoval();
     bool RequestWaterPlatform();

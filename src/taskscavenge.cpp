@@ -45,6 +45,15 @@ void TaskScavenge::AddUnit(UnitInfo& unit) {
     Task_RemindMoveFinished(&unit);
 }
 
+// whether the bulldozer can clear the rubble and may take it: no task of the team has it yet and no other unit is on it
+bool TaskScavenge::IsFree(UnitInfo& bulldozer, UnitInfo& rubble) {
+    const Point site = TaskRemoveRubble::GetClearingSite(bulldozer, rubble);
+    const bool is_on_site = bulldozer.grid_x == site.x && bulldozer.grid_y == site.y;
+
+    return (is_on_site || Access_IsAccessible(BULLDOZR, m_team, site.x, site.y, AccessModifier_SameClassBlocks)) &&
+           TaskRemoveRubble::IsClearable(bulldozer, rubble) && !TaskRemoveRubble::FindTask(rubble, m_team);
+}
+
 void TaskScavenge::BeginTurn() {
     if (units.GetCount() == 0 && !wait_for_unit) {
         SmartPointer<UnitInfo> dummy_unit(new (std::nothrow) UnitInfo(BULLDOZR, m_team, UnitInfo::NO_ID));
@@ -52,8 +61,7 @@ void TaskScavenge::BeginTurn() {
         for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End();
              it != it_end; ++it) {
             if ((*it).IsVisibleToTeam(m_team) && ((*it).GetUnitType() == SMLRUBLE || (*it).GetUnitType() == LRGRUBLE) &&
-                !Ai_IsDangerousLocation(&*dummy_unit, Point((*it).grid_x, (*it).grid_y),
-                                        CAUTION_LEVEL_AVOID_ALL_DAMAGE)) {
+                IsFree(*dummy_unit, *it)) {
                 SmartPointer<TaskObtainUnits> obtain_task(new (std::nothrow)
                                                               TaskObtainUnits(this, Point((*it).grid_x, (*it).grid_y)));
                 obtain_task->AddUnit(BULLDOZR);
@@ -98,7 +106,7 @@ bool TaskScavenge::Execute(UnitInfo& unit) {
             if ((*it).IsVisibleToTeam(m_team) && ((*it).GetUnitType() == SMLRUBLE || (*it).GetUnitType() == LRGRUBLE)) {
                 distance = Access_GetSquaredDistance(&unit, it->Get());
 
-                if ((!target || distance < minimum_distance) && TaskRemoveRubble::IsClearable(unit, *it)) {
+                if ((!target || distance < minimum_distance) && IsFree(unit, *it)) {
                     target = it->Get();
                     minimum_distance = distance;
                 }

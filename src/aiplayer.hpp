@@ -65,6 +65,9 @@ class AiPlayer {
     // the gold is kept for a scan upgrade only while the gold and this many turns of income pay for it
     static constexpr int32_t ScanSavingTurns{5};
 
+    // the turns for which the team leaves out rubble or a mine after a trip there was blocked
+    static constexpr int32_t BlockedClearingTurns{5};
+
     /* The last-seen cell of an enemy whose record the team forgot, and the surfaces around it not seen since.
      */
     struct LostContact {
@@ -72,6 +75,13 @@ class AiPlayer {
         uint16_t team;
         int32_t turn;
         uint32_t open_surfaces;
+    };
+
+    /* The place of rubble or a mine that a trip to clear it did not get to, and the turn of the trip.
+     */
+    struct BlockedClearing {
+        Point site;
+        int32_t turn;
     };
 
     uint16_t player_team;
@@ -127,6 +137,9 @@ class AiPlayer {
     // the cells that the team's builders get to, a map per builder type, made when the turn first asks for it
     std::vector<std::unique_ptr<ReachMap>> reach_maps;
 
+    // rubble and mines that a trip to clear them did not get to a short time ago
+    std::vector<BlockedClearing> blocked_clearings;
+
     // the type that builds each unit type by the game rules, asked once at the start of a game
     std::vector<ResourceID> builder_types;
 
@@ -163,6 +176,7 @@ class AiPlayer {
     void UpdatePriorityTasks();
     bool IsSpottedUnitDisproved(SpottedUnit& spotted_unit) const;
     void ForgetSpottedUnits();
+    void ForgetBlockedClearings();
     void InitSearch();
     void UpdateSearch();
     void AddLostContact(const SpottedUnit& record);
@@ -317,6 +331,15 @@ public:
     /* The cells that the team's units of the type get to, as the map was when the turn first asked for them.
      */
     const ReachMap& GetReachMap(ResourceID unit_type);
+
+    /* Notes that a trip to clear the rubble or mine on the site was blocked. The team leaves the site out for some
+     * turns.
+     */
+    void AddBlockedClearing(Point site);
+
+    /* Whether the team leaves out the rubble or mine on the site, as a trip there was blocked a short time ago.
+     */
+    bool IsClearingBlocked(Point site) const;
 
     /* The longest range among the armed mobile enemy units the team has spotted that can fire at a unit of the type.
      */

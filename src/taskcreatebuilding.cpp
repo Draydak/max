@@ -78,8 +78,8 @@ TaskCreateBuilding::TaskCreateBuilding(Task* task, uint16_t priority_, ResourceI
     builder_type = Builder_GetBuilderType(m_team, unit_type);
     needs_water_platforms = false;
     needs_bridges = false;
-    rubble_wait_site = Point(-1, -1);
-    rubble_wait_turn = 0;
+    clearing_wait_site = Point(-1, -1);
+    clearing_wait_turn = 0;
     site_lost_turn = -1;
     op_state = CREATE_BUILDING_STATE_INITIALIZING;
 
@@ -103,8 +103,8 @@ TaskCreateBuilding::TaskCreateBuilding(UnitInfo* unit_, TaskManageBuildings* man
     builder_type = Builder_GetBuilderType(m_team, unit_type);
     needs_water_platforms = false;
     needs_bridges = false;
-    rubble_wait_site = Point(-1, -1);
-    rubble_wait_turn = 0;
+    clearing_wait_site = Point(-1, -1);
+    clearing_wait_turn = 0;
     site_lost_turn = -1;
     manager = manager_;
 }
@@ -416,13 +416,34 @@ void TaskCreateBuilding::Finish() {
     TaskManager.RemoveTask(*this);
 }
 
+/* Keeps the builder for a turn when rubble or a mine on the site cannot be cleared now. After a turn of waiting the
+ * task looks for another site, and the search leaves such rubble and mines out.
+ */
+void TaskCreateBuilding::WaitForClearing(const UnitInfo& obstacle) {
+    if (clearing_wait_site != site) {
+        clearing_wait_site = site;
+        clearing_wait_turn = GameManager_TurnCounter;
+    }
+
+    const bool is_wait_over = GameManager_TurnCounter > clearing_wait_turn;
+
+    AILOG(log, "{} at [{},{}] {}.", ResourceManager_GetUnit(obstacle.GetUnitType()).GetSingularName().data(),
+          obstacle.grid_x + 1, obstacle.grid_y + 1,
+          is_wait_over ? "still cannot be cleared, looking for another site"
+                       : "cannot be cleared now, waiting for the next turn");
+
+    op_state = is_wait_over ? CREATE_BUILDING_STATE_SITE_BLOCKED : CREATE_BUILDING_STATE_WAITING_FOR_SITE;
+}
+
 /* Asks for the removal of the team's mines on the site, unless the type is built over them. True while the site waits
- * for the removal.
+ * for the removal or for a mine that cannot be lifted now.
  */
 bool TaskCreateBuilding::RequestMineRemoval() {
     bool result = false;
 
     if (!GetSitePreparation() && !Access_IsBuiltOverObstacles(unit_type)) {
+        std::vector<UnitInfo*> mines;
+        UnitInfo* blocked_mine = nullptr;
         Rect bounds;
 
         GetBounds(&bounds);
@@ -444,17 +465,28 @@ bool TaskCreateBuilding::RequestMineRemoval() {
                 }
 
                 if (unit) {
-                    SmartPointer<Task> remove_mines_task(new (std::nothrow) TaskRemoveMines(this, unit.Get()));
+                    mines.push_back(unit.Get());
 
-                    tasks.PushBack(*remove_mines_task);
-                    TaskManager.AppendTask(*remove_mines_task);
-
-                    result = true;
+                    if (AiPlayer_Teams[m_team].IsClearingBlocked(Point(x, y))) {
+                        blocked_mine = unit.Get();
+                    }
                 }
             }
         }
 
-        if (result) {
+        result = !mines.empty();
+
+        if (blocked_mine) {
+            WaitForClearing(*blocked_mine);
+
+        } else if (result) {
+            for (UnitInfo* const mine : mines) {
+                SmartPointer<Task> remove_mines_task(new (std::nothrow) TaskRemoveMines(this, mine));
+
+                tasks.PushBack(*remove_mines_task);
+                TaskManager.AppendTask(*remove_mines_task);
+            }
+
             op_state = CREATE_BUILDING_STATE_WAITING_FOR_REMOVAL;
 
             ReleaseBuilder();
@@ -464,8 +496,9 @@ bool TaskCreateBuilding::RequestMineRemoval() {
     return result;
 }
 
-/* Asks for the removal of the rubble on the site, unless the type is built over it. True while the site waits for the
- * removal or for rubble that cannot be cleared now.
+/* Asks for the removal of the rubble on the site, unless the type is built over it. Rubble has one task that clears
+ * it: the site takes over the one of the scavenging and waits for the one of another site. True while the site waits
+ * for the removal or for rubble that cannot be cleared now.
  */
 bool TaskCreateBuilding::RequestRubbleRemoval() {
     if (!GetSitePreparation() && !Access_IsBuiltOverObstacles(unit_type)) {
@@ -489,37 +522,38 @@ bool TaskCreateBuilding::RequestRubbleRemoval() {
                 }
 
                 if (unit) {
+                    SmartPointer<Task> remove_rubble_task(TaskRemoveRubble::FindTask(*unit, m_team));
                     SmartPointer<UnitInfo> bulldozer(new (std::nothrow) UnitInfo(BULLDOZR, m_team, UnitInfo::NO_ID));
 
-                    // a bulldozer gives up at once on rubble it cannot clear now, and the request would only repeat
-                    if (!TaskRemoveRubble::IsClearable(*bulldozer, *unit)) {
-                        if (rubble_wait_site != site) {
-                            rubble_wait_site = site;
-                            rubble_wait_turn = GameManager_TurnCounter;
-                        }
+                    if (remove_rubble_task && remove_rubble_task->GetParent() &&
+                        remove_rubble_task->GetParent()->GetType() == TaskType_TaskScavenge) {
+                        AILOG(log, "Rubble at [{},{}] is being scavenged, waiting for that.", x + 1, y + 1);
 
-                        // after a turn of waiting the site search leaves such rubble out
-                        if (GameManager_TurnCounter > rubble_wait_turn) {
-                            AILOG(log, "Rubble at [{},{}] still cannot be cleared, looking for another site.", x + 1,
-                                  y + 1);
+                        remove_rubble_task->SetParent(this);
+                        remove_rubble_task->SetPriority(TASK_PRIORITY_REMOVE_RUBBLE);
 
-                            op_state = CREATE_BUILDING_STATE_SITE_BLOCKED;
+                    } else if (remove_rubble_task) {
+                        AILOG(log, "Rubble at [{},{}] is being cleared for another site, waiting for the next turn.",
+                              x + 1, y + 1);
 
-                        } else {
-                            AILOG(log, "Rubble at [{},{}] cannot be cleared now, waiting for the next turn.", x + 1,
-                                  y + 1);
+                        op_state = CREATE_BUILDING_STATE_WAITING_FOR_SITE;
 
-                            op_state = CREATE_BUILDING_STATE_WAITING_FOR_SITE;
-                        }
+                        return true;
+
+                    } else if (TaskRemoveRubble::IsClearable(*bulldozer, *unit)) {
+                        remove_rubble_task =
+                            new (std::nothrow) TaskRemoveRubble(this, unit.Get(), TASK_PRIORITY_REMOVE_RUBBLE);
+
+                        TaskManager.AppendTask(*remove_rubble_task);
+
+                    } else {
+                        // a bulldozer gives up at once on rubble it cannot clear now, and the request would only repeat
+                        WaitForClearing(*unit);
 
                         return true;
                     }
 
-                    SmartPointer<Task> remove_rubble_task(
-                        new (std::nothrow) TaskRemoveRubble(this, unit.Get(), TASK_PRIORITY_REMOVE_RUBBLE));
-
                     tasks.PushBack(*remove_rubble_task);
-                    TaskManager.AppendTask(*remove_rubble_task);
 
                     op_state = CREATE_BUILDING_STATE_WAITING_FOR_REMOVAL;
 

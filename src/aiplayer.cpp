@@ -1926,6 +1926,7 @@ void AiPlayer::BeginTurn() {
 
         transport_orders.Clear();
         reach_maps.clear();
+        ForgetBlockedClearings();
 
         ForgetSpottedUnits();
 
@@ -2626,6 +2627,7 @@ void AiPlayer::Init(uint16_t team) {
     searched_teams = 0;
     kill_zones.Reset();
     reach_maps.clear();
+    blocked_clearings.clear();
     air_force.Clear();
     ground_forces.Clear();
 
@@ -3386,6 +3388,43 @@ const ReachMap& AiPlayer::GetReachMap(ResourceID unit_type) {
     }
 
     return *result;
+}
+
+void AiPlayer::AddBlockedClearing(Point site) {
+    BlockedClearing* blocked_clearing = nullptr;
+
+    for (BlockedClearing& entry : blocked_clearings) {
+        if (entry.site == site) {
+            blocked_clearing = &entry;
+        }
+    }
+
+    if (blocked_clearing) {
+        blocked_clearing->turn = GameManager_TurnCounter;
+
+    } else {
+        blocked_clearings.push_back({site, GameManager_TurnCounter});
+    }
+}
+
+bool AiPlayer::IsClearingBlocked(Point site) const {
+    bool result = false;
+
+    for (const BlockedClearing& entry : blocked_clearings) {
+        if (entry.site == site) {
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+void AiPlayer::ForgetBlockedClearings() {
+    for (size_t index = blocked_clearings.size(); index > 0; --index) {
+        if (blocked_clearings[index - 1].turn + BlockedClearingTurns <= GameManager_TurnCounter) {
+            blocked_clearings.erase(blocked_clearings.begin() + (index - 1));
+        }
+    }
 }
 
 void AiPlayer::UnitLost(UnitInfo* unit) {

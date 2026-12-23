@@ -28,6 +28,8 @@ class TaskScavenge : public Task {
     SmartList<UnitInfo> units;
     bool wait_for_unit;
 
+    bool IsFree(UnitInfo& bulldozer, UnitInfo& rubble);
+
 public:
     TaskScavenge(uint16_t team);
     ~TaskScavenge();
