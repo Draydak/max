@@ -327,7 +327,11 @@ void ProcessNodeCpu(const cgltf_node* node, const float* parent_mat,
                     cpu_prim.emissive_factor[1] = 1.0f;
                     cpu_prim.emissive_factor[2] = 1.0f;
                 }
-                cpu_prim.is_transparent = (prim.material->alpha_mode == cgltf_alpha_mode_blend);
+                bool is_blend = (prim.material->alpha_mode == cgltf_alpha_mode_blend);
+                if (is_blend && prim.material->name && std::strcmp(prim.material->name, "PowerGen") == 0) {
+                    is_blend = (cpu_prim.node_name == "Dome");
+                }
+                cpu_prim.is_transparent = is_blend;
             }
 
             out_cpu.primitives.push_back(std::move(cpu_prim));

@@ -57,3 +57,6 @@ cmake/version.cmake
 
 # IDE
 .vscode/**
+
+# Local Planning Notes
+3D_ROADMAP.md

@@ -100,7 +100,7 @@ float4 main(PSInput input) : SV_Target {
     float G = Gv * Gl;
 
     float3 F0 = lerp(float3(0.04f, 0.04f, 0.04f), albedo, metallic);
-    float3 F = F0 + (1.0f - F0) * pow(1.0f - vdoth, 5.0f);
+    float3 F = F0 + (1.0f - F0) * pow(max(1.0f - vdoth, 1e-4f), 5.0f);
 
     float3 spec = min((D * G * F) / (4.0f * ndotv * ndotl + 1e-4f), float3(1.5f, 1.5f, 1.5f));
     float3 kD = (1.0f - F) * (1.0f - metallic);
@@ -113,14 +113,26 @@ float4 main(PSInput input) : SV_Target {
     float fill_ndotl = saturate(dot(n, fill_dir));
     float3 fill = kD * albedo * (fill_ndotl * 0.35f);
 
-    // Hemisphere ambient + sky/ground IBL reflection
+    // Hemisphere ambient + 3-band Sky / Horizon / Ground IBL reflection
     float3 r = reflect(-v, n);
-    float sky_t = 0.5f + 0.5f * r.y;
-    float3 env_color = lerp(float3(0.30f, 0.33f, 0.38f), float3(0.70f, 0.78f, 0.90f), sky_t);
-    float3 F_env = F0 + (max(1.0f - roughness, F0) - F0) * pow(1.0f - ndotv, 5.0f);
+    float horizon_sharpness = lerp(6.0f, 1.4f, roughness);
+    float up_factor = saturate(r.y * horizon_sharpness);
+    float down_factor = saturate(-r.y * horizon_sharpness);
+    float3 sky_zenith = float3(0.36f, 0.54f, 0.80f);
+    float3 sky_horizon = float3(0.76f, 0.81f, 0.88f);
+    float3 ground_col = float3(0.20f, 0.21f, 0.24f);
+    float3 env_color = sky_horizon;
+    env_color = lerp(env_color, sky_zenith, up_factor);
+    env_color = lerp(env_color, ground_col, down_factor);
+
+    // Subtle sun glint lobe in reflection direction for metallic surfaces
+    float sun_lobe = pow(max(dot(r, l), 1e-4f), lerp(48.0f, 6.0f, roughness));
+    env_color += float3(1.15f, 1.10f, 0.98f) * sun_lobe * (1.0f - roughness) * (0.25f + 0.75f * shadow);
+
+    float3 F_env = F0 + (max(1.0f - roughness, F0) - F0) * pow(max(1.0f - ndotv, 1e-4f), 5.0f);
     float hemi = 0.5f + 0.5f * n.y;
-    float3 ambient_diff = lerp(float3(0.32f, 0.34f, 0.40f), float3(0.62f, 0.66f, 0.74f), hemi) * albedo * (1.0f - metallic * 0.65f);
-    float3 ambient_spec = env_color * F_env * lerp(0.95f, 0.45f, roughness);
+    float3 ambient_diff = lerp(float3(0.30f, 0.32f, 0.38f), float3(0.62f, 0.67f, 0.76f), hemi) * albedo * (1.0f - metallic * 0.65f);
+    float3 ambient_spec = env_color * F_env * lerp(1.05f, 0.40f, roughness);
 
     float3 emissive = emissiveTex.Sample(emissiveSamp, input.uv).rgb * emissive_factor.rgb;
 
