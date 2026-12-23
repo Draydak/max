@@ -3519,7 +3519,7 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
 
     // an engaged or disabled unit keeps its cell and its order, the mover has to treat it as a blocker
     if ((orders == ORDER_AWAIT || orders == ORDER_MOVE) && !UnitsManager_IsEngaged(this) && !IsDisabled()) {
-        if (speed > 0 || UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
+        if (speed > 0) {
             if (this->grid_x != grid_x || this->grid_y != grid_y) {
                 int32_t backup_grid_x = this->grid_x;
                 int32_t backup_grid_y = this->grid_y;
@@ -3614,10 +3614,6 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
                 }
 
                 if (best_cost) {
-                    if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
-                        speed += (best_cost + 3) / 4;
-                    }
-
                     Redraw();
                     RemoveInTransitUnitFromMapHash();
 
