@@ -51,6 +51,7 @@
 #include "sound_manager.hpp"
 #include "survey.hpp"
 #include "task.hpp"
+#include "task_manager.hpp"
 #include "teamunits.hpp"
 #include "threatmodel.hpp"
 #include "unitevents.hpp"
@@ -2120,6 +2121,8 @@ void UnitsManager_ProcessOrders() {
     }
 
     UnitEvent_UnitEvents.Clear();
+
+    TaskManager.ReleaseDeferredReminders();
 
     UnitsManager_ResetBobState = UnitsManager_BobEffectQuota;
 }

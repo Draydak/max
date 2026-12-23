@@ -64,7 +64,7 @@ class TaskManager {
     SmartList<TaskObtainUnits> unit_requests;
     SmartList<Reminder> normal_reminders;
     SmartList<Reminder> priority_reminders;
-    // reminders that wait for the next ExecuteReminders() call
+    // reminders that wait for the next round of unit orders
     SmartList<Reminder> deferred_reminders;
     // units whose reaction check waits until they can act
     SmartList<UnitInfo> units_awaiting_reaction;
@@ -200,9 +200,14 @@ public:
      */
     void AppendReminder(Reminder* reminder, bool priority = false);
 
-    /* Schedules a reminder for the next ExecuteReminders() call, for a task that waits for units to move.
+    /* Schedules a reminder for after the next round of unit orders, for a task that waits for units to move.
      */
     void AppendDeferredReminder(Reminder* reminder);
+
+    /* Queues the reminders that waited for a round of unit orders. An open window runs reminders but no unit
+     * orders, so they wait until it closes.
+     */
+    void ReleaseDeferredReminders();
 
     /**
      * \brief Executes pending task callbacks (reminders) in priority order.

@@ -1198,7 +1198,7 @@ void TaskMove::MoveAirUnit() {
                                     (*it).GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
                                     AILOG_LOG(log, "Blocker is moving.");
 
-                                    // the blocker moves only after the reminders, so check again in the next call
+                                    // the blocker moves with the next round of unit orders, so check again then
                                     RemindTurnEndDeferred();
 
                                     return;
