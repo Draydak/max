@@ -52,6 +52,10 @@ class TaskManageBuildings : public Task {
      */
     static constexpr int32_t FreeCapacity{0};
 
+    /* The most that a mining station mines in a turn, all cargo types together, before the team's mining factor.
+     */
+    static constexpr int32_t StationCapacity{16};
+
     /* A complex's stock and storage capacity, and per turn what its buildings use and what its mining stations yield
      * by the team's mining factor.
      */
@@ -79,12 +83,24 @@ class TaskManageBuildings : public Task {
     SmartList<TaskCreateBuilding> tasks;
     Cargo cargo_demand;
     int32_t mining_turn{-1};
+    // the raw materials per turn that the mining stations lack for a further factory
+    int32_t factory_demand{0};
 
     struct Block {
         int8_t d1;
         int8_t d2;
         int8_t d3;
         int8_t d4;
+    };
+
+    /* The work that waits for the factories of a type: the orders without a factory, the build turns of these orders
+     * and of the builds under way, and the factories that share them, standing or coming.
+     */
+    struct FactoryWork {
+        ResourceID factory_type;
+        int32_t orders;
+        int32_t turns;
+        int32_t factories;
     };
 
     /* A repair shop of the team, built or planned.
@@ -161,6 +177,12 @@ class TaskManageBuildings : public Task {
     bool IsSupremeTeam(uint16_t team);
     int32_t GetHighestGreenHouseCount(uint16_t team);
     bool CreateBuildings(int32_t building_demand, ResourceID unit_type, uint16_t task_priority);
+    static FactoryWork& GetFactoryWork(std::vector<FactoryWork>& works, ResourceID factory_type);
+    static bool HasMoreWork(const FactoryWork& work, const FactoryWork& other);
+    void FindFactoryWork(std::vector<FactoryWork>& works);
+    void DropFactoryProjects(const std::vector<FactoryWork>& works);
+    bool RaiseProject(ResourceID unit_type, uint16_t task_priority);
+    bool PlanFactories();
     bool PlanNextBuildJob();
     static void UpdateCargoDemand(int16_t* limit, int16_t* material, int32_t max_mining);
     ComplexEconomy GetComplexEconomy(Complex* complex);
@@ -239,6 +261,11 @@ public:
     bool ChangeSite(TaskCreateBuilding* task, Point& site);
     void BuildBridge(Point site, Task* task);
     bool CreateBuilding(ResourceID unit_type, Task* task, uint16_t task_priority);
+
+    /* Whether the manager plans the factories for the unit orders that wait: once the team has its first Light and
+     * Heavy Vehicle Plant, standing or under construction. Before that each order asks for its own.
+     */
+    bool PlansFactories();
 
     bool ReconnectBuildings();
 

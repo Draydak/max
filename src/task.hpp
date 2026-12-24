@@ -129,6 +129,7 @@ enum : uint16_t {
     TASK_PRIORITY_BUILDING_RADAR = 0x0D00,        // radar construction
     TASK_PRIORITY_BUILDING_MEDIUM = 0x0E00,       // replacement mining station
     TASK_PRIORITY_ESCORT = 0x0F00,                // unit escort and protection
+    TASK_PRIORITY_BUILDING_FACTORY = 0x0F80,      // further factory for the unit orders that wait
     TASK_PRIORITY_ATTACK_MOBILE = 0x1000,         // attack escalated against mobile threats; also the fallback tier
                                                   // of a parentless TaskMove
 
@@ -138,7 +139,7 @@ enum : uint16_t {
     // 0x1300 plays two roles; both names denote the same tier
     TASK_PRIORITY_BUILDING_HEAVY_PLANT = 0x1300,   // tier: first land/air/ship factory and training hall
     TASK_PRIORITY_LAND_ACCESS_THRESHOLD = 0x1300,  // threshold: requests at least this urgent waive the land-access
-                                                   // siting constraint
+                                                   // siting constraint, further factories excepted
 
     TASK_PRIORITY_BUILDING_REPAIR_SHOP = 0x1400,    // repair shop (DEPOT, HANGAR, DOCK) construction
     TASK_PRIORITY_BUILDING_UPGRADES = 0x1500,       // research facility construction

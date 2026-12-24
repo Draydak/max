@@ -265,10 +265,11 @@ bool TaskManageBuildings_IsRepairShop(ResourceID unit_type) {
 }
 
 /* The buildings whose units come and go over land: the land factories, the training hall and the repair shops of land
- * units and of landed aircraft. A request at the land access threshold or more urgent takes any site.
+ * units and of landed aircraft. A request at the land access threshold or more urgent takes any site, except for a
+ * further factory.
  */
 bool TaskManageBuildings_NeedsLandAccess(ResourceID unit_type, uint16_t task_priority) {
-    return task_priority > TASK_PRIORITY_LAND_ACCESS_THRESHOLD &&
+    return (task_priority > TASK_PRIORITY_LAND_ACCESS_THRESHOLD || task_priority == TASK_PRIORITY_BUILDING_FACTORY) &&
            (unit_type == LIGHTPLT || unit_type == LANDPLT || unit_type == DEPOT || unit_type == TRAINHAL ||
             unit_type == LANDPAD || unit_type == BARRACKS);
 }
@@ -2208,6 +2209,191 @@ bool TaskManageBuildings::CreateBuildings(int32_t building_demand, ResourceID un
     return false;
 }
 
+/* The entry of the factory type in the list, a new one if it has none.
+ */
+TaskManageBuildings::FactoryWork& TaskManageBuildings::GetFactoryWork(std::vector<FactoryWork>& works,
+                                                                      ResourceID factory_type) {
+    size_t index = 0;
+
+    while (index < works.size() && works[index].factory_type != factory_type) {
+        ++index;
+    }
+
+    if (index == works.size()) {
+        works.push_back({factory_type, 0, 0, 0});
+    }
+
+    return works[index];
+}
+
+/* Whether more turns of work wait for each factory of the first type.
+ */
+bool TaskManageBuildings::HasMoreWork(const FactoryWork& work, const FactoryWork& other) {
+    const int32_t turns = work.turns * std::max(other.factories, 1);
+    const int32_t other_turns = other.turns * std::max(work.factories, 1);
+
+    return turns != other_turns ? turns > other_turns : work.factory_type < other.factory_type;
+}
+
+/* Finds the work that waits for each factory type, the most per factory first. An order that several types can start
+ * counts for the first of them that the team has, or for its first choice while the team has none.
+ */
+void TaskManageBuildings::FindFactoryWork(std::vector<FactoryWork>& works) {
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskCreateUnit) {
+            TaskCreateUnit* const order = dynamic_cast<TaskCreateUnit*>(it->Get());
+            UnitInfo* const factory = order->GetBuilder();
+
+            if (factory) {
+                GetFactoryWork(works, factory->GetUnitType()).turns += factory->build_time;
+
+            } else if (order->GetBuilderType() != INVALID_ID && order->IsNeeded()) {
+                const std::vector<ResourceID>& factory_types = order->GetFactoryTypes();
+                size_t index = 0;
+
+                while (index < factory_types.size() && !TaskManager.HasFactory(m_team, {factory_types[index]})) {
+                    ++index;
+                }
+
+                FactoryWork& work = GetFactoryWork(works, factory_types[index < factory_types.size() ? index : 0]);
+
+                ++work.orders;
+                work.turns += BuildMenu_GetTurnsToBuild(order->GetUnitType(), m_team);
+            }
+        }
+    }
+
+    for (FactoryWork& work : works) {
+        work.factories = GetUnitCount(work.factory_type, TASK_PRIORITY_BUILDING_FACTORY);
+    }
+
+    std::sort(works.begin(), works.end(), HasMoreWork);
+}
+
+/* Ends the projects for further factories that no builder has taken yet and whose type no order waits for any more.
+ */
+void TaskManageBuildings::DropFactoryProjects(const std::vector<FactoryWork>& works) {
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if ((*it).GetParent() == this && (*it).GetPriority() == TASK_PRIORITY_BUILDING_FACTORY &&
+            !(*it).IsActivelyBuilding() && !(*it).GetBuilder() &&
+            TaskManager.HasFactory(m_team, {(*it).GetUnitType()})) {
+            bool is_wanted = false;
+
+            for (const FactoryWork& work : works) {
+                is_wanted = is_wanted || (work.factory_type == (*it).GetUnitType() && work.orders > 0);
+            }
+
+            if (!is_wanted) {
+                AILOG(log, "Manager: no order waits for the {}.", (*it).WriteStatusLog());
+
+                (*it).RemoveSelf();
+            }
+        }
+    }
+}
+
+/* Raises a project for a building of the type that ranks below the priority to it. False if there is none.
+ */
+bool TaskManageBuildings::RaiseProject(ResourceID unit_type, uint16_t task_priority) {
+    bool result = false;
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && !result; ++it) {
+        if ((*it).GetUnitType() == unit_type && !(*it).IsActivelyBuilding() &&
+            (*it).ComparePriority(task_priority) > 0) {
+            AILOG(log, "Manager: {}, priority {:#x} to {:#x}.", (*it).WriteStatusLog(), (*it).GetPriority(),
+                  task_priority);
+
+            (*it).Prioritize(task_priority);
+
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+bool TaskManageBuildings::PlansFactories() {
+    return GetUnitCount(LIGHTPLT, 0x00) > 0 && GetUnitCount(LANDPLT, 0x00) > 0;
+}
+
+/* Plans a further factory of the type that the most work waits for, while this work, shared by the factories of the
+ * type, takes longer than a further one takes to build. Without a site for one of that type the next type gets its
+ * turn. All factories, standing or coming, use at 1x at most three quarters of the raw materials that the mining
+ * stations can yield, and what they lack for a further one goes into the mining needs. No further one is planned while
+ * more of them wait for a builder than half the number of builders that the team has.
+ */
+bool TaskManageBuildings::PlanFactories() {
+    std::vector<FactoryWork> works;
+    int32_t raw_yield = 0;
+    int32_t raw_use = 0;
+    int32_t open_projects = 0;
+    bool result = false;
+
+    factory_demand = 0;
+
+    FindFactoryWork(works);
+    DropFactoryProjects(works);
+
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+        raw_use += Cargo_GetRawConsumptionRate((*it).GetUnitType(), 1);
+
+        if ((*it).GetUnitType() == MININGST) {
+            raw_yield += std::min<int32_t>((*it).raw_mining_max, StationCapacity) * Cargo_GetMiningFactor(m_team) / 4;
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        const int32_t raw_rate = Cargo_GetRawConsumptionRate((*it).GetUnitType(), 1);
+
+        if (raw_rate > 0 &&
+            ((*it).IsActivelyBuilding() || (*it).ComparePriority(TASK_PRIORITY_BUILDING_FACTORY) <= 0)) {
+            raw_use += raw_rate;
+
+            if (!(*it).GetBuilder()) {
+                ++open_projects;
+            }
+        }
+    }
+
+    for (const FactoryWork& work : works) {
+        const ResourceID builder_type = AiPlayer_Teams[m_team].GetBuilderType(work.factory_type);
+        const int32_t turns_to_build = BuildMenu_GetTurnsToBuild(work.factory_type, m_team);
+        const int32_t turns = work.turns / std::max(work.factories, 1);
+        const int32_t raw_rate = Cargo_GetRawConsumptionRate(work.factory_type, 1);
+        int32_t builders = 0;
+
+        for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
+             it != it_end; ++it) {
+            if ((*it).team == m_team && (*it).GetUnitType() == builder_type) {
+                ++builders;
+            }
+        }
+
+        if (work.orders > 0) {
+            AILOG(log,
+                  "Manager: {} orders wait for {} {}, {} turns of work each, {} to build one. All use {} of {} raw "
+                  "materials, {} projects wait for one of {} builders.",
+                  work.orders, work.factories, ResourceManager_GetUnit(work.factory_type).GetPluralName().data(), turns,
+                  turns_to_build, raw_use, raw_yield, open_projects, builders);
+        }
+
+        if (!result && work.orders > 0 && (work.factories == 0 || turns > turns_to_build) &&
+            open_projects <= builders / 2) {
+            const int32_t raw_shortage = ((raw_use + raw_rate) * 4 + 2) / 3 - raw_yield;
+
+            if (raw_shortage > 0) {
+                factory_demand = std::max(factory_demand, raw_shortage);
+
+            } else {
+                result = RaiseProject(work.factory_type, TASK_PRIORITY_BUILDING_FACTORY) ||
+                         CreateBuilding(work.factory_type, this, TASK_PRIORITY_BUILDING_FACTORY);
+            }
+        }
+    }
+
+    return result;
+}
+
 bool TaskManageBuildings::PlanNextBuildJob() {
     bool result;
 
@@ -2228,6 +2414,10 @@ bool TaskManageBuildings::PlanNextBuildJob() {
             int32_t unit_count_trainhall = GetUnitCount(TRAINHAL, 0x00);
             int32_t total_unit_count = unit_count_lightplant + unit_count_landplant + unit_count_airplant +
                                        unit_count_shipyard + unit_count_trainhall;
+
+            if (PlansFactories() && PlanFactories()) {
+                return true;
+            }
 
             if (unit_count_lightplant > 0 && unit_count_landplant > 0) {
                 if (!GetUnitCount(AIRPLT, TASK_PRIORITY_BUILDING_HEAVY_PLANT) &&
@@ -2753,6 +2943,11 @@ void TaskManageBuildings::UpdateMiningNeeds() {
             UpdateCargoDemand(&capacity_limit, &cargo_demand.raw, (*it).raw_mining_max);
             UpdateCargoDemand(&capacity_limit, &cargo_demand.gold, (*it).gold_mining_max);
         }
+    }
+
+    // the factories count the full yield of the mining stations that stand, only further ones help
+    if (factory_demand > 0) {
+        cargo_demand.raw = static_cast<int16_t>(std::min<int32_t>(cargo_demand.raw, -factory_demand));
     }
 
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {

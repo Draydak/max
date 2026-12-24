@@ -88,7 +88,12 @@ TaskManager::TaskManager() : reminder_counter(0) {
 
 TaskManager::~TaskManager() {}
 
+/* Whether the team needs one more of the type for the requests of the priority and those ranked before, none while one
+ * of the type has no task. A further Constructor is needed while more requests wait for one than are on order. Any
+ * other type is ordered one at a time, and only while at least as many requests wait as the team has of it.
+ */
 bool TaskManager::IsUnitNeeded(ResourceID unit_type, uint16_t team, uint16_t task_priority) {
+    int32_t ordered_count = 0;
     bool result;
 
     AILOG(log, "Task: should build {}?", ResourceManager_GetUnit(unit_type).GetSingularName().data());
@@ -131,15 +136,19 @@ bool TaskManager::IsUnitNeeded(ResourceID unit_type, uint16_t team, uint16_t tas
                     TaskCreate* create_task = dynamic_cast<TaskCreate*>(it->Get());
 
                     if (create_task->GetUnitType() == unit_type) {
-                        if (create_task->IsActivelyBuilding() ||
-                            create_task->ComparePriority(task_priority + TASK_PRIORITY_OFFSET_CENSUS_SLACK) <= 0) {
+                        if (unit_type == CONSTRCT) {
+                            ++ordered_count;
+
+                        } else if (create_task->IsActivelyBuilding() ||
+                                   create_task->ComparePriority(task_priority + TASK_PRIORITY_OFFSET_CENSUS_SLACK) <=
+                                       0) {
                             return false;
                         }
                     }
                 }
             }
 
-            if (requested_count >= available_count) {
+            if (unit_type == CONSTRCT ? requested_count > ordered_count : requested_count >= available_count) {
                 if (available_count <= 0) {
                     result = true;
 

@@ -29,6 +29,7 @@
 #include "task_manager.hpp"
 #include "taskcreatebuilding.hpp"
 #include "taskcreateunit.hpp"
+#include "taskmanagebuildings.hpp"
 #include "taskstealthoperation.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -375,7 +376,7 @@ bool TaskObtainUnits::IsEndTurnNeeded() {
 }
 
 /* Asks for one more building of the type. An order asks for the first of its factory types, but not while the team
- * lacks that type and has another that can start the order.
+ * lacks that type and has another that can start the order, and not once the building manager plans the factories.
  */
 void TaskObtainUnits::RequestBuilding(ResourceID unit_type) {
     TaskCreateUnit* const order = GetOrder();
@@ -386,7 +387,10 @@ void TaskObtainUnits::RequestBuilding(ResourceID unit_type) {
 
         building_type = factory_types.front();
 
-        if (!TaskManager.HasFactory(m_team, {building_type}) && TaskManager.HasFactory(m_team, factory_types)) {
+        if (dynamic_cast<TaskManageBuildings*>(AiPlayer_Teams[m_team].FindManager(point))->PlansFactories()) {
+            building_type = INVALID_ID;
+
+        } else if (!TaskManager.HasFactory(m_team, {building_type}) && TaskManager.HasFactory(m_team, factory_types)) {
             AILOG(log, "Obtain Unit: no {} is built for the {}, another factory of the team can start it.",
                   ResourceManager_GetUnit(building_type).GetSingularName().data(),
                   ResourceManager_GetUnit(order->GetUnitType()).GetSingularName().data());
