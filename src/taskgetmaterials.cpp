@@ -21,6 +21,7 @@
 
 #include "taskgetmaterials.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "access.hpp"
@@ -128,11 +129,17 @@ void TaskGetMaterials::EventCargoTransfer(UnitInfo& unit) {
     }
 }
 
+/* Orders what is needed from the source, and more as long as that leaves the source half of what it holds. A full
+ * complex fills the unit up.
+ */
 void TaskGetMaterials::DoTransfer() {
     AILOG(log, "Task Get Materials: DoTransfer.");
 
     if (source->GetOrder() != ORDER_TRANSFER) {
-        int32_t amount;
+        const int32_t demand = materials_needed - requestor->storage;
+        const int32_t room = requestor->GetBaseValues()->GetAttribute(ATTRIB_STORAGE) - requestor->storage;
+        int32_t stock = source->storage;
+        bool is_complex_full = false;
 
         if (source->flags & STATIONARY) {
             Cargo materials;
@@ -140,25 +147,11 @@ void TaskGetMaterials::DoTransfer() {
 
             source->GetComplex()->GetCargoInfo(materials, capacity);
 
-            if (materials.raw >= requestor->GetBaseValues()->GetAttribute(ATTRIB_STORAGE) * 2 ||
-                materials.raw == capacity.raw) {
-                amount = requestor->GetBaseValues()->GetAttribute(ATTRIB_STORAGE) - requestor->storage;
-
-            } else {
-                amount = materials_needed - requestor->storage;
-            }
-
-            if (amount > materials.raw) {
-                amount = materials.raw;
-            }
-
-        } else {
-            amount = materials_needed - requestor->storage;
-
-            if (amount > source->storage) {
-                amount = source->storage;
-            }
+            stock = materials.raw;
+            is_complex_full = materials.raw == capacity.raw;
         }
+
+        const int32_t amount = std::min(stock, is_complex_full ? room : std::max(demand, std::min(room, stock / 2)));
 
         // a refused source is let go, so that the task can choose another one
         if (amount > 0 &&
