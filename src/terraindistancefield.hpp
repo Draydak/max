@@ -40,6 +40,7 @@
 
 class TerrainDistanceField {
     static constexpr uint32_t DISTANCE_UNEVALUATED = INT32_MAX;
+    static constexpr uint32_t DISTANCE_UNREACHABLE = DISTANCE_UNEVALUATED - 1uL;
     static constexpr uint32_t TRAVERSABLE_BIT = DISTANCE_UNEVALUATED + 1uL;
     static constexpr uint32_t TRAVERSABLE_UNEVALUATED = (TRAVERSABLE_BIT | DISTANCE_UNEVALUATED);
 
