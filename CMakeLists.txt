@@ -29,11 +29,6 @@ set(CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 include(setup)
 
-# Ensure crash reporter works on 32 bit targets.
-if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-	add_compile_options(-fasynchronous-unwind-tables)
-endif()
-
 # Debug builds run long unattended AI games, -Og keeps them debuggable at a fraction of the -O0 cost.
 add_compile_options($<$<CONFIG:Debug>:-Og> $<$<CONFIG:Debug>:-ggdb>)
 
