@@ -3137,12 +3137,7 @@ void UnitInfo::UpdateProduction() {
 
         build_rate = std::min(static_cast<int32_t>(build_rate), maximum_build_rate);
 
-        if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_COMPUTER ||
-            ResourceManager_GetSettings()->GetNumericValue("opponent") < OPPONENT_TYPE_MASTER ||
-            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], *build_list[0])
-                    ->GetAttribute(ATTRIB_TURNS) > 1) {
-            storage -= Cargo_GetRawConsumptionRate(unit_type, build_rate);
-        }
+        storage -= Cargo_GetRawConsumptionRate(unit_type, build_rate);
     }
 
     if (unit_type == COMMTWR && IsPowered()) {
