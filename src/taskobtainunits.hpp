@@ -62,7 +62,8 @@ public:
 
     /* Whether the requester takes the unit now: an order takes a factory only when it can start its build there, and a
      * builder that gets to its site. A strike takes a submarine that gets to its target, and its orders a shipyard from
-     * which one gets there. The defense reserve takes a unit that one of its areas needs.
+     * which one gets there. The defense reserve takes a unit that one of its areas needs, and a task against an enemy
+     * unit one that it can send there, with ammunition for a salvo.
      */
     bool IsUnitTaken(UnitInfo& unit);
 
