@@ -864,10 +864,12 @@ void TaskStealthOperation::RequestUnits() {
 }
 
 bool TaskStealthOperation::MoveTo(UnitInfo& unit, Point site, uint16_t minimum_distance, uint8_t caution_level) {
+    const int32_t reserve =
+        (caution_level > CAUTION_LEVEL_NONE) ? TaskMove::GetSideStepReserve(&unit, Point(unit.grid_x, unit.grid_y)) : 0;
     bool result;
 
-    if (unit.speed == 0 || (caution_level > CAUTION_LEVEL_NONE && unit.speed <= TaskMove::GetSideStepReserve(&unit)) ||
-        blocked_units.Find(unit) != blocked_units.End() || Access_GetSquaredDistance(&unit, site) <= minimum_distance) {
+    if (!TaskMove::HasSpeedBeyond(&unit, reserve) || blocked_units.Find(unit) != blocked_units.End() ||
+        Access_GetSquaredDistance(&unit, site) <= minimum_distance) {
         result = false;
 
     } else {

@@ -106,13 +106,14 @@ class TaskMove : public Task {
      */
     GroundPath* CutAtTurnStop(GroundPath* path);
 
-    /* The side step reserve of the passenger: none for a move without caution, as a retreat, and none where the
-     * passenger stands in danger.
+    /* The side step reserve of the passenger where it stands: none for a move without caution, as a retreat, and none
+     * in danger.
      */
     int32_t GetPassengerReserve();
 
-    /* The path cut where the passenger keeps its side step reserve on a safe cell, null when it has no speed beyond
-     * the reserve. The waypoint follows the cut.
+    /* The path cut at the farthest cell of this turn that hides the passenger and leaves it its side step reserve,
+     * null when it has to stay for that. No cut where the walk ends out of hiding or where the stop is dangerous. The
+     * waypoint follows the cut.
      */
     GroundPath* CutAtSideStepReserve(GroundPath* path);
 
@@ -225,12 +226,17 @@ public:
      */
     static bool IsCarried(ResourceID unit_type);
 
-    /* The speed points that a stealth unit keeps at the end of its moves while it is hidden where it stands and no
-     * enemy team detects it, so that it can step aside once from a mover that runs into it: two, one for a unit of at
-     * most five speed points, and always less than its full speed. None for a carrier with passengers aboard, which
-     * takes them to their destinations at full speed.
+    /* The speed points that a stealth unit keeps when its move ends on the site, while the site hides it and no enemy
+     * team detects it, so that it can step aside once from a mover that runs into it and stays hidden: the price of a
+     * straight step on the ground of the site, or of a diagonal one where that is at most a third of its full speed.
+     * Never so many that it could not move at all, and none for a carrier with passengers aboard, which takes them to
+     * their destinations at full speed.
      */
-    static int32_t GetSideStepReserve(UnitInfo* unit);
+    static int32_t GetSideStepReserve(UnitInfo* unit, Point site);
+
+    /* Whether the unit has the speed for a step on the ground where it stands and keeps the reserve.
+     */
+    static bool HasSpeedBeyond(UnitInfo* unit, int32_t reserve);
 
     /* Cells that other units of the team, in the same layer as unit, are moving to.
      */

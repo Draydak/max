@@ -3636,6 +3636,11 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
                     UnitsManager_SetNewOrderInt(this, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
                                                 {.move_to = best_site, .path = &*ground_path});
 
+                    AILOG(log, "{} id {} steps aside from [{},{}] to [{},{}] for {} of its {} speed points{}.",
+                          ResourceManager_GetUnit(unit_type).GetSingularName().data(), GetId(), this->grid_x + 1,
+                          this->grid_y + 1, best_site.x + 1, best_site.y + 1, (best_cost + 3) / 4, speed,
+                          UnitInfo_IsStealthy(unit_type, best_site) ? "" : ", in sight");
+
                     result = true;
 
                 } else {
@@ -3649,6 +3654,12 @@ bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
 
     } else {
         result = false;
+    }
+
+    if (!result) {
+        AILOG(log, "{} id {} with {} speed points cannot step aside at [{},{}].",
+              ResourceManager_GetUnit(unit_type).GetSingularName().data(), GetId(), speed, this->grid_x + 1,
+              this->grid_y + 1);
     }
 
     return result;
