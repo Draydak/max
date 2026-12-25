@@ -138,7 +138,7 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
             uint8_t surface_type = Access_GetModifiedSurfaceType(grid_x, grid_y);
 
             if ((surface_type & SURFACE_TYPE_WATER) && (unit_flags & MOBILE_LAND_UNIT) && unit_type != SURVEYOR) {
-                result = 4 + 8;
+                result = Access_LandUnitWaterCost;
             }
 
             const auto units = Hash_MapHash[Point(grid_x, grid_y)];

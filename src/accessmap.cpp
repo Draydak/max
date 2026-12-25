@@ -167,7 +167,8 @@ static int32_t AccessMap_GetBridgeSurfaces(const UnitInfo* bridge) {
 }
 
 void AccessMap::ApplySurfaceBase(int32_t surface_types, uint8_t water_value, uint8_t land_value) {
-    const size_t key = (static_cast<size_t>(surface_types) & 0x0F) | ((water_value == 8) ? 0x10 : 0) |
+    const size_t key = (static_cast<size_t>(surface_types) & 0x0F) |
+                       ((water_value == Access_LandUnitWaterCost) ? 0x10 : 0) |
                        ((land_value == AccessMap_HiddenLandValue) ? 0x20 : 0);
 
     // A different world or a resized map invalidates every cached base.
@@ -434,7 +435,7 @@ void AccessMap::Init(UnitInfo* unit, uint8_t flags, int32_t caution_level, bool 
 
         } else {
             const uint8_t water_value =
-                ((surface_types & SURFACE_TYPE_LAND) && unit->GetUnitType() != SURVEYOR) ? 8 : 4;
+                ((surface_types & SURFACE_TYPE_LAND) && unit->GetUnitType() != SURVEYOR) ? Access_LandUnitWaterCost : 4;
 
             ApplySurfaceBase(surface_types, water_value, 4);
         }
