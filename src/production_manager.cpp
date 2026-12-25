@@ -52,6 +52,7 @@ class ProductionManager {
     bool show_messages;
     char buffer[800];
 
+    [[nodiscard]] bool IsMember(const UnitInfo* unit) const;
     void UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* generator_count, uint16_t* generator_active);
     void UpdatePowerConsumption(UnitInfo* unit);
     void ChangeProduction(const int32_t type, const int32_t amount);
@@ -101,7 +102,7 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if (this->complex == (*it).GetComplex()) {
+        if (IsMember(it->Get())) {
             Cargo cargo;
 
             cargo = Cargo_GetInventory(it->Get());
@@ -165,6 +166,13 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
 
 ProductionManager::~ProductionManager() {}
 
+/* Whether the building takes part in the complex's economy. A destroyed one stays in its complex until its explosion
+ * removes it, but it produces and consumes nothing more and takes no orders.
+ */
+bool ProductionManager::IsMember(const UnitInfo* const unit) const {
+    return complex == unit->GetComplex() && UnitsManager_IsLiving(unit);
+}
+
 void ProductionManager::UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* generator_count,
                                                    uint16_t* generator_active) {
     if (!unit->IsDisabled()) {
@@ -190,7 +198,7 @@ void ProductionManager::UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* gen
 }
 
 void ProductionManager::UpdatePowerConsumption(UnitInfo* unit) {
-    if (complex == unit->GetComplex() && Cargo_GetPowerConsumptionRate(unit->GetUnitType()) < 0) {
+    if (IsMember(unit) && Cargo_GetPowerConsumptionRate(unit->GetUnitType()) < 0) {
         if (unit->GetUnitType() == POWGEN) {
             UpdateUnitPowerConsumption(unit, &power_generator_count, &power_generator_active);
 
@@ -368,7 +376,7 @@ void ProductionManager::SatisfyPowerDemand(int32_t amount) {
 }
 
 void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
-    if (complex == unit->GetComplex() && Cargo_GetLifeConsumptionRate(unit->GetUnitType()) < 0 && !unit->IsDisabled() &&
+    if (IsMember(unit) && Cargo_GetLifeConsumptionRate(unit->GetUnitType()) < 0 && !unit->IsDisabled() &&
         !unit->IsSwitchedOn() && unit->GetOrderState() != ORDER_STATE_INIT &&
         CheckPowerNeed(Cargo_GetPowerConsumptionRate(unit->GetUnitType()))) {
         int32_t life_consumption_rate = Cargo_GetLifeConsumptionRate(unit->GetUnitType());
@@ -385,8 +393,7 @@ void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
 bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const bool forceful_shutoff) {
     bool result;
 
-    if (complex == unit->GetComplex() && !unit->IsSwitchedOff() && !unit->IsDisabled() &&
-        unit->GetOrder() != ORDER_IDLE) {
+    if (IsMember(unit) && !unit->IsSwitchedOff() && !unit->IsDisabled() && unit->GetOrder() != ORDER_IDLE) {
         Cargo production;
 
         production = Cargo_GetNetProduction(unit, true);
@@ -689,10 +696,9 @@ static bool ProductionManager_IsMoreUrgent(const SmartPointer<UnitInfo>& unit, c
 }
 
 bool ProductionManager::IsIndustryStoppable(UnitInfo* const unit, const bool mode) {
-    return complex == unit->GetComplex() && unit->GetOrder() == ORDER_BUILD &&
-           unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL && unit->GetOrderState() != ORDER_STATE_BUILD_ABORT &&
-           unit->GetOrderState() != ORDER_STATE_UNIT_READY && Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) > 0 &&
-           (mode || total.raw < 0);
+    return IsMember(unit) && unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL &&
+           unit->GetOrderState() != ORDER_STATE_BUILD_ABORT && unit->GetOrderState() != ORDER_STATE_UNIT_READY &&
+           Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) > 0 && (mode || total.raw < 0);
 }
 
 bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) {
@@ -759,8 +765,9 @@ bool ProductionManager::OptimizeMiningIndustry() {
     Cargo minimum_demand;
     bool result;
 
-    if (selected_unit && !selected_unit->IsSwitchedOff() && !selected_unit->IsDisabled() &&
-        selected_unit->GetOrder() != ORDER_IDLE && selected_unit->GetUnitType() == MININGST) {
+    if (selected_unit && IsMember(selected_unit.Get()) && !selected_unit->IsSwitchedOff() &&
+        !selected_unit->IsDisabled() && selected_unit->GetOrder() != ORDER_IDLE &&
+        selected_unit->GetUnitType() == MININGST) {
         mine = selected_unit;
 
         minimum_demand = Cargo_GetNetProduction(selected_unit.Get(), true);
@@ -768,7 +775,7 @@ bool ProductionManager::OptimizeMiningIndustry() {
     } else {
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if (complex == (*it).GetComplex() && !(*it).IsSwitchedOff() && !(*it).IsDisabled() &&
+            if (IsMember(it->Get()) && !(*it).IsSwitchedOff() && !(*it).IsDisabled() &&
                 (*it).GetOrder() != ORDER_IDLE && (*it).GetUnitType() == MININGST) {
                 Cargo demand = Cargo_GetNetProduction(it->Get(), true);
 
@@ -839,7 +846,7 @@ bool ProductionManager_UpdateIndustryOrders(const uint16_t team, Complex* const 
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == complex && (*it).IsBuildStarved() && !(*it).IsDisabled() && (*it).storage == 0) {
+        if (manager.IsMember(it->Get()) && (*it).IsBuildStarved() && !(*it).IsDisabled() && (*it).storage == 0) {
             builds.push_back(*it);
         }
     }

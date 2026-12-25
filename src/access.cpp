@@ -1034,6 +1034,8 @@ void Access_UpdateMinimapFogOfWar(uint16_t team, bool all_visible, bool ignore_t
     }
 }
 
+/* Counts what the living buildings of the complex hold and produce.
+ */
 void Access_UpdateResourcesTotal(Complex* complex) {
     Cargo inventory;
 
@@ -1045,7 +1047,7 @@ void Access_UpdateResourcesTotal(Complex* complex) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == complex) {
+        if ((*it).GetComplex() == complex && UnitsManager_IsLiving(it->Get())) {
             inventory = Cargo_GetNetProduction(it->Get(), false);
             inventory += Cargo_GetInventory(it->Get());
 
