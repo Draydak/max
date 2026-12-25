@@ -3048,6 +3048,13 @@ bool TaskManageBuildings::CheckNeeds() {
     } else {
         UpdateMiningNeeds();
 
+        if (cargo_demand.raw >= 0 && cargo_demand.fuel >= 0 && cargo_demand.gold >= 0 &&
+            Builder_IsBuildable(m_team, COMMTWR) && IsGoldWanted()) {
+            cargo_demand.gold = -GoldDepositDemand;
+
+            AILOG_LOG(log, "Mining station for a gold deposit.");
+        }
+
         if (cargo_demand.raw < 0 || cargo_demand.fuel < 0 || cargo_demand.gold < 0) {
             SmartList<UnitInfo>::Iterator it;
             uint16_t task_priority;
@@ -3066,15 +3073,6 @@ bool TaskManageBuildings::CheckNeeds() {
             }
 
             if (CreateBuilding(MININGST, this, task_priority)) {
-                build_order = true;
-            }
-
-        } else if (Builder_IsBuildable(m_team, COMMTWR) && IsGoldWanted()) {
-            cargo_demand.gold = -GoldDepositDemand;
-
-            AILOG_LOG(log, "Mining station for a gold deposit.");
-
-            if (CreateBuilding(MININGST, this, TASK_PRIORITY_BUILDING_LOW)) {
                 build_order = true;
             }
         }
