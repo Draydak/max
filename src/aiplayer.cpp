@@ -3828,6 +3828,9 @@ static bool AiPlayer_IsSpottedUnitDismissable(const SpottedUnit& spotted_unit) {
            AiPlayer_IsSpottedUnitDisprovable(spotted_unit);
 }
 
+/* The team loses its own unit, or the record of an enemy unit that is gone. The record stays, without the unit, only if
+ * the team did not see the unit's end: it does not see the unit now and last saw it alive.
+ */
 void AiPlayer::RemoveUnit(UnitInfo* unit) {
     if (player_team == unit->team) {
         air_force.Remove(*unit);
@@ -3838,7 +3841,7 @@ void AiPlayer::RemoveUnit(UnitInfo* unit) {
             if (unit == (*it).GetUnit()) {
                 ChangeRecords();
 
-                if (!(*it).IsVisible() && AiPlayer_IsSpottedUnitDismissable(*it)) {
+                if (!(*it).IsVisible() && (*it).GetHits() > 0 && AiPlayer_IsSpottedUnitDismissable(*it)) {
                     AILOG(log, "Team {}: keep {} id {} of team {} at [{},{}], which died out of sight.", player_team,
                           ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(), unit->GetId(),
                           unit->team, (*it).GetLastPositionX() + 1, (*it).GetLastPositionY() + 1);

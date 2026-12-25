@@ -2881,15 +2881,16 @@ void UnitsManager_DestroyUnit(UnitInfo* unit, bool count_casualty) {
 
     UnitsManager_RemoveUnitFromUnitLists(unit);
 
+    // the computers learn of the end while the unit is in sight, as one that ends out of sight stays on record
+    if (unit->GetId() != UnitInfo::NO_ID && !(unit->flags & (EXPLODING | MISSILE_UNIT))) {
+        Ai_RemoveUnit(unit);
+    }
+
     if (unit->GetId() != UnitInfo::NO_ID || (unit->flags & (EXPLODING | MISSILE_UNIT))) {
         Access_UpdateMapStatus(unit, false);
     }
 
     Hash_UnitHash.Remove(unit);
-
-    if (unit->GetId() != UnitInfo::NO_ID && !(unit->flags & (EXPLODING | MISSILE_UNIT))) {
-        Ai_RemoveUnit(unit);
-    }
 
     unit->hits = 0;
 }
