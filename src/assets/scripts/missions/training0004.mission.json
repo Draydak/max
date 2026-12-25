@@ -15,7 +15,7 @@
 			"de-DE": "Begutachten",
 			"it-IT": "Ricognizione",
 			"es-ES": "Rastreo",
-			"ru-RU": "Осмотр",
+			"ru-RU": "Геологоразведка",
 			"hu-HU": "Felmérés"
 		}
 	},
@@ -26,7 +26,7 @@
 			"de-DE": "Ziel: Benutzen Sie einen Gutachter, um eine ressourcenreiches Gebiet zu finden und bauen Sie ein \nBergwerk.\n\nBenutzen Sie Ihren Gutachter, um nach Ressourcen zu suchen. Das zweite Bergwerk muß mindestens 10 \nMaterialien pro Runde produzieren, um die Mission zu erfüllen.\n\nSobald Sie den geeigneten Ort gefunden haben, bewegen Sie Ihren Konstrukteur dorthin und bauen Sie ein \nBergwerk. Bauen Sie auch einen Energie-Generator für das neue Bergwerk. \n\n",
 			"it-IT": "Ricognizione.\n\nObiettivo della missione: Utilizzare il Ricognitore per trovare un'area ricca di risorse e costruire una \nStazione Mineraria. Utilizza il tuo Ricognitore per cercare risorse. Per completare la missione, la seconda \nstazione mineraria deve produrre almeno 10 materiali per turno. Quando avrai trovato un punto adatto, \nsposta il tuo costruttore in quella località e costruisci una Stazione Mineraria. Costruisci anche un \ngeneratore d'energia per la nuova Stazione Mineraria.\n\n",
 			"es-ES": "Objetivo: Use el rastreador para buscar una zona rica en recursos y construye una estación minera.\n\nUse el rastreador para buscar recursos. La segunda estación minera debe producir al menos diez unidades de materia prima por turno.\n\nUna vez que hayas encontrado el lugar adecuado, desplaza hasta él el constructor y construye una estación minera. Debes edificar un generador para la nueva estación.\n\n",
-			"ru-RU": "Цель: Используйте вашего Инспектора, чтобы найти область богатую  ресурсами  и создайте Шахту.\n\nИспользуйте вашего Инспектора, чтобы найти ресурсы.  Шахта должна выработать 10 единиц сырья за ход чтобы завершить миссию.\n\nКак только Вы обнаруживали пригодное место , переместите вашего конструктора в это место и постройте Шахту .  Также постройте генератор энергии  для новой шахты.\n\n",
+			"ru-RU": "Задача: с помощью геологоразведчика найти место, богатое ресурсами, и построить там ресурсодобывающую станцию.\n\nИщите ресурсы с помощью геологоразведчика. Чтобы миссия была выполнена, вторая ресурсодобывающая станция должна давать не менее 10 ед. сырья за тур.\n\nКогда найдете подходящее место, подведите туда строительную установку и постройте ресурсодобывающую станцию. Постройте также силовой генератор для новой станции.\n\n",
 			"hu-HU": "Cél: Keress a felmérővel ásványkincsekben gazdag területet, és építs bányászállomást.\n\nKutass a felmérővel ásványkincsek után. A küldetés teljesítéséhez a második bányászállomásnak körönként legalább 10 egység nyersanyagot kell termelnie.\n\nHa megfelelő helyet találtál, vidd oda az építőjárművedet, és építs bányászállomást. Építs egy generátort is az új bányászállomáshoz.\n\n"
 		}
 	},

@@ -15,7 +15,7 @@
 			"de-DE": "Forschen",
 			"it-IT": "Ricerche",
 			"es-ES": "Investigación",
-			"ru-RU": "Исслед.",
+			"ru-RU": "Исследования",
 			"hu-HU": "Kutatás"
 		}
 	},
@@ -26,7 +26,7 @@
 			"de-DE": "Ziel: Einheits-Kosten um 10% reduzieren.\n\nWählen Sie ein Forschungslabor, indem Sie darauf klicken. Beachten Sie, daß Sie durch \nVerringern/Erhöhen der Anzahl von Laboren, die zum selben Thema forschen, die Forschungszeit \nentsprechend verändern können.\n\n",
 			"it-IT": "Obiettivo: Ridurre i costi delle unità del 10%. \n \nSeleziona un Laboratorio di ricerca cliccandogli sopra. Nota che aumentando o riducendo il numero di \nlaboratori che effettuano ricerche sullo stesso argomento, puoi variare in proporzione i tempi di ricerca.\n",
 			"es-ES": "Objetivo: Incrementar el blindaje en un 10%\n\nSeleccione un laboratorio de investigación haciendo clic en él. Al aumentar o reducir el número de laboratorios dedicados a un mismo tema se puede modificar la duración de la investigación.\n\n",
-			"ru-RU": "Цель: Усильте броню на  10%.\n\nВыберите Научно-исследовательскую лабораторию нажав на нее. Имейте В Виду, что увеличивая/уменьшая количество лабораторий, исследующих одну и ту же тему вы соответственно изменяете время которое потребуется на изучение .\n\n",
+			"ru-RU": "Задача: повысить броню на 10%.\n\nВыберите исследовательский центр, щелкнув по нему. Обратите внимание, что, увеличивая или уменьшая число лабораторий, работающих над одной и той же темой, вы соответственно изменяете время исследований.\n\n",
 			"hu-HU": "Cél: Növeld a páncél értékét 10%-kal.\n\nKattintással válassz ki egy kutatóközpontot. Figyeld meg, hogy az ugyanazt a témát kutató központok számának növelésével vagy csökkentésével a kutatási idő is ennek megfelelően változik.\n\n"
 		}
 	},

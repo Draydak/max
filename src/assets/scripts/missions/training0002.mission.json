@@ -15,7 +15,7 @@
 			"de-DE": "Fabriken & Strukturen",
 			"it-IT": "Fabbrica & Strutture",
 			"es-ES": "Fábricas y estructuras",
-			"ru-RU": "Заводы & Структуры",
+			"ru-RU": "Заводы и сооружения",
 			"hu-HU": "Gyár és építmények"
 		}
 	},
@@ -26,7 +26,7 @@
 			"de-DE": "Ziel: Konstruieren Sie eine Leicht-Fahrzeug-Fabrik und einen Gefechtsturm.\n\nBenutzen Sie den Konstrukteur, um die Leicht-Fahrzeug-Fabrik zu bauen und das Pionier-Fahrzeug, um \nden Gefechtsturm zu bauen.\n\n\n\n",
 			"it-IT": "Fabbrica e Strutture \n \nObiettivo della missione: Costruire un impianto di Veicoli Leggeri e una Torretta con cannone. Utilizza il costruttore per edificare l'impianto di Veicoli Leggeri e l'ingegnere per costruire la Torretta con cannone.\n",
 			"es-ES": "Objetivo: Construir una fábrica de vehículos ligeros y una torreta de cañones.\n\nUse el constructor para la fábrica de vehículos ligeros, y el ingeniero para la torreta de cañones.\n\n\n",
-			"ru-RU": "Цель: Постройте Завод Легких Машин и Пушку .\n\nИспользуйте конструктора, чтобы построить Завод Легких Машин и инженера, чтобы построить Пушку .\n\n",
+			"ru-RU": "Задача: построить завод легких вооружений и пушечную башню.\n\nЗавод легких вооружений постройте строительной установкой, а пушечную башню — монтажной.\n\n",
 			"hu-HU": "Cél: Építs egy könnyűjármű-üzemet és egy ágyútornyot.\n\nA könnyűjármű-üzemet az építőjárművel, az ágyútornyot a mérnökjárművel építsd meg.\n\n"
 		}
 	},

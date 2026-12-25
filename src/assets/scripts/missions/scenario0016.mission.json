@@ -15,7 +15,7 @@
 			"de-DE": "Verteidigung des Landes",
 			"it-IT": "Difesa del reame",
 			"es-ES": "Defensa del dominio",
-			"ru-RU": "Защита по Русски",
+			"ru-RU": "Защита королевства",
 			"hu-HU": "A birodalom védelme"
 		}
 	},
@@ -26,7 +26,7 @@
 			"de-DE": "Ziel: Nach 30 Runden das höchste Ökosphärenergebnis zu haben.\n\nPlanet: Engpaß\nClan: Sieben Ritter\n\nAnmerkungen: Sie haben eine Ökosphäre, ein Bergwerk und eine Energie-Station, die von einigen \nstationären Verteidigungseinheiten bewacht werden. Sie haben auch eine kleine mobile Armee, die sowohl \nLand- als auch Lufteinheiten umfaßt.\nDer Musashi Clan hat Ihre Position herausgefunden. Eine große Angriffsarmee mit vielen Panzern und \nmobiler Artillerie, einigen Jägern. Er kommt, um die Ökosphäre zu zerstören und den Planet zu \nübernehmen.\n\n",
 			"it-IT": "Obiettivo: Raggiungere il più alto punteggio ecosfera entro la fine del 30 turno \n\nPianeta: Grave Ostacolo \nClan I Sette Cavalieri\n\nNote: Tu disponi di un'ecosfera, una stazione mineraria e una centrale elettrica. Questa è protetta da opere\ndifensive fisse. Disponi anche di una piccola forza mobile comprendente sia unità terrestri, sia unità navali.  \nIl Clan Musashi  ha uno scout nel raggio radar dell'ecosfera, e una forza d'assalto composta da molti carri \narmati e artiglieria mobile, un paio di caccia e forse uno scanner. Sta venendo a distruggere l'ecosfera.\n\n",
 			"es-ES": "Objetivo: Tener la mayor puntuación en ecosferas al final del turno 30\n\nPlaneta: Cuello de botella\n\nClan: Siete Caballeros\n\nNotas: Tienes una ecosfera, una estación minera y una central eléctrica, así como defensas estáticas de protección. También posees una pequeña fuerza móvil con unidades terrestres y aéreas.  El clan Musashi ha detectado tu posición con exploradores y envía una abrumadora fuerza de unidades terrestres respaldada por aviones y efectivos de espionaje, para destruir tu ecosfera y apoderarse del planeta.\n\n",
-			"ru-RU": "Цель: Получить после 50 ходов лучшую экосферу \n\nПланета: Горлышко \nКлан: Семь Рыцарей\n\nПримечания: У вас есть эко-сфера,шахта и электростанция. Это охраняется некоторыми защитными объектами . У вас также есть небольшой мобильный объект чтобы вы могли покататься и развеяться .\n\nКлан Муссачи нашел вашу позицию, и будет на вас нападать .\n\n",
+			"ru-RU": "Задача: к концу 30-го тура иметь самый высокий экорейтинг.\n\nПланета: Бутылочное Горлышко\nКлан: Семь Рыцарей\n\nПримечание: У вас есть экосфера, ресурсодобывающая станция и силовая станция. Их охраняют несколько стационарных оборонительных сооружений. Кроме того, у вас есть небольшое мобильное соединение, в которое входят наземные и воздушные модули.\n\nКлан Мусаси разведал ваши позиции, и теперь подавляющие силы его наземных модулей при поддержке самолетов и средств разведки идут уничтожить вашу экосферу и захватить планету.\n\n",
 			"hu-HU": "Cél: A 30. kör végére a tiéd legyen a legmagasabb ökoszféra-érték\n\nBolygó: Szűk Átkelő\nKlán: Hét Lovag\n\nMegjegyzés: Van egy ökoszférád, egy bányászállomásod és egy erőműved. Ezeket néhány rögzített védmű őrzi. Van egy kis mozgó haderőd is, földi és légi egységekkel.\n\nA Muszasi klán felderítette az állásaidat, és most elsöprő erejű, földi egységekből álló rohamcsapat közeledik néhány repülőgép és hírszerző egység támogatásával, hogy elpusztítsa az ökoszférádat, és birtokba vegye a bolygót.\n\n"
 		}
 	}
