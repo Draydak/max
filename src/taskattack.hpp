@@ -138,6 +138,8 @@ class TaskAttack : public Task {
     bool FindReconUnit(ResourceID unit_type, int32_t safe_distance);
     bool IsReconUnitUsable(UnitInfo* unit);
     bool IsWithinAttackRange(SpottedUnit* target, Point position);
+    int32_t GetRequiredDamage();
+    int32_t GetNeededSight(int32_t safe_distance_air, int32_t safe_distance_ground);
     void GetSafeDistances(int32_t* safe_distance_air, int32_t* safe_distance_ground);
     void UpdateReconUnit();
     void ChooseFirstTarget();
@@ -154,7 +156,7 @@ class TaskAttack : public Task {
     void FindNewSiteForUnit(UnitInfo* unit);
     bool MoveUnits();
     bool IsAnyTargetInRange();
-    bool IsReconUnitAvailable();
+    bool SeesItsTarget();
     void EvaluateAttackReadiness();
     bool IsDefenderDangerous(SpottedUnit* spotted_unit);
     bool IsNear(const TaskAttack& other) const;

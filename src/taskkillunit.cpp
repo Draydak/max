@@ -969,6 +969,22 @@ int32_t TaskKillUnit::GetTotalProjectedDamage() {
     return result + GetEscortsProjectedDamage(true);
 }
 
+void TaskKillUnit::GetUnitDamages(std::vector<UnitDamage>& damages) const {
+    std::vector<UnitInfo*> escorts;
+
+    damages.insert(damages.end(), unit_damages.begin(), unit_damages.end());
+
+    if (spotted_unit) {
+        GetEscorts(escorts);
+
+        for (UnitInfo* escort : escorts) {
+            if (AiAttack_IsValidAttackTarget(escort, *spotted_unit)) {
+                damages.push_back({escort, GetProjectedDamage(escort, *spotted_unit)});
+            }
+        }
+    }
+}
+
 // the damage of the escorts at work for the members that can fire at the target where it was last seen
 int32_t TaskKillUnit::GetEscortsProjectedDamage(bool on_site_only) const {
     TaskAttack* attack_task = dynamic_cast<TaskAttack*>(m_parent.Get());

@@ -32,11 +32,15 @@
 class TaskAttack;
 
 class TaskKillUnit : public Task {
+public:
+    /* A unit and the damage that it is expected to deal.
+     */
     struct UnitDamage {
         SmartPointer<UnitInfo> unit;
         int32_t damage;
     };
 
+private:
     uint16_t unit_requests;
     SmartPointer<SpottedUnit> spotted_unit;
     SmartList<UnitInfo> units;
@@ -132,6 +136,10 @@ public:
     SmartList<UnitInfo>& GetUnits();
     uint16_t GetRequiredDamage() const;
     int32_t GetProjectedDamage() const;
+
+    /* Adds the units of the task and the escorts that fight with them.
+     */
+    void GetUnitDamages(std::vector<UnitDamage>& damages) const;
     void GetEscorts(std::vector<UnitInfo*>& escorts) const;
 };
 

@@ -2058,6 +2058,58 @@ bool TaskAttack::IsWithinAttackRange(SpottedUnit* target, Point position) {
     return result;
 }
 
+/* The damage that the current target and the defenders that cover it take.
+ */
+int32_t TaskAttack::GetRequiredDamage() {
+    const Point position = kill_unit_task->GetSpottedUnit()->GetLastPosition();
+    int32_t result = 0;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        if (it->Get() == &*kill_unit_task || IsWithinAttackRange((*it).GetSpottedUnit(), position)) {
+            result += (*it).GetRequiredDamage();
+        }
+    }
+
+    return result;
+}
+
+/* The sight that the group needs: enough members fire from within it to bring the damage that the attack requires, or
+ * all of them while they are too few. None needs to see farther than the defenders fire.
+ */
+int32_t TaskAttack::GetNeededSight(int32_t safe_distance_air, int32_t safe_distance_ground) {
+    std::vector<TaskKillUnit::UnitDamage> damages;
+    int32_t needed_damage = 0;
+    int32_t damage = 0;
+    int32_t result = 0;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        (*it).GetUnitDamages(damages);
+    }
+
+    for (const TaskKillUnit::UnitDamage& unit_damage : damages) {
+        needed_damage += unit_damage.damage;
+    }
+
+    needed_damage = std::min(needed_damage, GetRequiredDamage());
+
+    while (damage < needed_damage) {
+        ++result;
+        damage = 0;
+
+        for (const TaskKillUnit::UnitDamage& unit_damage : damages) {
+            const int32_t safe_distance =
+                (unit_damage.unit->flags & MOBILE_AIR_UNIT) ? safe_distance_air : safe_distance_ground;
+
+            if (std::min<int32_t>(unit_damage.unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE), safe_distance) <=
+                result) {
+                damage += unit_damage.damage;
+            }
+        }
+    }
+
+    return result;
+}
+
 void TaskAttack::GetSafeDistances(int32_t* safe_distance_air, int32_t* safe_distance_ground) {
     *safe_distance_air = 0;
     *safe_distance_ground = 0;
@@ -2597,46 +2649,26 @@ bool TaskAttack::MoveReconUnit(int32_t caution_level) {
     return result;
 }
 
+/* Whether the group goes on to the next stage: it has the damage that it needs, and its spotter stands on its site or
+ * its members see their target by themselves.
+ */
 bool TaskAttack::IsAttackUnderControl() {
     int32_t projected_damage = 0;
-    int32_t required_damage = 0;
-    Point unit_location;
     bool result;
 
     if (kill_unit_task && kill_unit_task->GetSpottedUnit()) {
-        unit_location = kill_unit_task->GetSpottedUnit()->GetLastPosition();
-
         for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
-            if ((it->Get()) == &*kill_unit_task || IsWithinAttackRange((*it).GetSpottedUnit(), unit_location)) {
-                required_damage += (*it).GetRequiredDamage();
-            }
-
             projected_damage += (*it).GetTotalProjectedDamage();
         }
 
-        if (projected_damage >= required_damage) {
+        if (projected_damage >= GetRequiredDamage()) {
             if (!kill_unit_task->GetSpottedUnit()->IsVisible()) {
                 if (recon_unit && recon_unit->grid_x == recon_unit->attack_site.x &&
                     recon_unit->grid_y == recon_unit->attack_site.y) {
                     result = true;
 
                 } else {
-                    int32_t max_unit_worth = 0;
-                    int32_t max_unit_scan = 0;
-                    int32_t unit_worth;
-                    int32_t unit_scan;
-
-                    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
-                        for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end;
-                             ++it2) {
-                            unit_worth = AiAttack_GetTargetValue(it2->Get());
-                            unit_scan = (*it2).GetBaseValues()->GetAttribute(ATTRIB_SCAN);
-                            max_unit_worth = std::max(max_unit_worth, unit_worth);
-                            max_unit_scan = std::max(max_unit_scan, unit_scan);
-                        }
-                    }
-
-                    result = max_unit_worth <= max_unit_scan;
+                    result = SeesItsTarget();
                 }
 
             } else {
@@ -2918,37 +2950,24 @@ bool TaskAttack::IsAnyTargetInRange() {
     return false;
 }
 
-bool TaskAttack::IsReconUnitAvailable() {
-    bool result;
+/* Whether one of the members sees as far as the group needs to, so that it can do without a spotter.
+ */
+bool TaskAttack::SeesItsTarget() {
+    std::vector<UnitInfo*> members;
+    int32_t safe_distance_air;
+    int32_t safe_distance_ground;
+    int32_t needed_sight;
+    bool result = false;
 
-    if (recon_unit) {
-        result = true;
+    GetSafeDistances(&safe_distance_air, &safe_distance_ground);
+    GetMembers(members);
 
-    } else {
-        int32_t safe_distance_air = 0;
-        int32_t safe_distance_ground = 0;
-        UnitValues* unit_values;
+    needed_sight = GetNeededSight(safe_distance_air, safe_distance_ground);
 
-        GetSafeDistances(&safe_distance_air, &safe_distance_ground);
+    for (UnitInfo* member : members) {
+        const int32_t safe_distance = (member->flags & MOBILE_AIR_UNIT) ? safe_distance_air : safe_distance_ground;
 
-        for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
-            for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
-                unit_values = (*it2).GetBaseValues();
-
-                if ((*it2).flags & MOBILE_AIR_UNIT) {
-                    if (unit_values->GetAttribute(ATTRIB_SCAN) >= safe_distance_air) {
-                        return true;
-                    }
-
-                } else {
-                    if (unit_values->GetAttribute(ATTRIB_SCAN) >= safe_distance_ground) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        result = false;
+        result = result || member->GetBaseValues()->GetAttribute(ATTRIB_SCAN) >= std::min(safe_distance, needed_sight);
     }
 
     return result;
@@ -2965,7 +2984,7 @@ void TaskAttack::EvaluateAttackReadiness() {
     }
 
     if (kill_unit_task && kill_unit_task->GetSpottedUnit()) {
-        if (!kill_unit_task->GetSpottedUnit()->IsVisible() && !IsReconUnitAvailable()) {
+        if (!kill_unit_task->GetSpottedUnit()->IsVisible() && !recon_unit && !SeesItsTarget()) {
             AILOG_LOG(log, "Task has no spotter.");
 
             op_state = ATTACK_STATE_WAIT;
@@ -2973,13 +2992,9 @@ void TaskAttack::EvaluateAttackReadiness() {
             return;
         }
 
-        const Point target_position = kill_unit_task->GetSpottedUnit()->GetLastPosition();
+        required_damage = GetRequiredDamage();
 
         for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
-            if ((it->Get()) == &*kill_unit_task || IsWithinAttackRange((*it).GetSpottedUnit(), target_position)) {
-                required_damage += (*it).GetRequiredDamage();
-            }
-
             projected_damage += (*it).GetProjectedDamage();
         }
     }
