@@ -304,6 +304,7 @@ public:
     void ChangeTarget(SpottedUnit& new_target);
 
     bool IsUnitTransferable(UnitInfo& unit);
+    bool IsUnitLendable(UnitInfo& unit);
     int32_t GetCautionLevel(UnitInfo& unit);
     std::string WriteStatusLog() const;
     Rect* GetBounds(Rect* bounds);

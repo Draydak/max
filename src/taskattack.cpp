@@ -69,6 +69,8 @@ static bool TaskAttack_IsMobile(const TaskKillUnit& task) {
  */
 bool TaskAttack::IsUnitTransferable(UnitInfo& unit) { return !IsInStrike(unit) && Task::IsUnitTransferable(unit); }
 
+bool TaskAttack::IsUnitLendable(UnitInfo& unit) { return !IsInStrike(unit) && Task::IsUnitLendable(unit); }
+
 bool TaskAttack::IsUnitUsable(UnitInfo& unit) { return !recon_unit && IsReconUnitUsable(&unit); }
 
 /* An attack under way gives its units only to the defense and to what is more urgent, one of the defense only to the

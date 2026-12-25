@@ -194,6 +194,7 @@ bool Task_IsAdjacent(const SpottedUnit& target, int16_t grid_x, int16_t grid_y);
 void Task_EnterShop(UnitInfo* unit, UnitInfo* shop);
 bool Task_IsRepairDue(UnitInfo* unit, bool is_lead_unit);
 bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, Task* taker = nullptr, bool is_tie_won = false);
+bool Task_IsUnitLendable(UnitInfo* unit, uint16_t task_priority);
 bool Task_IsRecruitable(UnitInfo* unit, uint16_t team, uint16_t task_priority, Task* taker = nullptr);
 int32_t Task_EstimateTurnsTillMissionEnd();
 int32_t Task_GetReadyUnitsCount(uint16_t team, ResourceID unit_type);
@@ -377,6 +378,11 @@ public:
      * \return true if the unit can be transferred away from this task, false otherwise.
      */
     virtual bool IsUnitTransferable(UnitInfo& unit);
+
+    /* Whether the task lends the unit to a frontal attack, which gives it back in the same turn or at the start of the
+     * next one.
+     */
+    virtual bool IsUnitLendable(UnitInfo& unit);
 
     /* Whether the task gives no unit to another task of this priority, even to one that ranks above it. Tasks that work
      * for the same topmost task are no others.

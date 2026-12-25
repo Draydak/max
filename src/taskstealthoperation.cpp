@@ -1411,6 +1411,8 @@ bool TaskStealthOperation::IsUnitTransferable(UnitInfo& unit) {
     return result;
 }
 
+bool TaskStealthOperation::IsUnitLendable(UnitInfo& unit) { return IsUnitTransferable(unit); }
+
 int32_t TaskStealthOperation::GetCautionLevel(UnitInfo& unit) {
     return FindStriker(unit) ? CAUTION_LEVEL_NONE : CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE;
 }

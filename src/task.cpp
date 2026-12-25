@@ -364,6 +364,15 @@ bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, Task* taker, bo
     return result;
 }
 
+/* The one test by which a frontal attack borrows a unit: the task that holds it ranks below the attack and lends it. A
+ * unit without a task is free, a disabled unit is free for no task.
+ */
+bool Task_IsUnitLendable(UnitInfo* unit, uint16_t task_priority) {
+    Task* const task = unit->GetTask();
+
+    return !unit->IsDisabled() && (!task || (task->ComparePriority(task_priority) > 0 && task->IsUnitLendable(*unit)));
+}
+
 bool Task_IsRecruitable(UnitInfo* unit, uint16_t team, uint16_t task_priority, Task* taker) {
     // the one test by which attacks take units: the unit takes new orders, and its current task, if any, ranks
     // below the recruiting task and agrees to give the unit away
@@ -626,6 +635,8 @@ bool Task::IsUnitTransferable(UnitInfo& unit) {
 
     return result;
 }
+
+bool Task::IsUnitLendable(UnitInfo& unit) { return !m_parent || m_parent->IsUnitLendable(unit); }
 
 bool Task::RefusesUnits(uint16_t task_priority) const { return m_parent && m_parent->RefusesUnits(task_priority); }
 

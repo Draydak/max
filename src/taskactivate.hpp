@@ -38,6 +38,7 @@ public:
     ~TaskActivate();
 
     bool IsUnitTransferable(UnitInfo& unit);
+    bool IsUnitLendable(UnitInfo& unit);
     std::string WriteStatusLog() const;
     Rect* GetBounds(Rect* bounds);
     uint8_t GetType() const;

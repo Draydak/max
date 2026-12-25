@@ -247,6 +247,7 @@ public:
     static bool HoldsFire(UnitInfo* unit);
 
     bool IsUnitTransferable(UnitInfo& unit);
+    bool IsUnitLendable(UnitInfo& unit);
     bool IsUnitUsable(UnitInfo& unit);
     bool RefusesUnits(uint16_t task_priority) const;
     int32_t GetCautionLevel(UnitInfo& unit);

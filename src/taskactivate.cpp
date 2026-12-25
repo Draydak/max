@@ -200,6 +200,8 @@ void TaskActivate::Activate() {
 
 bool TaskActivate::IsUnitTransferable(UnitInfo& unit) { return unit_to_activate != unit; }
 
+bool TaskActivate::IsUnitLendable(UnitInfo& unit) { return unit_to_activate != unit; }
+
 std::string TaskActivate::WriteStatusLog() const {
     if (unit_to_activate && unit_parent) {
         return std::format("Activate {} {} at [{},{}] from {} {} at [{},{}].",
