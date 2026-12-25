@@ -184,6 +184,7 @@ class TaskManageBuildings : public Task {
     void DropFactoryProjects(const std::vector<FactoryWork>& works);
     bool RaiseProject(ResourceID unit_type, uint16_t task_priority);
     bool PlanFactories();
+    bool PlanBuilderFactory();
     bool PlanNextBuildJob();
     static void UpdateCargoDemand(int16_t* limit, int16_t* material, int32_t max_mining);
     ComplexEconomy GetComplexEconomy(Complex* complex);

@@ -2414,12 +2414,47 @@ bool TaskManageBuildings::PlanFactories() {
     return result;
 }
 
+/* While projects wait for a builder of a type that no factory of the team makes, the factory for it ranks with the
+ * first Light Vehicle Plant. Without it the team never gets a further builder of the type.
+ */
+bool TaskManageBuildings::PlanBuilderFactory() {
+    const AiPlayer& player = AiPlayer_Teams[m_team];
+    std::vector<ResourceID> factory_types;
+    bool result = false;
+
+    if (GetUnitCount(LIGHTPLT, 0x00) > 0) {
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if (!(*it).GetBuilder() && !(*it).IsActivelyBuilding()) {
+                const ResourceID factory_type = player.GetBuilderType(player.GetBuilderType((*it).GetUnitType()));
+
+                if (player.GetBuilderType(factory_type) != INVALID_ID &&
+                    std::find(factory_types.begin(), factory_types.end(), factory_type) == factory_types.end()) {
+                    factory_types.push_back(factory_type);
+                }
+            }
+        }
+    }
+
+    for (size_t i = 0; i < factory_types.size() && !result; ++i) {
+        if (GetUnitCount(factory_types[i], 0x00) == 0) {
+            result = RaiseProject(factory_types[i], TASK_PRIORITY_BUILDING_LIGHT_PLANT) ||
+                     (GetUnitCount(factory_types[i], TASK_PRIORITY_BUILDING_LIGHT_PLANT) == 0 &&
+                      CreateBuilding(factory_types[i], this, TASK_PRIORITY_BUILDING_LIGHT_PLANT));
+        }
+    }
+
+    return result;
+}
+
 bool TaskManageBuildings::PlanNextBuildJob() {
     bool result;
 
     if (units.GetCount()) {
         if (!GetUnitCount(LIGHTPLT, TASK_PRIORITY_BUILDING_LIGHT_PLANT) &&
             CreateBuilding(LIGHTPLT, this, TASK_PRIORITY_BUILDING_LIGHT_PLANT)) {
+            result = true;
+
+        } else if (PlanBuilderFactory()) {
             result = true;
 
         } else if (!GetUnitCount(LANDPLT, TASK_PRIORITY_BUILDING_HEAVY_PLANT) &&
