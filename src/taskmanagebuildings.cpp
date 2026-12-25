@@ -854,13 +854,32 @@ void TaskManageBuildings::FindBuilderCells(std::vector<uint8_t>& cells, Resource
     }
 }
 
-void TaskManageBuildings::ClearBuildingAreas(uint16_t** construction_map, TaskCreateBuilding* task,
+/* The cells that the builder of the task does not get to are no site for it, but stay a way out of the buildings beside
+ * them.
+ */
+void TaskManageBuildings::MarkUnreachedSites(uint16_t** construction_map, TaskCreateBuilding* task,
                                              ResourceID unit_type) {
+    if (task && task->GetBuilder()) {
+        std::vector<uint8_t> builder_cells;
+
+        FindBuilderCells(builder_cells, unit_type, task);
+
+        for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+            for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+                if (!builder_cells[y * ResourceManager_MapSize.x + x] && construction_map[x][y] < AREA_OBSTRUCTED) {
+                    construction_map[x][y] = AREA_OBSTRUCTED;
+                }
+            }
+        }
+    }
+}
+
+void TaskManageBuildings::ClearBuildingAreas(uint16_t** construction_map, ResourceID unit_type) {
     AILOG(log, "Clear building areas.");
 
     std::vector<uint8_t> builder_cells;
 
-    FindBuilderCells(builder_cells, unit_type, task);
+    FindBuilderCells(builder_cells, unit_type, nullptr);
 
     // a cell that no builder gets to is no site and no way out, like a dangerous one
     for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
@@ -2050,12 +2069,13 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
 
     WayMap way_map;
 
-    ClearBuildingAreas(construction_map, task, unit_type);
+    ClearBuildingAreas(construction_map, unit_type);
     ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
     MarkShopRings(construction_map, task);
     FindWays(way_map, unit_type, task);
     MarkWays(construction_map, way_map);
     LimitBlockSize(construction_map, unit_size);
+    MarkUnreachedSites(construction_map, task, unit_type);
 
     if (TaskManageBuildings_IsRepairShop(unit_type)) {
         ShopSite shop_site;
@@ -4859,12 +4879,13 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
 
         WayMap way_map;
 
-        ClearBuildingAreas(construction_map, task, unit_type);
+        ClearBuildingAreas(construction_map, unit_type);
         ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
         MarkShopRings(construction_map, task);
         FindWays(way_map, unit_type, task);
         MarkWays(construction_map, way_map);
         LimitBlockSize(construction_map, 1);
+        MarkUnreachedSites(construction_map, task, unit_type);
 
         MouseEvent::ProcessInput();
 

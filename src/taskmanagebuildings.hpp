@@ -143,7 +143,8 @@ class TaskManageBuildings : public Task {
     void MarkMiningAreas(uint16_t** construction_map);
     void MarkBuildingAreas(uint16_t** construction_map, int32_t area_expanse, int32_t area_offset);
     void FindBuilderCells(std::vector<uint8_t>& cells, ResourceID unit_type, TaskCreateBuilding* task);
-    void ClearBuildingAreas(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type);
+    void ClearBuildingAreas(uint16_t** construction_map, ResourceID unit_type);
+    void MarkUnreachedSites(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type);
     void ClearPathways(uint16_t** construction_map, Rect bounds, int32_t unit_size);
     void ClearPlannedBuildings(uint16_t** construction_map, TaskCreateBuilding* task, ResourceID unit_type,
                                uint16_t task_priority);
