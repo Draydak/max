@@ -92,7 +92,7 @@ ResourceID TaskObtainUnits::GetServedType(const UnitInfo& unit) {
     return result;
 }
 
-bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode) {
+bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode, Task* taker) {
     bool result;
 
     if (team != unit->team || unit->hits <= 0 || unit->IsDisabled() || unit->IsBuildSuspended()) {
@@ -108,7 +108,7 @@ bool TaskObtainUnits::IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priori
         result = unit->GetTask() == nullptr;
 
     } else {
-        result = Task_IsUnitReleased(unit, priority);
+        result = Task_IsUnitReleased(unit, priority, taker);
     }
 
     return result;
@@ -150,7 +150,7 @@ UnitInfo* TaskObtainUnits::FindUnit(ResourceID unit_type, bool mode) {
                 }
 
             } else {
-                if (IsCandidate(unit->Get(), m_team, GetPriority(), mode) && IsUnitTaken(*unit)) {
+                if (IsCandidate(unit->Get(), m_team, GetPriority(), mode, this) && IsUnitTaken(*unit)) {
                     speed = Access_GetApproximateDistance(point.x - (*unit).grid_x, point.y - (*unit).grid_y);
 
                     if (selected_unit == nullptr || (best_speed > speed)) {

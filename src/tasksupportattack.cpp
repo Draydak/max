@@ -149,6 +149,10 @@ TaskSupportAttack::~TaskSupportAttack() {}
 
 bool TaskSupportAttack::IsUnitUsable(UnitInfo& unit) { return false; }
 
+/* The supply and repair units that go with an attack stay free for what needs them more.
+ */
+bool TaskSupportAttack::RefusesUnits(uint16_t task_priority) const { return false; }
+
 std::string TaskSupportAttack::WriteStatusLog() const { return "Support attack."; }
 
 Rect* TaskSupportAttack::GetBounds(Rect* bounds) {

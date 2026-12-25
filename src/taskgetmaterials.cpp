@@ -244,7 +244,7 @@ void TaskGetMaterials::FindTruck() {
             const bool is_later_request =
                 task && task->GetType() == TaskType_TaskGetMaterials && task->GetId() > this->GetId();
 
-            if (Task_IsUnitReleased(it->Get(), m_base_priority, is_later_request)) {
+            if (Task_IsUnitReleased(it->Get(), m_base_priority, this, is_later_request)) {
                 const int32_t distance = Access_GetApproximateDistance(it->Get(), requestor.Get());
 
                 if (!truck || distance < minimum_distance) {

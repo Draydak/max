@@ -163,7 +163,7 @@ static void TaskAttackReserve_GetAttacks(uint16_t team, std::vector<TaskAttackRe
     for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
         if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskAttack) {
             TaskAttack* const attack = dynamic_cast<TaskAttack*>(it->Get());
-            TaskKillUnit* const task = attack->GetFinisherTask();
+            TaskKillUnit* const task = attack->GetCurrentTask();
 
             if (task) {
                 TaskAttackReserveAttack entry;
@@ -745,7 +745,7 @@ void TaskAttackReserve::FinishWeakTeams() {
                         std::sort(ranks.begin(), ranks.end());
 
                         for (uint32_t j = 0; j < ranks.size() && !finisher.is_joined; ++j) {
-                            TaskKillUnit* const task = attacks[ranks[j].index].attack->GetFinisherTask();
+                            TaskKillUnit* const task = attacks[ranks[j].index].attack->GetCurrentTask();
 
                             if (task && task->GetSpottedUnit()->GetUnitTeam() == team &&
                                 task->AddFinisher(*finisher.unit)) {

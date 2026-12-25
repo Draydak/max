@@ -344,7 +344,7 @@ bool Task_IsRepairDue(UnitInfo* unit, bool is_lead_unit) {
  * level with it when the taker wins ties, and agrees to give the unit away. A unit without a task is free, a disabled
  * unit is free for no task.
  */
-bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, bool is_tie_won) {
+bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, Task* taker, bool is_tie_won) {
     Task* task = unit->GetTask();
     bool result;
 
@@ -353,8 +353,9 @@ bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, bool is_tie_won
 
     } else if (task) {
         const int16_t rank = task->ComparePriority(task_priority);
+        const bool is_refused = task->RefusesUnits(task_priority) && Task_GetRoot(task) != Task_GetRoot(taker);
 
-        result = (rank > 0 || (rank == 0 && is_tie_won)) && task->IsUnitTransferable(*unit);
+        result = !is_refused && (rank > 0 || (rank == 0 && is_tie_won)) && task->IsUnitTransferable(*unit);
 
     } else {
         result = true;
@@ -363,14 +364,14 @@ bool Task_IsUnitReleased(UnitInfo* unit, uint16_t task_priority, bool is_tie_won
     return result;
 }
 
-bool Task_IsRecruitable(UnitInfo* unit, uint16_t team, uint16_t task_priority) {
+bool Task_IsRecruitable(UnitInfo* unit, uint16_t team, uint16_t task_priority, Task* taker) {
     // the one test by which attacks take units: the unit takes new orders, and its current task, if any, ranks
     // below the recruiting task and agrees to give the unit away
     bool result;
 
     if (unit->team == team && unit->hits > 0 &&
         (unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_MOVE || unit->GetOrder() == ORDER_MOVE_TO_UNIT)) {
-        result = Task_IsUnitReleased(unit, task_priority);
+        result = Task_IsUnitReleased(unit, task_priority, taker);
 
     } else {
         result = false;
@@ -625,6 +626,8 @@ bool Task::IsUnitTransferable(UnitInfo& unit) {
 
     return result;
 }
+
+bool Task::RefusesUnits(uint16_t task_priority) const { return m_parent && m_parent->RefusesUnits(task_priority); }
 
 bool Task::IsUnitUsable(UnitInfo& unit) { return false; }
 

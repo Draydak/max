@@ -78,6 +78,11 @@ public:
 
     bool IsUnitUsable(UnitInfo& unit);
     bool AddFinisher(UnitInfo& unit);
+
+    /* Whether units of the type may fight the target.
+     */
+    bool IsTypeUsable(ResourceID unit_type);
+
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;
     Rect* GetBounds(Rect* bounds);

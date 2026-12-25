@@ -50,7 +50,8 @@ struct BuildOrder {
 };
 
 class AiPlayer {
-    // attacks at the same time: at least the minimum, one per AttackValue of military value, at most the maximum
+    // attacks of each kind at the same time: at least the minimum, one per AttackValue of military value, at most the
+    // maximum
     static constexpr int32_t AttackTaskLimitMin{3};
     static constexpr int32_t AttackTaskLimitMax{8};
     static constexpr int32_t AttackValue{600};
@@ -104,8 +105,9 @@ class AiPlayer {
     SmartPointer<Task> find_mines_task;
     SmartPointer<Task> place_mines_task;
     SmartPointer<TaskAttackReserve> attack_reserve_task;
-    // ranked from the most to the least urgent, sized at each turn start
-    std::vector<SmartPointer<Task>> attack_tasks;
+    // the places for attacks on threats near the team's buildings, and as many for the other attacks, set at each turn
+    // start
+    int32_t attack_limit{AttackTaskLimitMin};
     // the military value one attack may draw, set at each turn start
     int32_t attack_value_share{AttackValue};
 
@@ -173,7 +175,7 @@ class AiPlayer {
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
     Point GetUnitClusterCoordinates(uint16_t team, SmartList<UnitInfo>* units);
     Point GetTeamClusterCoordinates(uint16_t team);
-    void UpdatePriorityTasks();
+    void UpdateAttackLimits();
     bool IsSpottedUnitDisproved(SpottedUnit& spotted_unit) const;
     void ForgetSpottedUnits();
     void ForgetBlockedClearings();

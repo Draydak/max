@@ -483,7 +483,7 @@ UnitInfo* TaskKillUnit::FindClosestCombatUnit(SmartList<UnitInfo>* units_, UnitI
     uint16_t task_priority = GetPriority();
 
     for (auto it = units_->Begin(), it_end = units_->End(); it != it_end; ++it) {
-        if ((*it).ammo > 0 && Task_IsRecruitable(it->Get(), m_team, task_priority)) {
+        if ((*it).ammo > 0 && Task_IsRecruitable(it->Get(), m_team, task_priority, this)) {
             if (IsUnitSuitable(*it)) {
                 if (!map || map->Search(Point((*it).grid_x, (*it).grid_y))) {
                     int32_t distance_ = Access_GetSquaredDistance(it->Get(), spotted_unit->GetLastPosition());
@@ -542,21 +542,23 @@ bool TaskKillUnit::AddFinisher(UnitInfo& unit) {
     bool result = false;
 
     if (spotted_unit && spotted_unit->GetHits() > 0 && rounds > 0 && unit.ammo >= rounds && managed_unit != unit &&
-        Task_IsRecruitable(&unit, m_team, GetPriority())) {
-        if (!weight_table.GetCount()) {
-            FindVaildTypes();
-        }
+        Task_IsRecruitable(&unit, m_team, GetPriority()) && IsTypeUsable(unit.GetUnitType())) {
+        unit.RemoveTasks();
+        AddUnit(unit);
+        Task_RemindMoveFinished(&unit, true);
 
-        if (weight_table.GetWeight(unit.GetUnitType())) {
-            unit.RemoveTasks();
-            AddUnit(unit);
-            Task_RemindMoveFinished(&unit, true);
-
-            result = true;
-        }
+        result = true;
     }
 
     return result;
+}
+
+bool TaskKillUnit::IsTypeUsable(ResourceID unit_type) {
+    if (!weight_table.GetCount()) {
+        FindVaildTypes();
+    }
+
+    return weight_table.GetWeight(unit_type) > 0;
 }
 
 bool TaskKillUnit::IsAttackShareLeft() {
@@ -833,9 +835,10 @@ void TaskKillUnit::EventUnitDestroyed(UnitInfo& unit) {
     if (spotted_unit && spotted_unit->GetUnit() == &unit) {
         TaskAttack* attack = dynamic_cast<TaskAttack*>(m_parent.Get());
 
-        // the attack keeps the units that can strike one of its targets this turn
+        // the attack keeps the units for its other targets, first those that can strike one of them this turn
         if (attack) {
             attack->PressOn(*this);
+            attack->KeepUnits(*this);
         }
 
         for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {

@@ -49,6 +49,8 @@ class TaskAttack : public Task {
     uint32_t access_flags;
     // the domains chosen for the attack, which the air units leave in a turn when they would die near the target
     uint32_t unit_domains{MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT};
+    // the turn in which the attack last waited for units or destroyed a target
+    int32_t march_turn{0};
     SmartPointer<UnitInfo> recon_unit;
     SmartObjectArray<ResourceID> managed_unit_types;
     bool attack_zone_reached;
@@ -69,6 +71,18 @@ class TaskAttack : public Task {
     /* The losses within this many cells of a target count for the attack's unit domains.
      */
     static constexpr int32_t KillZoneRange{10};
+
+    /* Two attacks merge only while their current targets lie within this many cells.
+     */
+    static constexpr int32_t MergeRange{8};
+
+    /* An attack takes on further targets within this many cells of one that is gone.
+     */
+    static constexpr int32_t NextTargetRange{15};
+
+    /* An attack under way holds its units this many turns after it set out or last destroyed a target.
+     */
+    static constexpr int32_t MarchTurns{10};
 
     int32_t GetKillZoneLoss(const SpottedUnit* target, uint32_t domains);
     bool IsInSeaKillZone(const SpottedUnit* target);
@@ -98,8 +112,13 @@ class TaskAttack : public Task {
     bool IsReconUnitAvailable();
     void EvaluateAttackReadiness();
     bool IsDefenderDangerous(SpottedUnit* spotted_unit);
+    bool IsNear(const TaskAttack& other) const;
     void RemoveTask(TaskKillUnit* task);
     void AssessEnemyUnits();
+    TaskKillUnit* FindNearestTarget() const;
+    TaskKillUnit* FindNextTarget(UnitInfo& unit, const SpottedUnit& lost_target);
+    void PassOnUnits(const std::vector<UnitInfo*>& units, const SpottedUnit& lost_target);
+    bool AddNextTarget(const SpottedUnit& lost_target);
     void HandOverUnit(UnitInfo& unit, TaskKillUnit& task);
     void AddTargetsWithinReach(SmartList<UnitInfo>& units);
     uint8_t Strike(Task* task, UnitInfo* unit, Point site);
@@ -117,7 +136,17 @@ public:
      */
     void PressOn(TaskKillUnit& task);
 
+    /* Keeps the units of a kill task whose target was destroyed for the attack's other targets, or for further ones
+     * near the destroyed one when no other needs them.
+     */
+    void KeepUnits(TaskKillUnit& task);
+
+    /* Whether one of the attack's kill tasks has a unit.
+     */
+    bool HasUnits() const;
+
     bool IsUnitUsable(UnitInfo& unit);
+    bool RefusesUnits(uint16_t task_priority) const;
     int32_t GetCautionLevel(UnitInfo& unit);
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;
@@ -156,7 +185,7 @@ public:
     int32_t GetDefendersFire();
 
     bool IsCurrentTarget(const TaskKillUnit* task) const;
-    TaskKillUnit* GetFinisherTask() const;
+    TaskKillUnit* GetCurrentTask() const;
 
 #if !defined(NDEBUG)
     std::string GetCensus();

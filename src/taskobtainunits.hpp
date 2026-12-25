@@ -45,7 +45,7 @@ public:
     /* Whether a request of the team at the priority takes the unit: a unit of the team ready for orders without a
      * task, or, unless only such units count, one whose task ranks below the request and gives it up.
      */
-    static bool IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode);
+    static bool IsCandidate(UnitInfo* unit, uint16_t team, uint16_t priority, bool mode, Task* taker = nullptr);
 
     uint32_t CountInstancesOfUnitType(ResourceID unit_type);
 

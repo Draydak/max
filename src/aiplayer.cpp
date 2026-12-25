@@ -222,6 +222,10 @@ Point AiPlayer::GetTeamClusterCoordinates(uint16_t team) {
     return site;
 }
 
+/* Starts an attack on the target unless a task has it already. Attacks on threats near the team's buildings and the
+ * other attacks have places of their own, as many as the attack limit each. Without a free one the new attack takes the
+ * place of the lowest ranked one of its kind that ranks below it and has no units yet.
+ */
 void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority) {
     if (!spotted_unit->GetTask() && !TaskStealthManager::IsLeftToInfiltrators(*spotted_unit)) {
         if (task_priority > TASK_PRIORITY_ATTACK_MOBILE && AiAttack_IsPriorityTarget(*spotted_unit, player_team)) {
@@ -230,25 +234,34 @@ void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority
 
         uint16_t target_task_priority =
             AiAttack_GetTargetFlags(nullptr, *spotted_unit) + task_priority + TASK_PRIORITY_OFFSET_CENSUS_SLACK;
-        const int32_t task_limit = attack_tasks.size();
-        int32_t task_index;
+        const bool is_urgent = task_priority == TASK_PRIORITY_ATTACK_MOBILE;
+        SmartPointer<TaskAttack> lowest;
+        int32_t count = 0;
 
-        for (task_index = 0; task_index < task_limit && attack_tasks[task_index]; ++task_index) {
-        }
+        for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end;
+             ++it) {
+            if ((*it).GetTeam() == player_team && (*it).GetType() == TaskType_TaskAttack) {
+                TaskAttack* const attack = dynamic_cast<TaskAttack*>(it->Get());
 
-        if (task_index == task_limit) {
-            for (--task_index; task_index >= 0 && attack_tasks[task_index]->ComparePriority(target_task_priority) <= 0;
-                 --task_index) {
+                if (attack->IsUrgent() == is_urgent) {
+                    ++count;
+
+                    if (!attack->HasUnits() && attack->ComparePriority(target_task_priority) > 0 &&
+                        (!lowest || attack->ComparePriority(lowest->GetPriority()) > 0)) {
+                        lowest = attack;
+                    }
+                }
             }
         }
 
-        if (task_index >= 0) {
-            if (attack_tasks[task_index]) {
-                attack_tasks[task_index]->RemoveSelf();
+        if (count < attack_limit || lowest) {
+            if (count >= attack_limit) {
+                lowest->RemoveSelf();
             }
 
-            attack_tasks[task_index] = new (std::nothrow) TaskAttack(spotted_unit, task_priority);
-            TaskManager.AppendTask(*attack_tasks[task_index]);
+            SmartPointer<Task> attack(new (std::nothrow) TaskAttack(spotted_unit, task_priority));
+
+            TaskManager.AppendTask(*attack);
         }
     }
 }
@@ -271,44 +284,15 @@ int32_t AiPlayer::GetMilitaryValue() const {
     return result;
 }
 
-void AiPlayer::UpdatePriorityTasks() {
+void AiPlayer::UpdateAttackLimits() {
     const int32_t military_value = GetMilitaryValue();
-    const int32_t task_limit =
-        std::clamp((military_value + AttackValue - 1) / AttackValue, AttackTaskLimitMin, AttackTaskLimitMax);
 
-    // an attack may draw twice its even share, as the slots are rarely all taken
-    attack_value_share = std::max(AttackValue, (2 * military_value) / task_limit);
+    attack_limit = std::clamp((military_value + AttackValue - 1) / AttackValue, AttackTaskLimitMin, AttackTaskLimitMax);
 
-    AILOG(log, "Attack limit {} for military value {}, share {}.", task_limit, military_value, attack_value_share);
+    // an attack may draw twice its even share, as the places are rarely all taken
+    attack_value_share = std::max(AttackValue, (2 * military_value) / attack_limit);
 
-    attack_tasks.assign(task_limit, nullptr);
-
-    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
-        if ((*it).GetTeam() == player_team && (*it).GetType() == TaskType_TaskAttack) {
-            uint16_t task_priority = (*it).GetPriority();
-            int32_t task_index;
-
-            for (task_index = 0; task_index < task_limit && attack_tasks[task_index] &&
-                                 attack_tasks[task_index]->ComparePriority(task_priority) <= 0;
-                 ++task_index) {
-            }
-
-            if (task_index == task_limit) {
-                (*it).RemoveSelf();
-
-            } else {
-                if (attack_tasks[task_limit - 1]) {
-                    attack_tasks[task_limit - 1]->RemoveSelf();
-                }
-
-                for (int32_t i = task_limit - 1; i > task_index; --i) {
-                    attack_tasks[i] = attack_tasks[i - 1];
-                }
-
-                attack_tasks[task_index] = (*it);
-            }
-        }
-    }
+    AILOG(log, "Attack limit {} for military value {}, share {}.", attack_limit, military_value, attack_value_share);
 }
 
 void AiPlayer::DetermineTargetLocation(Point position) {
@@ -1793,8 +1777,7 @@ void AiPlayer::UpgradeUnitType() {
     }
 }
 
-AiPlayer::AiPlayer()
-    : attack_tasks(AttackTaskLimitMin), info_map(nullptr), mine_map(nullptr), target_location(1, 1) {}
+AiPlayer::AiPlayer() : info_map(nullptr), mine_map(nullptr), target_location(1, 1) {}
 
 AiPlayer::~AiPlayer() {
     if (info_map) {
@@ -1954,7 +1937,7 @@ void AiPlayer::BeginTurn() {
 
         DetermineTargetLocation(position);
 
-        UpdatePriorityTasks();
+        UpdateAttackLimits();
 
         ATTACK_CENSUS_LOG(player_team);
 
@@ -2664,7 +2647,7 @@ void AiPlayer::Init(uint16_t team) {
     attack_reserve_task = nullptr;
     defense_reserve_task = nullptr;
 
-    attack_tasks.assign(AttackTaskLimitMin, nullptr);
+    attack_limit = AttackTaskLimitMin;
 
     int32_t opponent = ResourceManager_GetSettings()->GetNumericValue("opponent");
 
