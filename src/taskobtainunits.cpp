@@ -220,7 +220,8 @@ bool TaskObtainUnits::IsUnitTaken(UnitInfo& unit) {
         result = dynamic_cast<TaskCreateBuilding*>(m_parent.Get())->IsBuilderTaken(unit);
 
     } else if (m_parent &&
-               (m_parent->GetType() == TaskType_TaskDefenseReserve || m_parent->GetType() == TaskType_TaskKillUnit)) {
+               (m_parent->GetType() == TaskType_TaskDefenseReserve || m_parent->GetType() == TaskType_TaskKillUnit ||
+                m_parent->GetType() == TaskType_TaskAttack)) {
         result = m_parent->IsUnitUsable(unit);
     }
 
