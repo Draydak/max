@@ -187,6 +187,10 @@ Task* SpottedUnit::GetTask() const { return task.Get(); }
 
 void SpottedUnit::SetTask(Task* task_) { task = task_; }
 
+void SpottedUnit::RefuseFrontalAttacks() { refusal_turn = GameManager_TurnCounter; }
+
+bool SpottedUnit::IsRefusingFrontalAttacks() const { return refusal_turn == GameManager_TurnCounter; }
+
 Point SpottedUnit::GetLastPosition() const {
     // a unit in sight is where it stands, one out of sight where the team saw it last
     if (IsVisible()) {

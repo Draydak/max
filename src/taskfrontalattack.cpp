@@ -47,20 +47,22 @@ void TaskFrontalAttack::MoveFinishedCallback(Task* task, UnitInfo* unit, char re
 void TaskFrontalAttack::Finish() {
     SmartPointer<Task> frontal_attack_task(this);
 
-    // an attack that gives up on a live target without moving a unit changed nothing, and reminded units would only
-    // start the same attack again; a cancelled attack has no target any more
-    const bool is_reminder_due = movement_in_progress || !spotted_unit || spotted_unit->GetHits() == 0;
+    // an attack that gives up on a live target without moving a unit changed nothing, and its units, which are reminded
+    // now, would only start the same attack again; a cancelled attack has no target any more
+    if (!movement_in_progress && spotted_unit && spotted_unit->GetHits() > 0) {
+        spotted_unit->RefuseFrontalAttacks();
+    }
 
     for (auto it = units1.Begin(), it_end = units1.End(); it != it_end; ++it) {
         Task_RemoveMovementTasks(it->Get());
-        (*it).RemoveTask(this, is_reminder_due);
+        (*it).RemoveTask(this);
     }
 
     units1.Clear();
 
     for (auto it = units2.Begin(), it_end = units2.End(); it != it_end; ++it) {
         Task_RemoveMovementTasks(it->Get());
-        (*it).RemoveTask(this, is_reminder_due);
+        (*it).RemoveTask(this);
     }
 
     units2.Clear();

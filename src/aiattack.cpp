@@ -1175,6 +1175,12 @@ bool AiAttack_EvaluateAssault(UnitInfo* unit, Task* task,
                                     }
 
                                     if (attack_potential < spotted_unit->GetHits()) {
+                                        if (spotted_unit->IsRefusingFrontalAttacks()) {
+                                            AiAttack_SetAttackTargetCooldown(*spotted_unit);
+
+                                            return Task_RetreatIfNecessary(task, unit, Ai_DetermineCautionLevel(unit));
+                                        }
+
                                         SmartPointer<Task> frontal_attack_task(new (std::nothrow) TaskFrontalAttack(
                                             unit_team, &*spotted_unit, caution_level));
 
