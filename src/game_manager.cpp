@@ -1982,9 +1982,12 @@ void GameManager_GameSetup(int32_t game_state) {
         GameManager_UpdateHumanPlayerCount();
         GameManager_UpdateMainMapView(MAP_VIEW_ZOOM, 4, 0, false);
 
+        // a team that has lost all its units looks at the middle of the map
         const auto unit = GameManager_GetFirstRelevantUnit(GameManager_PlayerTeam);
+        const Point center = unit ? Point(unit->grid_x, unit->grid_y)
+                                  : Point(ResourceManager_MapSize.x / 2, ResourceManager_MapSize.y / 2);
 
-        GameManager_UpdateMainMapView(MAP_VIEW_CENTER, unit->grid_x, unit->grid_y);
+        GameManager_UpdateMainMapView(MAP_VIEW_CENTER, center.x, center.y);
         GameManager_ProcessTick(true);
     }
 
