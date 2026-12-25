@@ -52,6 +52,7 @@ TaskAttack::TaskAttack(SpottedUnit* spotted_unit, uint16_t task_priority)
     target_team = spotted_unit->GetUnitTeam();
     access_flags = 0;
     march_turn = GameManager_TurnCounter;
+    success_turn = GameManager_TurnCounter;
 
     TaskKillUnit* task = new (std::nothrow) TaskKillUnit(this, spotted_unit, task_priority);
 
@@ -301,41 +302,96 @@ void TaskAttack::Init() {
     RemindTurnStart(true);
 }
 
+/* Whether the attack has had units for GiveUpTurns and destroyed nothing. One on enemies near the own buildings never
+ * gives up, and a strike under way is carried out first.
+ */
+bool TaskAttack::IsHopeless() {
+    return !IsUrgent() && !IsStrikeRunning() && GameManager_TurnCounter - success_turn >= GiveUpTurns;
+}
+
+/* Ends the attack, so that its units go where they can do more. Its targets get no new one for a while.
+ */
+void TaskAttack::GiveUp() {
+    AILOG(log, "Task Attack: give up after {} turns without a kill.", GameManager_TurnCounter - success_turn);
+
+    for (auto it = primary_targets.Begin(), it_end = primary_targets.End(); it != it_end; ++it) {
+        if ((*it).GetSpottedUnit()) {
+            (*it).GetSpottedUnit()->GiveUp();
+        }
+    }
+
+    Finish();
+}
+
+int32_t TaskAttack::CountUnits() const {
+    int32_t result = 0;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        result += (*it).GetUnits().GetCount();
+    }
+
+    return result;
+}
+
+/* Whether one of the units can fire at the target from where it stands. A target that dies out of reach of them all was
+ * destroyed by others.
+ */
+bool TaskAttack::IsInReach(const SpottedUnit& target) const {
+    bool result = false;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end && !result; ++it) {
+        for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end && !result; ++it2) {
+            result = AiAttack_CanAttack(it2->Get(), target);
+        }
+    }
+
+    return result;
+}
+
 void TaskAttack::BeginTurn() {
     if (op_state <= ATTACK_STATE_WAIT) {
         march_turn = GameManager_TurnCounter;
     }
 
-    if (op_state == ATTACK_STATE_INIT || !Randomizer_Generate(21)) {
-        unit_domains = EvaluateUnitDomains();
+    if (op_state == ATTACK_STATE_INIT || !HasUnits()) {
+        success_turn = GameManager_TurnCounter;
     }
 
-    BeginStrikeTurn();
+    if (IsHopeless()) {
+        GiveUp();
 
-    // a running strike keeps its targets and members
-    if (!IsStrikeRunning()) {
-        AssessEnemyUnits();
-    }
-
-    attack_zone_reached = false;
-
-    if (secondary_targets.GetCount()) {
-        if (kill_unit_task && TaskAttack_IsMobile(*kill_unit_task)) {
-            kill_unit_task = nullptr;
+    } else {
+        if (op_state == ATTACK_STATE_INIT || !Randomizer_Generate(21)) {
+            unit_domains = EvaluateUnitDomains();
         }
 
-        ChooseFirstTarget();
-        UpdateReconUnit();
-        EvaluateAttackReadiness();
+        BeginStrikeTurn();
 
-        if (!support_attack_task && secondary_targets.GetCount() > 5) {
-            support_attack_task = new (std::nothrow) TaskSupportAttack(this);
-
-            TaskManager.AppendTask(*support_attack_task);
+        // a running strike keeps its targets and members
+        if (!IsStrikeRunning()) {
+            AssessEnemyUnits();
         }
-    }
 
-    ContinueStrike();
+        attack_zone_reached = false;
+
+        if (secondary_targets.GetCount()) {
+            if (kill_unit_task && TaskAttack_IsMobile(*kill_unit_task)) {
+                kill_unit_task = nullptr;
+            }
+
+            ChooseFirstTarget();
+            UpdateReconUnit();
+            EvaluateAttackReadiness();
+
+            if (!support_attack_task && secondary_targets.GetCount() > 5) {
+                support_attack_task = new (std::nothrow) TaskSupportAttack(this);
+
+                TaskManager.AppendTask(*support_attack_task);
+            }
+        }
+
+        ContinueStrike();
+    }
 }
 
 void TaskAttack::ChildComplete(Task* task) {
@@ -573,8 +629,8 @@ TaskKillUnit* TaskAttack::FindNextTarget(UnitInfo& unit, const SpottedUnit& lost
     return result;
 }
 
-/* Takes on the enemy building or Constructor nearest to the lost target that no task has yet, for a sweep the nearest
- * unit of any type. False when there is none within range.
+/* Takes on the enemy building or Constructor nearest to the lost target that no task has yet and none gave up, for a
+ * sweep the nearest unit of any type. False when there is none within range.
  */
 bool TaskAttack::AddNextTarget(const SpottedUnit& lost_target) {
     AiPlayer& player = AiPlayer_Teams[m_team];
@@ -586,7 +642,7 @@ bool TaskAttack::AddNextTarget(const SpottedUnit& lost_target) {
 
         if (distance < minimum_distance && it->Get() != &lost_target && !(*it).GetTask() && (*it).GetHits() > 0 &&
             (((*it).GetUnitFlags() & BUILDING) || (*it).GetUnitType() == CONSTRCT || IsSwept(*it)) &&
-            player.IsEnemyTeam((*it).GetUnitTeam())) {
+            player.IsEnemyTeam((*it).GetUnitTeam()) && !(*it).IsGivenUp()) {
             target = it->Get();
             minimum_distance = distance;
         }
@@ -647,6 +703,10 @@ void TaskAttack::KeepUnits(TaskKillUnit& task) {
     std::vector<UnitInfo*> units;
 
     march_turn = GameManager_TurnCounter;
+
+    if (IsInReach(*task.GetSpottedUnit())) {
+        success_turn = GameManager_TurnCounter;
+    }
 
     TaskAttack_AddFitUnits(task, units);
 
@@ -2283,7 +2343,14 @@ void TaskAttack::ChooseFirstTarget() {
     }
 }
 
+/* Takes over the targets of another attack and their units. The count toward giving up goes on, that of the attack with
+ * more units.
+ */
 void TaskAttack::CopyTargets(TaskAttack* other) {
+    if (other->CountUnits() > CountUnits()) {
+        success_turn = other->success_turn;
+    }
+
     for (auto it = other->primary_targets.Begin(), it_end = other->primary_targets.End(); it != it_end; ++it) {
         primary_targets.PushBack(*it);
     }

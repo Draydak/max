@@ -28,6 +28,10 @@
 #include "resource_manager.hpp"
 #include "teamunits.hpp"
 
+/* A target that an attack gave up gets no new one for this many turns.
+ */
+static constexpr int32_t SpottedUnit_GivenUpTurns{15};
+
 // how far from its target an attacker of these values can stand
 static int32_t SpottedUnit_GetAreaReach(UnitValues* values) {
     return values->GetAttribute(ATTRIB_RANGE) + values->GetAttribute(ATTRIB_ATTACK_RADIUS);
@@ -190,6 +194,12 @@ void SpottedUnit::SetTask(Task* task_) { task = task_; }
 void SpottedUnit::RefuseFrontalAttacks() { refusal_turn = GameManager_TurnCounter; }
 
 bool SpottedUnit::IsRefusingFrontalAttacks() const { return refusal_turn == GameManager_TurnCounter; }
+
+void SpottedUnit::GiveUp() { give_up_turn = GameManager_TurnCounter; }
+
+bool SpottedUnit::IsGivenUp() const {
+    return give_up_turn >= 0 && GameManager_TurnCounter - give_up_turn < SpottedUnit_GivenUpTurns;
+}
 
 Point SpottedUnit::GetLastPosition() const {
     // a unit in sight is where it stands, one out of sight where the team saw it last

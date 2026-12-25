@@ -50,6 +50,8 @@ class SpottedUnit : public SmartObject {
     uint32_t unit_id{UnitInfo::NO_ID};
     // the last turn in which a frontal attack on the unit gave up, not saved
     int32_t refusal_turn{-1};
+    // the turn in which an attack gave the unit up, not saved
+    int32_t give_up_turn{-1};
 
     void TakeSnapshot();
     void TakeFullStrengthSnapshot(UnitValues* values);
@@ -71,6 +73,11 @@ public:
      */
     void RefuseFrontalAttacks();
     bool IsRefusingFrontalAttacks() const;
+
+    /* An attack that destroys nothing for some turns gives its targets up, and they get no new one for a while.
+     */
+    void GiveUp();
+    bool IsGivenUp() const;
 
     Point GetLastPosition() const;
     int32_t GetLastPositionX() const;

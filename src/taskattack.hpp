@@ -54,6 +54,8 @@ class TaskAttack : public Task {
     uint32_t unit_domains{MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT};
     // the turn in which the attack last waited for units or destroyed a target
     int32_t march_turn{0};
+    // the last turn in which the attack had no unit or destroyed a target
+    int32_t success_turn{0};
     SmartPointer<UnitInfo> recon_unit;
     SmartObjectArray<ResourceID> managed_unit_types;
     bool attack_zone_reached;
@@ -129,6 +131,14 @@ class TaskAttack : public Task {
      */
     static constexpr int32_t MarchTurns{10};
 
+    /* An attack that has units and destroys nothing for this many turns gives up.
+     */
+    static constexpr int32_t GiveUpTurns{15};
+
+    bool IsHopeless();
+    void GiveUp();
+    int32_t CountUnits() const;
+    bool IsInReach(const SpottedUnit& target) const;
     int32_t GetKillZoneLoss(const SpottedUnit* target, uint32_t domains);
     bool IsInSeaKillZone(const SpottedUnit* target);
     uint32_t EvaluateUnitDomains();

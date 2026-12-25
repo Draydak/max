@@ -188,7 +188,7 @@ static void TaskAttackReserve_GetAttacks(uint16_t team, std::vector<TaskAttackRe
 }
 
 /* The recorded unit of the enemy team nearest to the site that lies farther than the range from the targets of all
- * attacks on the team, nullptr when there is none. Those that move come last.
+ * attacks on the team and that no attack gave up, nullptr when there is none. Those that move come last.
  */
 static SpottedUnit* TaskAttackReserve_FindRemnant(uint16_t team, uint16_t enemy_team, Point site, int32_t range,
                                                   const std::vector<TaskAttackReserveAttack>& attacks) {
@@ -203,7 +203,7 @@ static SpottedUnit* TaskAttackReserve_FindRemnant(uint16_t team, uint16_t enemy_
 
         if ((*it).GetUnitTeam() == enemy_team && (*it).GetHits() > 0 && !(*it).GetTask() &&
             !((*it).GetUnitFlags() & (CONNECTOR_UNIT | GROUND_COVER)) && distance < minimum_distance &&
-            !TaskStealthManager::IsLeftToInfiltrators(*it)) {
+            !(*it).IsGivenUp() && !TaskStealthManager::IsLeftToInfiltrators(*it)) {
             bool is_covered = false;
 
             for (const TaskAttackReserveAttack& entry : attacks) {

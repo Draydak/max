@@ -2161,7 +2161,7 @@ void AiPlayer::BeginTurn() {
                 if (AiAttack_IsWithinReach(*it, player_team)) {
                     DetermineAttack(it->Get(), TASK_PRIORITY_ATTACK_MOBILE);
 
-                } else if (IsEnemyTeam(target_team) || target_team == PLAYER_TEAM_ALIEN) {
+                } else if ((IsEnemyTeam(target_team) || target_team == PLAYER_TEAM_ALIEN) && !(*it).IsGivenUp()) {
                     if ((target_type == CONSTRCT && (*it).IsBuilding()) || IsKeyFacility(target_type) ||
                         (target_team == PLAYER_TEAM_ALIEN &&
                          ((*it).GetUnitFlags() & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT)))) {
