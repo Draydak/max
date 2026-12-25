@@ -134,6 +134,7 @@ public:
     static constexpr uint32_t AI_STATE_TARGET_COOLDOWN_MASK = 0x000000FE;
     static constexpr uint32_t AI_STATE_MOVE_FINISHED_REMINDER = 0x00000100;
     static constexpr uint32_t AI_STATE_RETREAT_REMINDER = 0x00000200;
+    static constexpr uint32_t AI_STATE_NO_RIDE = 0x00000400;
 
     static constexpr uint8_t STATUS_SENTRY = 0x01;
     static constexpr uint8_t STATUS_POWER = 0x02;

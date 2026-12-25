@@ -56,6 +56,8 @@ class TaskMove : public Task {
     bool is_set_down;
     // the transporter could not get on and unloads the passenger where it can
     bool is_dumped;
+    // the squared distance to the destination where the last ride was ordered
+    int32_t ride_distance;
     uint8_t path_result;
     uint8_t stop_cell_searches;
     std::vector<Point> blocked_cells;

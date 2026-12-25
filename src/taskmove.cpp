@@ -113,6 +113,7 @@ TaskMove::TaskMove(UnitInfo* unit, Task* task, uint16_t minimum_distance_, uint8
     move_order_issued = false;
     is_set_down = false;
     is_dumped = false;
+    ride_distance = INT32_MAX;
     stop_cell_searches = 0;
 }
 
@@ -144,6 +145,7 @@ TaskMove::TaskMove(UnitInfo* unit, void (*result_callback_)(Task* task, UnitInfo
     move_order_issued = false;
     is_set_down = false;
     is_dumped = false;
+    ride_distance = INT32_MAX;
     stop_cell_searches = 0;
 }
 
@@ -427,7 +429,7 @@ void TaskMove::EventZoneCleared(Zone* zone_, bool status) {
 }
 
 void TaskMove::AttemptTransport() {
-    if (!IsCarried(passenger->GetUnitType())) {
+    if (!IsCarried(passenger->GetUnitType()) || (passenger->GetAiStateBits() & UnitInfo::AI_STATE_NO_RIDE)) {
         Finished(TASKMOVE_RESULT_BLOCKED);
 
     } else {
@@ -580,7 +582,8 @@ void TaskMove::Search(bool mode) {
         }
 
         if (mode) {
-            request->EnableCachedPaths(transporter_unit_type == INVALID_ID);
+            request->EnableCachedPaths(transporter_unit_type == INVALID_ID &&
+                                       !(passenger->GetAiStateBits() & UnitInfo::AI_STATE_NO_RIDE));
         }
 
         stop_cell_searches = 0;
@@ -981,28 +984,36 @@ void TaskMove::RetryMove() {
 }
 
 /* At its destination the move ends as a success, short of it the passenger searches the rest of its way. A dumped
- * passenger is blocked.
+ * passenger is blocked. As rides cost no movement points, one that failed or gained no ground is the passenger's last
+ * in the turn, whatever it is ordered to do next.
  */
 void TaskMove::ContinueFromDropOff() {
     const Point position(passenger->grid_x, passenger->grid_y);
+    const int32_t distance = Access_GetSquaredDistance(position, destination_waypoint);
 
     AILOG(log, "Set down at [{},{}], destination [{},{}].", position.x + 1, position.y + 1, destination_waypoint.x + 1,
           destination_waypoint.y + 1);
 
     is_set_down = false;
 
-    if (destination_waypoint.x < 0 || Access_GetSquaredDistance(position, destination_waypoint) <= minimum_distance) {
+    if (destination_waypoint.x < 0 || distance <= minimum_distance) {
         Finished(TASKMOVE_RESULT_SUCCESS);
 
-    } else if (is_dumped) {
-        Finished(TASKMOVE_RESULT_BLOCKED);
-
     } else {
-        passenger_waypoint = destination_waypoint;
-        transport_waypoint = destination_waypoint;
-        passenger_destination = destination_waypoint;
+        if (is_dumped || distance >= ride_distance) {
+            passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RIDE, true);
+        }
 
-        Search(true);
+        if (is_dumped) {
+            Finished(TASKMOVE_RESULT_BLOCKED);
+
+        } else {
+            passenger_waypoint = destination_waypoint;
+            transport_waypoint = destination_waypoint;
+            passenger_destination = destination_waypoint;
+
+            Search(true);
+        }
     }
 }
 
@@ -2157,6 +2168,7 @@ void TaskMove::FindTransport(ResourceID unit_type) {
     AILOG(log, "Find transport.");
 
     transporter_unit_type = unit_type;
+    ride_distance = Access_GetSquaredDistance(&*passenger, destination_waypoint);
 
     for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
         if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskTransport) {
