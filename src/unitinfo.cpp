@@ -3514,14 +3514,15 @@ void UnitInfo::SetDisabled(bool disabled) noexcept {
 }
 
 /* A hidden unit makes way for a mover that would find it: it steps into a cell that it can enter and pay for, and
- * its waiting move goes on from there. False when it keeps its cell, so that the mover's team finds it.
+ * its waiting move goes on from there. The mover asks again until the cell is free, and a unit whose step is under way
+ * has paid for it. False when the unit keeps its cell, so that the mover's team finds it.
  */
 bool UnitInfo::AttemptSideStep(int32_t grid_x, int32_t grid_y, int32_t angle) {
     bool result;
 
     // an engaged or disabled unit keeps its cell and its order, the mover has to treat it as a blocker
     if ((orders == ORDER_AWAIT || orders == ORDER_MOVE) && !UnitsManager_IsEngaged(this) && !IsDisabled()) {
-        if (speed > 0) {
+        if (speed > 0 || in_transit) {
             if (this->grid_x != grid_x || this->grid_y != grid_y) {
                 int32_t backup_grid_x = this->grid_x;
                 int32_t backup_grid_y = this->grid_y;
