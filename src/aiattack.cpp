@@ -587,7 +587,8 @@ bool AiAttack_FindAttackSupport(const SpottedUnit& target, SmartList<UnitInfo>* 
     if (target.IsVisible() && GameManager_IsActiveTurn(team)) {
         for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
             if ((*it).team == team && (*it).shots > 0 && Task_IsReadyToTakeOrders(it->Get()) &&
-                !TaskStealthOperation::HoldsFire(it->Get()) && AiAttack_CanAttack(it->Get(), target)) {
+                !TaskStealthOperation::HoldsFire(it->Get()) && !TaskAttack::HoldsFire(it->Get()) &&
+                AiAttack_CanAttack(it->Get(), target)) {
                 if ((target_type != LANDMINE && target_type != SEAMINE) ||
                     (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK_RADIUS) > 0 ||
                     Ai_GetDefinitionTurns((*it).GetUnitType()) < 6) {
@@ -859,9 +860,20 @@ bool AiAttack_EvaluateAttack(UnitInfo* unit, bool mode) {
                             consider_cooldown = false;
                         }
 
-                        spotted_unit =
-                            AiAttack_SelectTargetToAttack(unit, unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE), 0,
-                                                          CAUTION_LEVEL_NONE, consider_cooldown);
+                        spotted_unit = TaskAttack::FindStrikeTarget(unit);
+
+                        if (spotted_unit && AiAttack_CanAttack(unit, *spotted_unit)) {
+                            // the strike has weighed its losses
+                            mode = false;
+
+                        } else if (TaskAttack::HoldsFire(unit)) {
+                            spotted_unit = nullptr;
+
+                        } else {
+                            spotted_unit =
+                                AiAttack_SelectTargetToAttack(unit, unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE),
+                                                              0, CAUTION_LEVEL_NONE, consider_cooldown);
+                        }
 
                         if (spotted_unit) {
                             const ResourceID target_type = spotted_unit->GetUnitType();
@@ -1214,8 +1226,16 @@ bool AiAttack_EvaluateAssault(UnitInfo* unit, Task* task,
     return result;
 }
 
+/* The attack that the unit serves, also on a move and while it waits to attack.
+ */
 TaskAttack* AiAttack_GetAttackTask(UnitInfo* unit) {
-    Task* task = unit->GetTask();
+    Task* task = nullptr;
+
+    for (auto it = unit->GetTasks().Begin(), it_end = unit->GetTasks().End(); it != it_end && !task; ++it) {
+        if ((*it).GetType() != TaskType_TaskWaitToAttack) {
+            task = it->Get();
+        }
+    }
 
     while (task) {
         int32_t task_type = task->GetType();

@@ -37,6 +37,7 @@
 #include "randomizer.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
+#include "strikeplanner.hpp"
 #include "task_manager.hpp"
 #include "taskrepair.hpp"
 #include "tasktransport.hpp"
@@ -63,6 +64,10 @@ TaskAttack::~TaskAttack() {}
 static bool TaskAttack_IsMobile(const TaskKillUnit& task) {
     return task.GetSpottedUnit() && !(task.GetSpottedUnit()->GetUnitFlags() & STATIONARY);
 }
+
+/* A member of a running strike stays until its part is done.
+ */
+bool TaskAttack::IsUnitTransferable(UnitInfo& unit) { return !IsInStrike(unit) && Task::IsUnitTransferable(unit); }
 
 bool TaskAttack::IsUnitUsable(UnitInfo& unit) { return !recon_unit && IsReconUnitUsable(&unit); }
 
@@ -303,7 +308,12 @@ void TaskAttack::BeginTurn() {
         unit_domains = EvaluateUnitDomains();
     }
 
-    AssessEnemyUnits();
+    BeginStrikeTurn();
+
+    // a running strike keeps its targets and members
+    if (!IsStrikeRunning()) {
+        AssessEnemyUnits();
+    }
 
     attack_zone_reached = false;
 
@@ -322,6 +332,8 @@ void TaskAttack::BeginTurn() {
             TaskManager.AppendTask(*support_attack_task);
         }
     }
+
+    ContinueStrike();
 }
 
 void TaskAttack::ChildComplete(Task* task) {
@@ -373,7 +385,13 @@ static bool TaskAttack_CanStrikeThisTurn(UnitInfo* unit, const SpottedUnit& targ
     return result;
 }
 
+/* Gives the unit to another kill task of the attack. One that waits for its part of the strike or is on its way goes
+ * on with it.
+ */
 void TaskAttack::HandOverUnit(UnitInfo& unit, TaskKillUnit& task) {
+    StrikeOrder* order = FindStrikeOrder(unit);
+    const bool is_strike_ahead = order && order->state != STRIKE_ORDER_IN_PLACE && IsOrderOpen(*order);
+
     AILOG(log, "{} at [{},{}] takes on {} at [{},{}].",
           ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data(), unit.grid_x + 1, unit.grid_y + 1,
           ResourceManager_GetUnit(task.GetSpottedUnit()->GetUnitType()).GetSingularName().data(),
@@ -381,7 +399,66 @@ void TaskAttack::HandOverUnit(UnitInfo& unit, TaskKillUnit& task) {
 
     TaskManager.ClearUnitTasksAndRemindAvailable(&unit);
     task.AddUnit(unit);
+
+    order = FindStrikeOrder(unit);
+
+    if (order) {
+        order->task = &task;
+
+        if (is_strike_ahead) {
+            order->state = STRIKE_ORDER_WAITS;
+        }
+    }
+
     Task_RemindMoveFinished(&unit, true);
+}
+
+/* The attack's kill task for the target, a new one without recruits when it has none. None when the target belongs to
+ * another attack.
+ */
+TaskKillUnit* TaskAttack::GetKillTask(SpottedUnit& target) {
+    TaskKillUnit* result = nullptr;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end && !result; ++it) {
+        if ((*it).GetSpottedUnit() == &target) {
+            result = it->Get();
+        }
+    }
+
+    if (!result && !target.GetTask() && target.GetHits() > 0) {
+        SmartPointer<TaskKillUnit> kill_task(new (std::nothrow) TaskKillUnit(this, &target, m_base_priority));
+
+        kill_task->HoldRecruitsThisTurn();
+        target.SetTask(this);
+        secondary_targets.PushBack(*kill_task);
+        TaskManager.AppendTask(*kill_task);
+
+        result = kill_task.Get();
+    }
+
+    return result;
+}
+
+/* The units of a kill task that ends go on with the strike when they still have a part in it, for the kill task of
+ * their target there.
+ */
+void TaskAttack::KeepStrikers(TaskKillUnit& task) {
+    std::vector<UnitInfo*> strikers;
+
+    for (auto it = task.GetUnits().Begin(), it_end = task.GetUnits().End(); it != it_end; ++it) {
+        if (IsInStrike(*it)) {
+            strikers.push_back(it->Get());
+        }
+    }
+
+    for (UnitInfo* unit : strikers) {
+        StrikeOrder* const order = FindStrikeOrder(*unit);
+        TaskKillUnit* const next_task = order ? GetKillTask(*order->target) : nullptr;
+
+        if (next_task && next_task != &task) {
+            HandOverUnit(*unit, *next_task);
+        }
+    }
 }
 
 void TaskAttack::AddTargetsWithinReach(SmartList<UnitInfo>& units) {
@@ -430,6 +507,8 @@ void TaskAttack::AddTargetsWithinReach(SmartList<UnitInfo>& units) {
 void TaskAttack::PressOn(TaskKillUnit& task) {
     SmartList<UnitInfo> units;
 
+    KeepStrikers(task);
+
     for (auto it = task.GetUnits().Begin(), it_end = task.GetUnits().End(); it != it_end; ++it) {
         if ((*it).hits > 0 && (*it).shots > 0) {
             units.PushBack(*it);
@@ -468,7 +547,7 @@ void TaskAttack::PressOn(TaskKillUnit& task) {
     }
 }
 
-/* The attack's target nearest to the unit that units of its type may fight, without the lost one. Those that have units
+/* The attack's target nearest to the unit that it may fight and gets to, without the lost one. Those that have units
  * enough come last.
  */
 TaskKillUnit* TaskAttack::FindNextTarget(UnitInfo& unit, const SpottedUnit& lost_target) {
@@ -482,7 +561,7 @@ TaskKillUnit* TaskAttack::FindNextTarget(UnitInfo& unit, const SpottedUnit& lost
             const int32_t distance =
                 Access_GetSquaredDistance(&unit, target->GetLastPosition()) + ((*it).IsNeeded() ? 0 : INT32_MAX / 2);
 
-            if (distance < minimum_distance) {
+            if (distance < minimum_distance && (*it).IsWayOpen(unit)) {
                 result = it->Get();
                 minimum_distance = distance;
             }
@@ -708,6 +787,8 @@ void TaskAttack::RemoveSelf() {
     leader = nullptr;
     leader_task = nullptr;
     recon_unit = nullptr;
+    strike_orders.clear();
+    member_waits.clear();
 
     TaskManager.RemoveTask(*this);
 }
@@ -750,13 +831,17 @@ int32_t TaskAttack::GetHighestScan() {
     return unit_scan;
 }
 
+/* The members wait out of the enemies' fire until the group strikes, only the leader goes on. A member that gets no
+ * part in a strike moves up after some turns, as far as it survives.
+ */
 bool TaskAttack::MoveCombatUnit(Task* task, UnitInfo* unit) {
+    const bool is_alone = DecidesAlone(*unit);
     int32_t caution_level;
     bool result;
 
     AILOG(log, "Task Attack: move combat unit.");
 
-    if (op_state > ATTACK_STATE_GATHER_FORCES) {
+    if (op_state > ATTACK_STATE_GATHER_FORCES && (is_alone || leader == unit)) {
         caution_level = CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE;
 
     } else {
@@ -787,7 +872,7 @@ bool TaskAttack::MoveCombatUnit(Task* task, UnitInfo* unit) {
                         return false;
                     }
 
-                    if (projected_damage < unit->hits) {
+                    if (projected_damage < (is_alone ? unit->hits : 1)) {
                         SmartPointer<TaskMove> move_task(
                             new (std::nothrow) TaskMove(unit, task, 0, CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE, site,
                                                         &TaskTransport_MoveFinishedCallback));
@@ -797,7 +882,7 @@ bool TaskAttack::MoveCombatUnit(Task* task, UnitInfo* unit) {
                         return true;
                     }
 
-                    const uint8_t strike = Strike(task, unit, site);
+                    const uint8_t strike = is_alone ? Strike(task, unit, site) : STRIKE_NONE;
 
                     if (strike == STRIKE_MOVE) {
                         return true;
@@ -886,51 +971,13 @@ bool TaskAttack::MoveCombatUnit(Task* task, UnitInfo* unit) {
 struct TaskAttack_Fodder {
     UnitInfo* unit;
     Task* task;
+    int32_t shots;
     int32_t cost;
     int32_t value;
 };
 
 static bool TaskAttack_IsBetterFodder(const TaskAttack_Fodder& fodder, const TaskAttack_Fodder& other) {
     return fodder.value > other.value || (fodder.value == other.value && fodder.unit->GetId() < other.unit->GetId());
-}
-
-/* The squares of the unit's move to the site, as its speed counts them.
- */
-static int32_t TaskAttack_GetMoveDistance(UnitInfo* unit, Point site) {
-    return (Access_GetApproximateDistance(Point(unit->grid_x, unit->grid_y), site) + 1) / 2;
-}
-
-/* The shots a unit keeps after its move to the site in this turn, none if the site is beyond its speed.
- */
-static int32_t TaskAttack_GetShotsAfterMove(UnitInfo* unit, Point site) {
-    UnitValues* const values = unit->GetBaseValues();
-    const int32_t distance = TaskAttack_GetMoveDistance(unit, site);
-    int32_t result = 0;
-
-    if (distance <= unit->speed) {
-        result = unit->shots;
-
-        if (!values->GetAttribute(ATTRIB_MOVE_AND_FIRE) && values->GetAttribute(ATTRIB_SPEED) > 0) {
-            result = std::min(result, ((unit->speed - distance) * values->GetAttribute(ATTRIB_ROUNDS)) /
-                                          values->GetAttribute(ATTRIB_SPEED));
-        }
-    }
-
-    return result;
-}
-
-/* The reaction fire that the unit draws when it stops on the site, after the shots the reactors have spent so far.
- */
-static ThreatModel::StopResult TaskAttack_SimulateStop(uint16_t team, UnitInfo* unit, Point site,
-                                                       std::vector<ThreatModel::Reactor>& reactors) {
-    const std::vector<ThreatModel::Stop> stops{{site, ThreatModel::GetRiskLevel(unit),
-                                                unit->GetBaseValues()->GetAttribute(ATTRIB_ARMOR), unit->hits,
-                                                TaskAttack_GetShotsAfterMove(unit, site)}};
-    std::vector<ThreatModel::StopResult> results;
-
-    AiPlayer_Teams[team].SimulateReactions(stops, reactors, results);
-
-    return results.front();
 }
 
 /* The team sees the shots of the defenders in its sight fall; the others count with all their shots again.
@@ -954,6 +1001,8 @@ static void TaskAttack_ForgetHiddenReactors(std::vector<ThreatModel::Reactor>& r
  */
 uint8_t TaskAttack::Strike(Task* task, UnitInfo* unit, Point site) {
     SpottedUnit* const target = kill_unit_task->GetSpottedUnit();
+    CostMaps cost_maps;
+    int32_t shots = 0;
     uint8_t result = STRIKE_NONE;
 
     if (fodder_turn != GameManager_TurnCounter) {
@@ -962,7 +1011,11 @@ uint8_t TaskAttack::Strike(Task* task, UnitInfo* unit, Point site) {
         fodder_cost = 0;
     }
 
-    if (TaskAttack_GetShotsAfterMove(unit, site) > 0 && AiAttack_IsValidAttackTarget(unit, *target)) {
+    if (AiAttack_IsValidAttackTarget(unit, *target)) {
+        shots = TurnReach(unit, cost_maps).GetShotsLeft(site);
+    }
+
+    if (shots > 0) {
         std::vector<const SpottedUnit*> destroyed;
 
         if (GetStrikeDamage() >= target->GetHits()) {
@@ -974,7 +1027,7 @@ uint8_t TaskAttack::Strike(Task* task, UnitInfo* unit, Point site) {
 
         if (mine_damage + next_turn_fire < unit->hits) {
             std::vector<ThreatModel::Reactor> reactors;
-            const int32_t reaction_fire = TaskAttack_SimulateStop(m_team, unit, site, reactors).damage;
+            const int32_t reaction_fire = AiPlayer_Teams[m_team].SimulateStop(unit, site, shots, reactors).damage;
 
             if (mine_damage + reaction_fire + next_turn_fire < unit->hits) {
                 AILOG(log,
@@ -997,7 +1050,7 @@ uint8_t TaskAttack::Strike(Task* task, UnitInfo* unit, Point site) {
 
                 result = STRIKE_HOLD;
 
-            } else if (SendFodder(unit, site, mine_damage + next_turn_fire)) {
+            } else if (SendFodder(unit, site, shots, mine_damage + next_turn_fire, cost_maps)) {
                 result = STRIKE_HOLD;
             }
         }
@@ -1010,7 +1063,7 @@ uint8_t TaskAttack::Strike(Task* task, UnitInfo* unit, Point site) {
  * first. The first goes when enough of them spend the shots that the team will see fall, and those the simulation
  * loses in this turn cost no more than the target. They go one at a time, as each stop shows the shots left.
  */
-bool TaskAttack::SendFodder(UnitInfo* unit, Point site, int32_t site_damage) {
+bool TaskAttack::SendFodder(UnitInfo* unit, Point site, int32_t shots, int32_t site_damage, CostMaps& cost_maps) {
     const SpottedUnit* const target = kill_unit_task->GetSpottedUnit();
     const int32_t target_cost = target->GetNormalRateBuildCost();
     std::vector<TaskAttack_Fodder> candidates;
@@ -1024,22 +1077,26 @@ bool TaskAttack::SendFodder(UnitInfo* unit, Point site, int32_t site_damage) {
         for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
             UnitInfo* const member = it2->Get();
             const int32_t risk_level = ThreatModel::GetRiskLevel(member);
+            const int32_t limit = TurnReach::GetLimit(member);
 
             if (member != unit && member->speed > 0 && member->hits > 0 && risk_level != 2 && risk_level < 4 &&
                 fodder_units.Find(*member) == fodder_units.End() && member->IsReadyForOrders(it->Get()) &&
-                Task_IsReadyToTakeOrders(member) && TaskAttack_GetMoveDistance(member, site) <= member->speed &&
+                Access_GetSquaredDistance(member, site) <= limit * limit &&
                 Access_IsAccessible(member->GetUnitType(), m_team, site.x, site.y, AccessModifier_SameClassBlocks)) {
+                const TurnReach reach(member, cost_maps);
+                const int32_t member_shots = reach.GetShotsLeft(site);
                 std::vector<ThreatModel::Reactor> own_reactors;
-                const ThreatModel::StopResult stop = TaskAttack_SimulateStop(m_team, member, site, own_reactors);
+                const ThreatModel::StopResult stop =
+                    AiPlayer_Teams[m_team].SimulateStop(member, site, member_shots, own_reactors);
 
-                if (stop.shots > 0) {
+                if (reach.GetSpeedLeft(site) >= 0 && stop.shots > 0) {
                     const ResourceID unit_type = member->GetUnitType();
                     const int32_t cost =
                         std::max(1, UnitInfo_GetNormalRateBuildCost(
                                         unit_type, member->flags,
                                         UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)));
 
-                    candidates.push_back({member, it->Get(), cost, (stop.shots * 1024) / cost});
+                    candidates.push_back({member, it->Get(), member_shots, cost, (stop.shots * 1024) / cost});
                 }
             }
         }
@@ -1048,8 +1105,10 @@ bool TaskAttack::SendFodder(UnitInfo* unit, Point site, int32_t site_damage) {
     std::sort(candidates.begin(), candidates.end(), &TaskAttack_IsBetterFodder);
 
     while (count < candidates.size() && !is_enough && fodder_cost + lost_cost <= target_cost) {
-        if (TaskAttack_SimulateStop(m_team, candidates[count].unit, site, reactors).is_destroyed) {
-            lost_cost += candidates[count].cost;
+        const TaskAttack_Fodder& fodder = candidates[count];
+
+        if (AiPlayer_Teams[m_team].SimulateStop(fodder.unit, site, fodder.shots, reactors).is_destroyed) {
+            lost_cost += fodder.cost;
         }
 
         ++count;
@@ -1058,8 +1117,9 @@ bool TaskAttack::SendFodder(UnitInfo* unit, Point site, int32_t site_damage) {
 
         TaskAttack_ForgetHiddenReactors(known_reactors);
 
-        is_enough = fodder_cost + lost_cost <= target_cost &&
-                    TaskAttack_SimulateStop(m_team, unit, site, known_reactors).damage + site_damage < unit->hits;
+        is_enough =
+            fodder_cost + lost_cost <= target_cost &&
+            AiPlayer_Teams[m_team].SimulateStop(unit, site, shots, known_reactors).damage + site_damage < unit->hits;
     }
 
     if (is_enough) {
@@ -1126,6 +1186,388 @@ void TaskAttack::FodderMoveFinishedCallback(Task* task, UnitInfo* unit, char res
     if (attack_task) {
         attack_task->MoveUnits();
     }
+}
+
+/* Whether the unit of the kill task can take part in a strike now.
+ */
+static bool TaskAttack_IsReadyToStrike(UnitInfo* unit, Task* task) {
+    return unit->shots > 0 && unit->ammo > 0 && unit->IsReadyForOrders(task) &&
+           !UnitInfo_IsStealthUnitType(unit->GetUnitType()) && !Task_IsRepairDue(unit, false);
+}
+
+int32_t TaskAttack::CountReadyMembers() {
+    int32_t result = 0;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
+            if (TaskAttack_IsReadyToStrike(it2->Get(), it->Get())) {
+                ++result;
+            }
+        }
+    }
+
+    return result;
+}
+
+int32_t TaskAttack::GetWait(const UnitInfo& unit) const {
+    int32_t result = 0;
+
+    for (const MemberWait& wait : member_waits) {
+        if (wait.unit.Get() == &unit) {
+            result = wait.turns;
+        }
+    }
+
+    return result;
+}
+
+/* Counts one more turn for each member while the attack is at its target.
+ */
+void TaskAttack::CountWaits() {
+    std::vector<UnitInfo*> members;
+    std::vector<MemberWait> waits;
+
+    if (op_state >= ATTACK_STATE_NORMAL_SEARCH) {
+        GetMembers(members);
+
+        if (recon_unit) {
+            members.push_back(recon_unit.Get());
+        }
+
+        for (UnitInfo* member : members) {
+            waits.push_back({member, GetWait(*member) + 1});
+        }
+    }
+
+    member_waits.swap(waits);
+}
+
+/* The member has a part in a strike, so its count starts anew in the next turn.
+ */
+void TaskAttack::RestartWait(UnitInfo& unit) {
+    bool is_found = false;
+
+    for (MemberWait& wait : member_waits) {
+        if (wait.unit.Get() == &unit) {
+            wait.turns = -1;
+            is_found = true;
+        }
+    }
+
+    if (!is_found) {
+        member_waits.push_back({&unit, -1});
+    }
+}
+
+/* The first call in a turn counts how long the members have waited and ends the strike of the turn before, whose
+ * members that are still on their way get new orders.
+ */
+void TaskAttack::BeginStrikeTurn() {
+    if (plan_turn != GameManager_TurnCounter) {
+        std::vector<StrikeOrder> last_orders;
+
+        last_orders.swap(strike_orders);
+
+        plan_turn = GameManager_TurnCounter;
+        plan_count = 0;
+        planned_members = 0;
+
+        CountWaits();
+
+        for (const StrikeOrder& order : last_orders) {
+            if (IsStrikeMoving(order)) {
+                AILOG(log, "Task Attack: {} did not get to its strike site in time.",
+                      ResourceManager_GetUnit(order.unit->GetUnitType()).GetSingularName().data());
+
+                Task_RemoveMovementTasks(order.unit.Get());
+            }
+        }
+    }
+}
+
+/* Orders a strike of the members that are ready, false when none is worth its losses.
+ */
+bool TaskAttack::PlanStrike() {
+    StrikePlanner planner(m_team);
+    bool result = false;
+
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        for (auto it2 = (*it).GetUnits().Begin(), it2_end = (*it).GetUnits().End(); it2 != it2_end; ++it2) {
+            if (TaskAttack_IsReadyToStrike(it2->Get(), it->Get())) {
+                planner.AddUnit(it2->Get(), it->Get());
+            }
+        }
+    }
+
+    planner.FindTargets(kill_unit_task ? kill_unit_task->GetSpottedUnit() : nullptr);
+
+    const StrikePlanner::Plan plan(planner.FindPlan());
+
+    if (!plan.parts.empty()) {
+        AILOG(log, "Strike turn {} team {} attack {}: members {} of {} targets {} of {} value {} losses {}.",
+              GameManager_TurnCounter, m_team, GetId(), plan.parts.size(), planner.GetUnitCount(), plan.target_count,
+              planner.GetTargetCount(), plan.gain, plan.loss);
+
+        strike_orders.clear();
+        strike_turn = GameManager_TurnCounter;
+
+        for (const StrikePlanner::Part& part : plan.parts) {
+            strike_orders.push_back({part.unit, part.task, part.target, part.site, part.is_first, STRIKE_ORDER_WAITS});
+            RestartWait(*part.unit);
+
+            AILOG_LOG(log, "{} {} at [{},{}] to [{},{}] against {} {} at [{},{}]{}.",
+                      ResourceManager_GetUnit(part.unit->GetUnitType()).GetSingularName().data(), part.unit->GetId(),
+                      part.unit->grid_x + 1, part.unit->grid_y + 1, part.site.x + 1, part.site.y + 1,
+                      ResourceManager_GetUnit(part.target->GetUnitType()).GetSingularName().data(),
+                      part.target->GetUnitId(), part.target->GetLastPositionX() + 1,
+                      part.target->GetLastPositionY() + 1, part.is_first ? ", first" : "");
+        }
+
+        result = true;
+    }
+
+    return result;
+}
+
+TaskAttack::StrikeOrder* TaskAttack::FindStrikeOrder(const UnitInfo& unit) {
+    StrikeOrder* result = nullptr;
+
+    if (strike_turn == GameManager_TurnCounter) {
+        for (StrikeOrder& order : strike_orders) {
+            if (order.unit.Get() == &unit) {
+                result = &order;
+            }
+        }
+    }
+
+    return result;
+}
+
+bool TaskAttack::IsStrikeMoving(const StrikeOrder& order) const {
+    UnitInfo* const unit = order.unit.Get();
+    bool result = false;
+
+    if (order.state == STRIKE_ORDER_MOVES && unit->hits > 0 && AiAttack_GetAttackTask(unit) == this) {
+        for (auto it = unit->GetTasks().Begin(), it_end = unit->GetTasks().End(); it != it_end; ++it) {
+            if ((*it).GetType() == TaskType_TaskMove) {
+                result = true;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Whether the member still has its part of the strike before it: its target stands, and it waits for its wave, is on
+ * its way or can fire.
+ */
+bool TaskAttack::IsOrderOpen(const StrikeOrder& order) const {
+    UnitInfo* const unit = order.unit.Get();
+
+    return unit->hits > 0 && order.target->GetHits() > 0 && AiAttack_GetAttackTask(unit) == this &&
+           (order.state == STRIKE_ORDER_WAITS || IsStrikeMoving(order) ||
+            (unit->shots > 0 && unit->ammo > 0 && order.target->IsVisible() &&
+             AiAttack_CanAttack(unit, *order.target)));
+}
+
+bool TaskAttack::IsInStrike(const UnitInfo& unit) {
+    StrikeOrder* const order = FindStrikeOrder(unit);
+
+    return order && IsOrderOpen(*order);
+}
+
+bool TaskAttack::IsStriking(UnitInfo* unit) {
+    TaskAttack* const attack = AiAttack_GetAttackTask(unit);
+
+    return attack && attack->IsInStrike(*unit);
+}
+
+bool TaskAttack::IsStrikeRunning() const {
+    bool result = false;
+
+    if (strike_turn == GameManager_TurnCounter) {
+        for (const StrikeOrder& order : strike_orders) {
+            if (IsOrderOpen(order)) {
+                result = true;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Whether a member of the first wave still waits for its start or is on its way.
+ */
+bool TaskAttack::IsFirstWaveUnderway() const {
+    bool result = false;
+
+    for (const StrikeOrder& order : strike_orders) {
+        if (order.is_first && order.state != STRIKE_ORDER_IN_PLACE && IsOrderOpen(order)) {
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+/* Sends the waiting members of the wave that can take orders to their sites. One that stands on its site fires.
+ */
+void TaskAttack::StartWave(bool is_first) {
+    for (size_t i = 0; i < strike_orders.size(); ++i) {
+        const StrikeOrder order(strike_orders[i]);
+        UnitInfo* const unit = order.unit.Get();
+
+        if (order.is_first == is_first && order.state == STRIKE_ORDER_WAITS && IsOrderOpen(order) &&
+            unit->IsReadyForOrders(order.task.Get())) {
+            const bool is_on_site = unit->grid_x == order.site.x && unit->grid_y == order.site.y;
+
+            strike_orders[i].state = is_on_site ? STRIKE_ORDER_IN_PLACE : STRIKE_ORDER_MOVES;
+            unit->attack_site = order.site;
+
+            if (is_on_site) {
+                AiAttack_EvaluateAttack(unit, false);
+
+            } else {
+                SmartPointer<TaskMove> move_task(new (std::nothrow) TaskMove(
+                    unit, order.task.Get(), 0, CAUTION_LEVEL_NONE, order.site, &StrikeMoveFinishedCallback));
+
+                move_task->SetFinishOnArrival(true);
+
+                TaskManager.AppendTask(*move_task);
+            }
+        }
+    }
+}
+
+/* Starts the first wave, and the second one once the first stands.
+ */
+void TaskAttack::ContinueStrike() {
+    if (strike_turn == GameManager_TurnCounter) {
+        StartWave(true);
+
+        if (!IsFirstWaveUnderway()) {
+            StartWave(false);
+        }
+    }
+}
+
+/* The other members in place fire at their targets, as the reactions to the unit may have held them back.
+ */
+void TaskAttack::FireInPlace(const UnitInfo& unit) {
+    for (size_t i = 0; i < strike_orders.size(); ++i) {
+        const StrikeOrder order(strike_orders[i]);
+
+        if (order.unit.Get() != &unit && order.state == STRIKE_ORDER_IN_PLACE && order.unit->shots > 0 &&
+            order.unit->IsReadyForOrders(order.task.Get()) && order.target->IsVisible() &&
+            AiAttack_CanAttack(order.unit.Get(), *order.target)) {
+            AiAttack_EvaluateAttack(order.unit.Get(), false);
+        }
+    }
+}
+
+/* The member fires from its site, and the strike goes on. One whose move was taken away gets new orders.
+ */
+void TaskAttack::StrikeMoveFinishedCallback(Task* task, UnitInfo* unit, char result) {
+    SmartPointer<Task> parent(task->GetParent());
+    TaskAttack* const attack = dynamic_cast<TaskAttack*>(parent.Get());
+    StrikeOrder* const order = attack ? attack->FindStrikeOrder(*unit) : nullptr;
+
+    if (order) {
+        order->state = STRIKE_ORDER_IN_PLACE;
+    }
+
+    if (unit->hits > 0) {
+        if (result != TASKMOVE_RESULT_CANCELLED && unit->shots > 0) {
+            AiAttack_EvaluateAttack(unit, false);
+        }
+
+        Task_RemindMoveFinished(unit, true);
+    }
+
+    if (order) {
+        if (result != TASKMOVE_RESULT_CANCELLED) {
+            attack->FireInPlace(*unit);
+            attack->ContinueStrike();
+
+        } else if (!attack->IsScheduledForTurnStart()) {
+            TaskManager.AppendReminder(new (std::nothrow) class RemindTurnStart(*attack));
+        }
+    }
+}
+
+bool TaskAttack::DecidesAlone(const UnitInfo& unit) const { return GetWait(unit) >= WaitLimit; }
+
+bool TaskAttack::ExecuteStrike(TaskKillUnit& task, UnitInfo& unit, bool* has_orders) {
+    StrikeOrder* order;
+    bool result = false;
+
+    BeginStrikeTurn();
+
+    order = FindStrikeOrder(unit);
+
+    if (order) {
+        order->task = &task;
+    }
+
+    if (plan_count < PlanLimit && !IsStrikeRunning()) {
+        const int32_t member_count = CountReadyMembers();
+
+        if (member_count > planned_members) {
+            ++plan_count;
+
+            // the members that are left over may strike as well
+            planned_members = PlanStrike() ? 0 : member_count;
+        }
+    }
+
+    ContinueStrike();
+
+    order = FindStrikeOrder(unit);
+
+    if (order) {
+        if (unit.GetTask() != &task) {
+            // the strike has just sent it on its way
+            *has_orders = true;
+            result = true;
+
+        } else if (IsOrderOpen(*order)) {
+            if (order->state == STRIKE_ORDER_WAITS) {
+                *has_orders = false;
+                result = true;
+
+            } else if (AiAttack_EvaluateAttack(&unit, false)) {
+                *has_orders = true;
+                result = true;
+            }
+        }
+    }
+
+    return result;
+}
+
+SpottedUnit* TaskAttack::FindStrikeTarget(UnitInfo* unit) {
+    SpottedUnit* result = nullptr;
+
+    for (auto it = unit->GetTasks().Begin(), it_end = unit->GetTasks().End(); it != it_end && !result; ++it) {
+        if ((*it).GetType() == TaskType_TaskKillUnit) {
+            TaskAttack* const attack = dynamic_cast<TaskAttack*>((*it).GetParent());
+            StrikeOrder* const order = attack ? attack->FindStrikeOrder(*unit) : nullptr;
+
+            if (order && order->state == STRIKE_ORDER_IN_PLACE && order->target->IsVisible() &&
+                order->target->GetHits() > 0) {
+                result = order->target.Get();
+            }
+        }
+    }
+
+    return result;
+}
+
+bool TaskAttack::HoldsFire(UnitInfo* unit) {
+    TaskAttack* const attack = AiAttack_GetAttackTask(unit);
+    StrikeOrder* const order = attack ? attack->FindStrikeOrder(*unit) : nullptr;
+
+    return order && order->state != STRIKE_ORDER_IN_PLACE && attack->IsOrderOpen(*order);
 }
 
 bool TaskAttack::IsDestinationReached(UnitInfo* unit) {
@@ -1421,6 +1863,9 @@ void TaskAttack::AvoidAirKillZone() {
 
 void TaskAttack::Finish() {
     AILOG(log, "Task Attack: finish.");
+
+    strike_orders.clear();
+    member_waits.clear();
 
     if (support_attack_task) {
         support_attack_task->RemoveSelf();
@@ -2313,7 +2758,8 @@ void TaskAttack::FindNewSiteForUnit(UnitInfo* unit) {
     const World* world = ResourceManager_GetActiveWorld();
     AccessMap access_map(world);
     auto info_map = AiPlayer_Teams[m_team].GetInfoMap();
-    int32_t caution_level = unit->ammo > 0 ? CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE : CAUTION_LEVEL_AVOID_ALL_DAMAGE;
+    int32_t caution_level =
+        unit->ammo > 0 && DecidesAlone(*unit) ? CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE : CAUTION_LEVEL_AVOID_ALL_DAMAGE;
 
     access_map.GetMap().Init(unit, 0x01, caution_level);
 
@@ -2631,10 +3077,17 @@ void TaskAttack::EventTargetLost(SpottedUnit& target) {
 
     target.SetTask(nullptr);
 
+    for (StrikeOrder& order : strike_orders) {
+        if (order.target == target) {
+            order.state = STRIKE_ORDER_IN_PLACE;
+        }
+    }
+
     if (lost_task) {
         AILOG(log, "Task Attack: target {} lost.",
               ResourceManager_GetUnit(target.GetUnitType()).GetSingularName().data());
 
+        KeepStrikers(*lost_task);
         RemoveTask(&*lost_task);
     }
 }

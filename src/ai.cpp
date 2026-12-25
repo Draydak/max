@@ -35,6 +35,7 @@
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "task_manager.hpp"
+#include "taskattack.hpp"
 #include "taskautosurvey.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -374,10 +375,12 @@ void Ai_LogTurnTimeout() {
 }
 #endif /* !defined(NDEBUG) */
 
+/* A member of a running strike holds out until its part is done, as the strike has weighed its losses.
+ */
 int32_t Ai_DetermineCautionLevel(UnitInfo* unit) {
     int32_t result;
 
-    if (unit->GetAiStateBits() & UnitInfo::AI_STATE_NO_RETREAT) {
+    if ((unit->GetAiStateBits() & UnitInfo::AI_STATE_NO_RETREAT) || TaskAttack::IsStriking(unit)) {
         result = CAUTION_LEVEL_NONE;
 
     } else if (unit->GetTask()) {

@@ -139,6 +139,9 @@ class AiPlayer {
     // the cells that the team's builders get to, a map per builder type, made when the turn first asks for it
     std::vector<std::unique_ptr<ReachMap>> reach_maps;
 
+    // the groups of cells that units get between on their own way, a map per type, made when the turn first asks for it
+    std::vector<std::unique_ptr<WayMap>> way_maps;
+
     // rubble and mines that a trip to clear them did not get to a short time ago
     std::vector<BlockedClearing> blocked_clearings;
 
@@ -276,11 +279,11 @@ public:
      */
     const ThreatModel* GetThreatModel();
 
-    /* Reaction fire at units that stop one after the other, from the threat model; the reactors carry the defenders'
-     * shots left from one call to the next.
+    /* The reaction fire on the unit when it stops on the site with the given shots left, from the threat model. The
+     * reactors carry the defenders' shots left from one stop to the next.
      */
-    void SimulateReactions(const std::vector<ThreatModel::Stop>& stops, std::vector<ThreatModel::Reactor>& reactors,
-                           std::vector<ThreatModel::StopResult>& results);
+    ThreatModel::StopResult SimulateStop(UnitInfo* unit, Point site, int32_t shots,
+                                         std::vector<ThreatModel::Reactor>& reactors);
 
     /* Next turn's fire at the unit on the site from the threat model, without the excluded records.
      */
@@ -338,6 +341,11 @@ public:
     /* The cells that the team's units of the type get to, as the map was when the turn first asked for them.
      */
     const ReachMap& GetReachMap(ResourceID unit_type);
+
+    /* The groups of cells between which the team's units of the type get on their own way, as the map was when the turn
+     * first asked for them.
+     */
+    const WayMap& GetWayMap(ResourceID unit_type);
 
     /* Notes that a trip to clear the rubble or mine on the site was blocked. The team leaves the site out for some
      * turns.

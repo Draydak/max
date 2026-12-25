@@ -22,9 +22,12 @@
 #ifndef TASKATTACK_HPP
 #define TASKATTACK_HPP
 
+#include <vector>
+
 #include "spottedunit.hpp"
 #include "taskkillunit.hpp"
 #include "tasksupportattack.hpp"
+#include "turnreach.hpp"
 
 enum {
     ATTACK_STATE_INIT = 0x0,
@@ -61,6 +64,47 @@ class TaskAttack : public Task {
     SmartList<UnitInfo> fodder_units;
     int32_t fodder_turn{-1};
     int32_t fodder_cost{0};
+
+    enum : uint8_t {
+        STRIKE_ORDER_WAITS,
+        STRIKE_ORDER_MOVES,
+        STRIKE_ORDER_IN_PLACE,
+    };
+
+    /* What a member does in the strike of the group, and how far it is. The first ones draw the reaction fire and go
+     * ahead of the others.
+     */
+    struct StrikeOrder {
+        SmartPointer<UnitInfo> unit;
+        SmartPointer<Task> task;
+        SmartPointer<SpottedUnit> target;
+        Point site;
+        bool is_first;
+        uint8_t state;
+    };
+
+    /* The turns in a row that a member has been with the attack at its target without a part in a strike.
+     */
+    struct MemberWait {
+        SmartPointer<UnitInfo> unit;
+        int32_t turns;
+    };
+
+    std::vector<StrikeOrder> strike_orders;
+    std::vector<MemberWait> member_waits;
+    int32_t strike_turn{-1};
+    // how often the attack looked for a strike in the turn, and how many members were ready at the last time
+    int32_t plan_turn{-1};
+    int32_t plan_count{0};
+    int32_t planned_members{0};
+
+    /* An attack looks for a strike at most this often in a turn.
+     */
+    static constexpr int32_t PlanLimit{6};
+
+    /* A member that has waited this many turns in a row for a part in a strike decides alone.
+     */
+    static constexpr int32_t WaitLimit{2};
 
     enum : uint8_t {
         STRIKE_NONE,
@@ -122,11 +166,28 @@ class TaskAttack : public Task {
     void HandOverUnit(UnitInfo& unit, TaskKillUnit& task);
     void AddTargetsWithinReach(SmartList<UnitInfo>& units);
     uint8_t Strike(Task* task, UnitInfo* unit, Point site);
-    bool SendFodder(UnitInfo* unit, Point site, int32_t site_damage);
+    bool SendFodder(UnitInfo* unit, Point site, int32_t shots, int32_t site_damage, CostMaps& cost_maps);
     bool IsFodderMoving();
     int32_t GetStrikeDamage();
+    void BeginStrikeTurn();
+    void CountWaits();
+    int32_t GetWait(const UnitInfo& unit) const;
+    void RestartWait(UnitInfo& unit);
+    int32_t CountReadyMembers();
+    bool PlanStrike();
+    StrikeOrder* FindStrikeOrder(const UnitInfo& unit);
+    bool IsStrikeMoving(const StrikeOrder& order) const;
+    bool IsOrderOpen(const StrikeOrder& order) const;
+    bool IsStrikeRunning() const;
+    bool IsFirstWaveUnderway() const;
+    void StartWave(bool is_first);
+    void ContinueStrike();
+    void FireInPlace(const UnitInfo& unit);
+    TaskKillUnit* GetKillTask(SpottedUnit& target);
+    void KeepStrikers(TaskKillUnit& task);
 
     static void FodderMoveFinishedCallback(Task* task, UnitInfo* unit, char result);
+    static void StrikeMoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
 public:
     TaskAttack(SpottedUnit* spotted_unit, uint16_t task_priority);
@@ -145,6 +206,34 @@ public:
      */
     bool HasUnits() const;
 
+    /* Whether the member has had no part in a strike of the group for some turns, so that it decides alone.
+     */
+    bool DecidesAlone(const UnitInfo& unit) const;
+
+    /* Whether the member still has its part of this turn's strike before it.
+     */
+    bool IsInStrike(const UnitInfo& unit);
+
+    /* The same for any unit, also while it waits for a path or for an animation to end.
+     */
+    static bool IsStriking(UnitInfo* unit);
+
+    /* Looks for a strike of the group when more members are ready than before, and gives the unit of the kill task its
+     * orders from it. False when the unit has none, has_orders is only set otherwise.
+     */
+    bool ExecuteStrike(TaskKillUnit& task, UnitInfo& unit, bool* has_orders);
+
+    /* The target of the unit in the strike of this turn once it stands on its site, nullptr without one that is still
+     * in sight.
+     */
+    static SpottedUnit* FindStrikeTarget(UnitInfo* unit);
+
+    /* Whether the unit waits for its wave of a strike or is on the way to its site, so that it saves its shots until it
+     * stands there.
+     */
+    static bool HoldsFire(UnitInfo* unit);
+
+    bool IsUnitTransferable(UnitInfo& unit);
     bool IsUnitUsable(UnitInfo& unit);
     bool RefusesUnits(uint16_t task_priority) const;
     int32_t GetCautionLevel(UnitInfo& unit);

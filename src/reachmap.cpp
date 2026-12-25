@@ -227,6 +227,62 @@ void ReachMap::ClearUnreachedCells(std::vector<uint8_t>& cells, UnitInfo* unit) 
     }
 }
 
+WayMap::WayMap(uint16_t team, ResourceID unit_type) : unit_type(unit_type) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    SmartPointer<UnitInfo> unit(new (std::nothrow) UnitInfo(unit_type, team, UnitInfo::NO_ID));
+    AccessMap access_map(ResourceManager_GetActiveWorld());
+    std::vector<uint8_t> cells(map_width * map_height);
+
+    access_map.Init(unit.Get(), AccessModifier_NoModifiers, CAUTION_LEVEL_NONE);
+
+    for (int32_t x = 0; x < map_width; ++x) {
+        for (int32_t y = 0; y < map_height; ++y) {
+            cells[y * map_width + x] = access_map(x, y) ? 1 : 0;
+        }
+    }
+
+    ReachMap_FindGroups(cells, groups);
+}
+
+ResourceID WayMap::GetUnitType() const { return unit_type; }
+
+std::vector<int32_t> WayMap::GetGroups(Point site, int32_t range) const {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    std::vector<int32_t> result;
+
+    for (int32_t x = std::max(0, site.x - range); x <= std::min(map_width - 1, site.x + range); ++x) {
+        for (int32_t y = std::max(0, site.y - range); y <= std::min(map_height - 1, site.y + range); ++y) {
+            const int32_t group = groups[y * map_width + x];
+
+            if (group >= 0 && Access_GetSquaredDistance(site, Point(x, y)) <= range * range &&
+                std::find(result.begin(), result.end(), group) == result.end()) {
+                result.push_back(group);
+            }
+        }
+    }
+
+    return result;
+}
+
+bool WayMap::IsBeside(const Rect& bounds, const std::vector<int32_t>& site_groups) const {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t right = std::min(map_width - 1, bounds.lrx);
+    const int32_t bottom = std::min(ResourceManager_MapSize.y - 1, bounds.lry);
+    bool result = false;
+
+    for (int32_t x = std::max(0, bounds.ulx - 1); x <= right && !result; ++x) {
+        for (int32_t y = std::max(0, bounds.uly - 1); y <= bottom && !result; ++y) {
+            const int32_t group = groups[y * map_width + x];
+
+            result = group >= 0 && std::find(site_groups.begin(), site_groups.end(), group) != site_groups.end();
+        }
+    }
+
+    return result;
+}
+
 int32_t ReachMap_FindGroups(const std::vector<uint8_t>& cells, std::vector<int32_t>& groups) {
     const int32_t map_width = ResourceManager_MapSize.x;
     const int32_t map_height = ResourceManager_MapSize.y;

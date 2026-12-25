@@ -51,9 +51,25 @@ class TaskKillUnit : public Task {
     int32_t recruit_turn{0};
     int32_t put_back_turn{0};
 
+    /* The groups of cells from which units of a type fire at the target, and whether the team builds the type where it
+     * gets to one of them on its own way.
+     */
+    struct FireGroups {
+        ResourceID unit_type;
+        std::vector<int32_t> groups;
+        bool is_built_beside;
+    };
+
+    // for the turn and the target's site for which they were asked first
+    std::vector<FireGroups> fire_groups;
+    int32_t fire_groups_turn{-1};
+    Point fire_groups_site;
+
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
     void FindVaildTypes();
+    const FireGroups& GetFireGroups(ResourceID unit_type);
+    bool IsWayNeeded();
     int32_t GetStanding(ResourceID unit_type) const;
     WeightTable GetCounterTable();
     bool IsEqualOrBetter(const WeightTable& table, ResourceID unit_type, ResourceID ordered_type) const;
@@ -82,6 +98,15 @@ public:
     /* Whether units of the type may fight the target.
      */
     bool IsTypeUsable(ResourceID unit_type);
+
+    /* Whether the unit gets to a site from which it fires at the target on its own way, or needs none.
+     */
+    bool IsWayOpen(UnitInfo& unit);
+
+    /* Lets the unit fire at an enemy, or move up to one, on its own account. A member of a group that strikes together
+     * only fires at what is within its range.
+     */
+    bool Assault(UnitInfo& unit);
 
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;

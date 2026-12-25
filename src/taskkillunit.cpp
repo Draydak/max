@@ -101,9 +101,23 @@ void TaskKillUnit::MoveFinishedCallback(Task* task, UnitInfo* unit, char result)
         AILOG(log, "Kill unit: {} cannot reach the target, not re-ordering it this turn.",
               ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data());
 
-    } else if (result != TASKMOVE_RESULT_SUCCESS || !AiAttack_EvaluateAssault(unit, task, &MoveFinishedCallback)) {
+    } else if (result != TASKMOVE_RESULT_SUCCESS || !unit_kill_task->Assault(*unit)) {
         unit_kill_task->GiveOrdersToUnit(unit);
     }
+}
+
+bool TaskKillUnit::Assault(UnitInfo& unit) {
+    TaskAttack* const attack = dynamic_cast<TaskAttack*>(m_parent.Get());
+    bool result;
+
+    if (attack && !attack->DecidesAlone(unit)) {
+        result = AiAttack_EvaluateAttack(&unit);
+
+    } else {
+        result = AiAttack_EvaluateAssault(&unit, this, &MoveFinishedCallback);
+    }
+
+    return result;
 }
 
 void TaskKillUnit::FindVaildTypes() {
@@ -175,6 +189,87 @@ void TaskKillUnit::FindVaildTypes() {
     }
 }
 
+/* Whether the team has a factory that builds the type where it gets to one of the groups on its own way.
+ */
+static bool TaskKillUnit_IsBuiltBeside(uint16_t team, ResourceID unit_type, const std::vector<int32_t>& groups) {
+    const ResourceID factory_type = AiPlayer_Teams[team].GetBuilderType(unit_type);
+    bool result = false;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+         it != it_end && !result; ++it) {
+        if ((*it).team == team && (*it).GetUnitType() == factory_type && (*it).hits > 0) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            result = AiPlayer_Teams[team].GetWayMap(unit_type).IsBeside(bounds, groups);
+        }
+    }
+
+    return result;
+}
+
+const TaskKillUnit::FireGroups& TaskKillUnit::GetFireGroups(ResourceID unit_type) {
+    size_t index = 0;
+
+    if (fire_groups_turn != GameManager_TurnCounter || fire_groups_site != spotted_unit->GetLastPosition()) {
+        fire_groups.clear();
+        fire_groups_turn = GameManager_TurnCounter;
+        fire_groups_site = spotted_unit->GetLastPosition();
+    }
+
+    while (index < fire_groups.size() && fire_groups[index].unit_type != unit_type) {
+        ++index;
+    }
+
+    if (index == fire_groups.size()) {
+        const int32_t range =
+            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_RANGE);
+        const std::vector<int32_t> groups =
+            AiPlayer_Teams[m_team].GetWayMap(unit_type).GetGroups(fire_groups_site, range);
+
+        fire_groups.push_back({unit_type, groups, TaskKillUnit_IsBuiltBeside(m_team, unit_type, groups)});
+    }
+
+    return fire_groups[index];
+}
+
+/* Whether the team builds one of the valid types where it gets to the target on its own way. The task then goes
+ * without units that would need a transporter.
+ */
+bool TaskKillUnit::IsWayNeeded() {
+    bool result = false;
+
+    for (uint32_t i = 0; i < weight_table.GetCount() && !result; ++i) {
+        result = weight_table[i].unit_type != INVALID_ID && weight_table[i].weight > 0 &&
+                 GetFireGroups(weight_table[i].unit_type).is_built_beside;
+    }
+
+    return result;
+}
+
+bool TaskKillUnit::IsWayOpen(UnitInfo& unit) {
+    bool result = true;
+
+    if (spotted_unit && !(unit.flags & MOBILE_AIR_UNIT)) {
+        if (!weight_table.GetCount()) {
+            FindVaildTypes();
+        }
+
+        if (IsWayNeeded()) {
+            Rect bounds;
+
+            unit.GetBounds(&bounds);
+
+            result = AiPlayer_Teams[m_team]
+                         .GetWayMap(unit.GetUnitType())
+                         .IsBeside(bounds, GetFireGroups(unit.GetUnitType()).groups);
+        }
+    }
+
+    return result;
+}
+
 /* The standing of a type against the target, by the team's current ranges.
  */
 int32_t TaskKillUnit::GetStanding(ResourceID unit_type) const {
@@ -200,15 +295,17 @@ int32_t TaskKillUnit::GetStanding(ResourceID unit_type) const {
     return result;
 }
 
-/* The valid types that the task draws for its target, without the types that the mission leaves no time to build or
- * that regenerate, weighed by range: four times for a type that outranges an armed target or that the target cannot
- * hit, twice for a type of the target's range or against an unarmed target, once for a type that the target outranges.
+/* The valid types that the task draws for its target, without the types that the mission leaves no time to build, that
+ * regenerate or that would need a transporter where another one needs none, weighed by range: four times for a type
+ * that outranges an armed target or that the target cannot hit, twice for a type of the target's range or against an
+ * unarmed target, once for a type that the target outranges.
  */
 WeightTable TaskKillUnit::GetCounterTable() {
     WeightTable result(weight_table);
 
     if (spotted_unit) {
         const int32_t turns_till_mission_end = Task_EstimateTurnsTillMissionEnd();
+        const bool is_way_needed = IsWayNeeded();
 
         for (uint32_t i = 0; i < result.GetCount(); ++i) {
             if (result[i].unit_type != INVALID_ID && result[i].weight > 0) {
@@ -216,7 +313,8 @@ WeightTable TaskKillUnit::GetCounterTable() {
 
                 if (UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], result[i].unit_type)
                             ->GetAttribute(ATTRIB_TURNS) > turns_till_mission_end ||
-                    (ResourceManager_GetUnit(result[i].unit_type).GetFlags() & REGENERATING_UNIT)) {
+                    (ResourceManager_GetUnit(result[i].unit_type).GetFlags() & REGENERATING_UNIT) ||
+                    (is_way_needed && !GetFireGroups(result[i].unit_type).is_built_beside)) {
                     result[i].weight = 0;
 
                 } else if (standing >= COUNTER_STANDING_OUTRANGING) {
@@ -597,7 +695,7 @@ bool TaskKillUnit::IsUnitSuitable(UnitInfo& unit) {
     if (spotted_unit && GameManager_TurnCounter >= recruit_turn && unit.GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) > 0 &&
         unit.ammo >= unit.GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) && managed_unit != unit) {
         if (weight_table.GetWeight(unit.GetUnitType())) {
-            result = hits > GetProjectedDamage();
+            result = hits > GetProjectedDamage() && IsWayOpen(unit);
 
         } else {
             result = false;
@@ -752,7 +850,12 @@ bool TaskKillUnit::Execute(UnitInfo& unit) {
                 result = true;
 
             } else {
-                if (AiAttack_EvaluateAssault(&unit, this, &MoveFinishedCallback)) {
+                TaskAttack* const attack = dynamic_cast<TaskAttack*>(m_parent.Get());
+
+                if (attack && attack->ExecuteStrike(*this, unit, &result)) {
+                    AILOG_LOG(log, "Takes part in the strike.");
+
+                } else if (Assault(unit)) {
                     result = true;
 
                 } else {

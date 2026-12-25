@@ -1920,6 +1920,7 @@ void AiPlayer::BeginTurn() {
 
         transport_orders.Clear();
         reach_maps.clear();
+        way_maps.clear();
         ForgetBlockedClearings();
 
         ForgetSpottedUnits();
@@ -2621,6 +2622,7 @@ void AiPlayer::Init(uint16_t team) {
     searched_teams = 0;
     kill_zones.Reset();
     reach_maps.clear();
+    way_maps.clear();
     blocked_clearings.clear();
     air_force.Clear();
     ground_forces.Clear();
@@ -3115,15 +3117,22 @@ const ThreatModel* AiPlayer::GetThreatModel() {
     return result;
 }
 
-void AiPlayer::SimulateReactions(const std::vector<ThreatModel::Stop>& stops,
-                                 std::vector<ThreatModel::Reactor>& reactors,
-                                 std::vector<ThreatModel::StopResult>& results) {
+ThreatModel::StopResult AiPlayer::SimulateStop(UnitInfo* unit, Point site, int32_t shots,
+                                               std::vector<ThreatModel::Reactor>& reactors) {
+    ThreatModel::StopResult result{0, 0, false};
+
     if (UpdateThreatModel()) {
+        const std::vector<ThreatModel::Stop> stops{{site, ThreatModel::GetRiskLevel(unit),
+                                                    unit->GetBaseValues()->GetAttribute(ATTRIB_ARMOR), unit->hits,
+                                                    shots}};
+        std::vector<ThreatModel::StopResult> results;
+
         threat_model.SimulateReactions(stops, reactors, results);
 
-    } else {
-        results.assign(stops.size(), ThreatModel::StopResult{0, 0, false});
+        result = results.front();
     }
+
+    return result;
 }
 
 int32_t AiPlayer::GetNextTurnFire(UnitInfo* unit, Point site, const std::vector<const SpottedUnit*>& excluded) {
@@ -3419,6 +3428,20 @@ const ReachMap& AiPlayer::GetReachMap(ResourceID unit_type) {
     }
 
     return *result;
+}
+
+const WayMap& AiPlayer::GetWayMap(ResourceID unit_type) {
+    size_t index = 0;
+
+    while (index < way_maps.size() && way_maps[index]->GetUnitType() != unit_type) {
+        ++index;
+    }
+
+    if (index == way_maps.size()) {
+        way_maps.push_back(std::make_unique<WayMap>(player_team, unit_type));
+    }
+
+    return *way_maps[index];
 }
 
 void AiPlayer::AddBlockedClearing(Point site) {

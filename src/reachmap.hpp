@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "gnw.h"
 #include "point.hpp"
 #include "resourcetable.hpp"
 
@@ -62,6 +63,27 @@ public:
      * the type reaches.
      */
     void ClearUnreachedCells(std::vector<uint8_t>& cells, UnitInfo* unit) const;
+};
+
+/* The groups of cells between which the units of a type get on their own way, whatever the danger, as the map was when
+ * this was made. Units that can move are no obstacles.
+ */
+class WayMap {
+    ResourceID unit_type;
+    std::vector<int32_t> groups;
+
+public:
+    WayMap(uint16_t team, ResourceID unit_type);
+
+    ResourceID GetUnitType() const;
+
+    /* The groups of the cells within the range of the site.
+     */
+    std::vector<int32_t> GetGroups(Point site, int32_t range) const;
+
+    /* Whether a unit that stands within the bounds, or leaves a building there, gets to one of the groups.
+     */
+    bool IsBeside(const Rect& bounds, const std::vector<int32_t>& site_groups) const;
 };
 
 /* Numbers the groups of touching marked cells from 0, -1 for the other cells, and returns how many there are.
