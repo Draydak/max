@@ -57,6 +57,7 @@ class TaskAttack : public Task {
     SmartPointer<UnitInfo> recon_unit;
     SmartObjectArray<ResourceID> managed_unit_types;
     bool attack_zone_reached;
+    bool is_sweep{false};
     // the defenders' fire on the current target, summed once per turn and target
     const SpottedUnit* fire_target{nullptr};
     int32_t fire_turn{-1};
@@ -160,6 +161,7 @@ class TaskAttack : public Task {
     void RemoveTask(TaskKillUnit* task);
     void AssessEnemyUnits();
     TaskKillUnit* FindNearestTarget() const;
+    bool IsSwept(const SpottedUnit& target) const;
     TaskKillUnit* FindNextTarget(UnitInfo& unit, const SpottedUnit& lost_target);
     void PassOnUnits(const std::vector<UnitInfo*>& units, const SpottedUnit& lost_target);
     bool AddNextTarget(const SpottedUnit& lost_target);
@@ -205,6 +207,17 @@ public:
     /* Whether one of the attack's kill tasks has a unit.
      */
     bool HasUnits() const;
+
+    /* A sweep destroys the remains of a weak team, that of its current target: every unit of the team is a target for
+     * it, wherever it goes.
+     */
+    void SetSweep(bool value);
+    bool IsSweep() const;
+    bool IsSweepOf(uint16_t team) const;
+
+    /* Adds the kill tasks that have a target to the list.
+     */
+    void GetKillTasks(std::vector<SmartPointer<TaskKillUnit>>& tasks) const;
 
     /* Whether the member has had no part in a strike of the group for some turns, so that it decides alone.
      */

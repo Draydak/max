@@ -571,8 +571,8 @@ TaskKillUnit* TaskAttack::FindNextTarget(UnitInfo& unit, const SpottedUnit& lost
     return result;
 }
 
-/* Takes on the enemy building or Constructor nearest to the lost target that no task has yet, false when there is none
- * within range.
+/* Takes on the enemy building or Constructor nearest to the lost target that no task has yet, for a sweep the nearest
+ * unit of any type. False when there is none within range.
  */
 bool TaskAttack::AddNextTarget(const SpottedUnit& lost_target) {
     AiPlayer& player = AiPlayer_Teams[m_team];
@@ -583,7 +583,7 @@ bool TaskAttack::AddNextTarget(const SpottedUnit& lost_target) {
         const int32_t distance = Access_GetSquaredDistance((*it).GetLastPosition(), lost_target.GetLastPosition());
 
         if (distance < minimum_distance && it->Get() != &lost_target && !(*it).GetTask() && (*it).GetHits() > 0 &&
-            (((*it).GetUnitFlags() & BUILDING) || (*it).GetUnitType() == CONSTRCT) &&
+            (((*it).GetUnitFlags() & BUILDING) || (*it).GetUnitType() == CONSTRCT || IsSwept(*it)) &&
             player.IsEnemyTeam((*it).GetUnitTeam())) {
             target = it->Get();
             minimum_distance = distance;
@@ -652,6 +652,35 @@ void TaskAttack::KeepUnits(TaskKillUnit& task) {
         AILOG(log, "Task Attack: keep the units after a kill.");
 
         PassOnUnits(units, *task.GetSpottedUnit());
+    }
+}
+
+void TaskAttack::SetSweep(bool value) {
+    TaskKillUnit* const task = GetCurrentTask();
+
+    is_sweep = value;
+
+    if (task) {
+        target_team = task->GetSpottedUnit()->GetUnitTeam();
+    }
+}
+
+bool TaskAttack::IsSweep() const { return is_sweep; }
+
+bool TaskAttack::IsSweepOf(uint16_t team) const { return is_sweep && target_team == team; }
+
+/* Whether the target belongs to the team that the attack sweeps away.
+ */
+bool TaskAttack::IsSwept(const SpottedUnit& target) const {
+    return is_sweep && target.GetUnitTeam() == target_team &&
+           !(target.GetUnitFlags() & (CONNECTOR_UNIT | GROUND_COVER));
+}
+
+void TaskAttack::GetKillTasks(std::vector<SmartPointer<TaskKillUnit>>& tasks) const {
+    for (auto it = secondary_targets.Begin(), it_end = secondary_targets.End(); it != it_end; ++it) {
+        if ((*it).GetSpottedUnit()) {
+            tasks.push_back(*it);
+        }
     }
 }
 
@@ -3140,6 +3169,9 @@ void TaskAttack::AssessEnemyUnits() {
                     is_relevant = true;
 
                     m_base_priority = TASK_PRIORITY_ATTACK_MOBILE;
+
+                } else {
+                    is_relevant = IsSwept(*target);
                 }
             }
 

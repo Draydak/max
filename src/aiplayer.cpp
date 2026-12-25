@@ -222,11 +222,11 @@ Point AiPlayer::GetTeamClusterCoordinates(uint16_t team) {
     return site;
 }
 
-/* Starts an attack on the target unless a task has it already. Attacks on threats near the team's buildings and the
- * other attacks have places of their own, as many as the attack limit each. Without a free one the new attack takes the
- * place of the lowest ranked one of its kind that ranks below it and has no units yet.
+/* Starts an attack on the target unless a task has it already. Attacks on threats near the team's buildings, the sweeps
+ * of each weak team and the other attacks have places of their own, as many as the attack limit each. Without a free
+ * one the new attack takes the place of the lowest ranked one of its kind that ranks below it and has no units yet.
  */
-void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority) {
+void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority, bool is_sweep) {
     if (!spotted_unit->GetTask() && !TaskStealthManager::IsLeftToInfiltrators(*spotted_unit)) {
         if (task_priority > TASK_PRIORITY_ATTACK_MOBILE && AiAttack_IsPriorityTarget(*spotted_unit, player_team)) {
             task_priority = TASK_PRIORITY_ATTACK_PRIORITY_TARGET;
@@ -243,7 +243,8 @@ void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority
             if ((*it).GetTeam() == player_team && (*it).GetType() == TaskType_TaskAttack) {
                 TaskAttack* const attack = dynamic_cast<TaskAttack*>(it->Get());
 
-                if (attack->IsUrgent() == is_urgent) {
+                if (attack->IsUrgent() == is_urgent &&
+                    (is_urgent || (is_sweep ? attack->IsSweepOf(spotted_unit->GetUnitTeam()) : !attack->IsSweep()))) {
                     ++count;
 
                     if (!attack->HasUnits() && attack->ComparePriority(target_task_priority) > 0 &&
@@ -259,7 +260,9 @@ void AiPlayer::DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority
                 lowest->RemoveSelf();
             }
 
-            SmartPointer<Task> attack(new (std::nothrow) TaskAttack(spotted_unit, task_priority));
+            SmartPointer<TaskAttack> attack(new (std::nothrow) TaskAttack(spotted_unit, task_priority));
+
+            attack->SetSweep(is_sweep);
 
             TaskManager.AppendTask(*attack);
         }

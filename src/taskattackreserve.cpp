@@ -41,6 +41,7 @@
 #include "taskobtainunits.hpp"
 #include "taskreload.hpp"
 #include "taskrepair.hpp"
+#include "taskstealthmanager.hpp"
 #include "taskupgrade.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -97,23 +98,26 @@ struct TaskAttackReserveAttack {
     Point target;
 };
 
-/* What the team knows of one enemy team at a turn start: its own attack members whose current targets belong to it, the
- * recorded armed units and turrets with their value and the share of them that the members take on, its recorded
- * buildings, and what the reserve gave.
+/* What the team knows of one enemy team at a turn start: its own attack members whose current targets belong to it with
+ * their value, the recorded armed units and turrets with their value and the share of them that the members take on,
+ * its recorded buildings with their value, and what the reserve gave. The weakest one comes first.
  */
 struct TaskAttackReserveEnemy {
+    uint16_t team{0};
     CombatForce attackers;
+    int64_t attackers_value{0};
     CombatForce armed;
     int32_t defenses{0};
+    int64_t buildings{0};
     int64_t share{0};
     bool has_buildings{false};
     bool has_attack{false};
     bool is_weak{false};
-    SpottedUnit* building{nullptr};
-    int32_t building_distance{INT32_MAX};
     int64_t budget{0};
     int32_t released{0};
     int32_t released_value{0};
+
+    bool operator<(const TaskAttackReserveEnemy& other) const { return defenses < other.defenses; }
 };
 
 /* A member in the order it joins the attacks on a weak team: the nearest to the team's bases first.
@@ -137,16 +141,21 @@ struct TaskAttackReserveFinisher {
     }
 };
 
-/* An attack in the order a finisher tries it: the nearest target first.
+/* A kill task in the order a finisher tries it: the nearest target that it gets to on its own first, then the nearest
+ * one that needs a transporter.
  */
-struct TaskAttackReserveAttackRank {
+struct TaskAttackReserveTargetRank {
     int32_t index;
+    bool needs_ride;
     int32_t distance;
 
-    bool operator<(const TaskAttackReserveAttackRank& other) const {
+    bool operator<(const TaskAttackReserveTargetRank& other) const {
         bool result;
 
-        if (distance != other.distance) {
+        if (needs_ride != other.needs_ride) {
+            result = other.needs_ride;
+
+        } else if (distance != other.distance) {
             result = distance < other.distance;
 
         } else {
@@ -176,6 +185,66 @@ static void TaskAttackReserve_GetAttacks(uint16_t team, std::vector<TaskAttackRe
             }
         }
     }
+}
+
+/* The recorded unit of the enemy team nearest to the site that lies farther than the range from the targets of all
+ * attacks on the team, nullptr when there is none. Those that move come last.
+ */
+static SpottedUnit* TaskAttackReserve_FindRemnant(uint16_t team, uint16_t enemy_team, Point site, int32_t range,
+                                                  const std::vector<TaskAttackReserveAttack>& attacks) {
+    AiPlayer& player = AiPlayer_Teams[team];
+    SpottedUnit* result = nullptr;
+    int32_t minimum_distance = INT32_MAX;
+
+    for (auto it = player.GetSpottedUnits().Begin(), it_end = player.GetSpottedUnits().End(); it != it_end; ++it) {
+        const Point position = (*it).GetLastPosition();
+        const int32_t distance =
+            Access_GetSquaredDistance(position, site) + (((*it).GetUnitFlags() & STATIONARY) ? 0 : INT32_MAX / 2);
+
+        if ((*it).GetUnitTeam() == enemy_team && (*it).GetHits() > 0 && !(*it).GetTask() &&
+            !((*it).GetUnitFlags() & (CONNECTOR_UNIT | GROUND_COVER)) && distance < minimum_distance &&
+            !TaskStealthManager::IsLeftToInfiltrators(*it)) {
+            bool is_covered = false;
+
+            for (const TaskAttackReserveAttack& entry : attacks) {
+                if (entry.team == enemy_team && Access_GetSquaredDistance(position, entry.target) <= range * range) {
+                    is_covered = true;
+                }
+            }
+
+            if (!is_covered) {
+                result = it->Get();
+                minimum_distance = distance;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* The unit joins the kill task nearest to it that takes it. A target with units enough counts as farther away, and one
+ * that needs a transporter comes after all others.
+ */
+static bool TaskAttackReserve_JoinNearest(UnitInfo& unit, const std::vector<SmartPointer<TaskKillUnit>>& tasks) {
+    const Point position(unit.grid_x, unit.grid_y);
+    std::vector<TaskAttackReserveTargetRank> ranks;
+    bool result = false;
+
+    for (size_t i = 0; i < tasks.size(); ++i) {
+        const int32_t distance =
+            Access_GetApproximateDistance(position, tasks[i]->GetSpottedUnit()->GetLastPosition()) / 2;
+
+        ranks.push_back(
+            {static_cast<int32_t>(i), !tasks[i]->IsWayOpen(unit), distance + (tasks[i]->IsNeeded() ? 0 : 20)});
+    }
+
+    std::sort(ranks.begin(), ranks.end());
+
+    for (size_t i = 0; i < ranks.size() && !result; ++i) {
+        result = tasks[ranks[i].index]->AddFinisher(unit);
+    }
+
+    return result;
 }
 
 /* How far the unit stands from the edge of the enemy team's nearest base, or from the nearest target of the attacks on
@@ -597,19 +666,20 @@ void TaskAttackReserve::BeginTurn() {
 }
 
 /* An enemy team is weak when the team's attacks on it take on at least three quarters of its recorded armed units and
- * turrets, or when it has recorded buildings and no armed records. FinishPercent of the reserve's value then joins
- * the attacks on the weak teams, split by their recorded defenses, the members nearest to a team's bases first. They
- * join as members of the kill task an attack works on, past its demand and the attack's share. A weak team without an
- * attack on it gets one first, on its recorded 2x2 building nearest to the reserve. An attack drops a smaller
- * stationary target out of its reach at its first turn start.
+ * turrets, or the attacks and the reserve together one and a half times as many, or when it has recorded buildings and
+ * no armed records. The attacks on a weak team become sweeps, and each group of its recorded units out of their range
+ * gets one of its own. FinishPercent of the reserve's value then joins the sweeps, split by the teams' recorded
+ * defenses, but at least twice the defenses of each. A team without recorded defenses gets at least what its attackers
+ * lack to the value of its buildings. The weakest team comes first, and the members nearest to its bases. They join as
+ * members of the nearest kill task, past its demand and the attack's share.
  */
 void TaskAttackReserve::FinishWeakTeams() {
     AiPlayer& player = AiPlayer_Teams[m_team];
     TaskAttackReserveEnemy enemies[PLAYER_TEAM_ALIEN];
     std::vector<TaskAttackReserveAttack> attacks;
     std::vector<TaskAttackReserveFinisher> finishers;
-    std::vector<TaskAttackReserveAttackRank> ranks;
     std::vector<UnitInfo*> members;
+    CombatForce reserve;
     int64_t weights = 0;
     int32_t weak_teams = 0;
 
@@ -626,14 +696,8 @@ void TaskAttackReserve::FinishWeakTeams() {
                 enemy.defenses += Ai_GetStrength(*it);
 
             } else if ((unit_flags & STATIONARY) && !(unit_flags & GROUND_COVER) && (*it).GetUnitType() != CNCT_4W) {
-                const int32_t distance = Access_GetSquaredDistance((*it).GetLastPosition(), site);
-
                 enemy.has_buildings = true;
-
-                if ((unit_flags & BUILDING) && !(*it).GetTask() && distance < enemy.building_distance) {
-                    enemy.building = it->Get();
-                    enemy.building_distance = distance;
-                }
+                enemy.buildings += Ai_GetStrength(*it);
             }
         }
     }
@@ -648,19 +712,31 @@ void TaskAttackReserve::FinishWeakTeams() {
             for (UnitInfo* member : members) {
                 enemies[entry.team].attackers.Add(member->GetUnitType(), member->GetBaseValues(),
                                                   CombatForce::AllKinds);
+                enemies[entry.team].attackers_value += Ai_GetStrength(*member);
             }
 
             enemies[entry.team].has_attack = true;
         }
     }
 
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+        if ((*it).hits > 0 && (*it).GetBaseValues()->GetAttribute(ATTRIB_SPEED) > 0) {
+            reserve.Add((*it).GetUnitType(), (*it).GetBaseValues(), CombatForce::AllKinds);
+        }
+    }
+
     for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_ALIEN; ++team) {
         TaskAttackReserveEnemy& enemy = enemies[team];
 
+        enemy.team = team;
+
         if (player.IsEnemyTeam(team)) {
             if (enemy.armed.GetCount(CombatForce::AllKinds) > 0) {
+                const int64_t reserve_share = enemy.armed.GetShare(reserve, CombatForce::AllKinds, 100);
+
                 enemy.share = enemy.armed.GetShare(enemy.attackers, CombatForce::AllKinds, 100);
-                enemy.is_weak = 4 * enemy.share >= 3 * CombatForce::FullShare;
+                enemy.is_weak = 4 * enemy.share >= 3 * CombatForce::FullShare ||
+                                2 * (enemy.share + reserve_share) >= 3 * CombatForce::FullShare;
 
             } else {
                 enemy.is_weak = enemy.has_buildings;
@@ -669,13 +745,11 @@ void TaskAttackReserve::FinishWeakTeams() {
             if (enemy.is_weak) {
                 weights += enemy.defenses;
                 ++weak_teams;
+            }
 
-                if (!enemy.has_attack && enemy.building) {
-                    AILOG(log, "Finish of team {}: attack {} of team {} at [{},{}].", m_team,
-                          ResourceManager_GetUnit(enemy.building->GetUnitType()).GetSingularName().data(), team,
-                          enemy.building->GetLastPositionX() + 1, enemy.building->GetLastPositionY() + 1);
-
-                    player.DetermineAttack(enemy.building, TASK_PRIORITY_ATTACK_DEFAULT);
+            for (const TaskAttackReserveAttack& entry : attacks) {
+                if (entry.team == team) {
+                    entry.attack->SetSweep(enemy.is_weak);
                 }
             }
         }
@@ -684,20 +758,29 @@ void TaskAttackReserve::FinishWeakTeams() {
     if (weak_teams > 0) {
         const int64_t reserve_value = GetValue();
 
-        TaskAttackReserve_GetAttacks(m_team, attacks);
+        std::stable_sort(std::begin(enemies), std::end(enemies));
 
-        for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_ALIEN; ++team) {
-            TaskAttackReserveEnemy& enemy = enemies[team];
-
+        for (TaskAttackReserveEnemy& enemy : enemies) {
             if (enemy.is_weak) {
+                StartSweeps(enemy.team);
+
                 if (weights > 0) {
                     enemy.budget = reserve_value * FinishPercent * enemy.defenses / (100 * weights);
 
                 } else {
                     enemy.budget = reserve_value * FinishPercent / (100 * weak_teams);
                 }
+
+                if (enemy.defenses > 0) {
+                    enemy.budget = std::max(enemy.budget, 2 * static_cast<int64_t>(enemy.defenses));
+
+                } else {
+                    enemy.budget = std::max(enemy.budget, enemy.buildings - enemy.attackers_value);
+                }
             }
         }
+
+        TaskAttackReserve_GetAttacks(m_team, attacks);
 
         for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
             if ((*it).hits > 0 && (*it).GetBaseValues()->GetAttribute(ATTRIB_SPEED) > 0 &&
@@ -712,13 +795,19 @@ void TaskAttackReserve::FinishWeakTeams() {
             }
         }
 
-        for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_ALIEN; ++team) {
-            TaskAttackReserveEnemy& enemy = enemies[team];
-
+        for (TaskAttackReserveEnemy& enemy : enemies) {
             if (enemy.is_weak && enemy.budget > 0) {
+                std::vector<SmartPointer<TaskKillUnit>> tasks;
+
+                for (const TaskAttackReserveAttack& entry : attacks) {
+                    if (entry.team == enemy.team) {
+                        entry.attack->GetKillTasks(tasks);
+                    }
+                }
+
                 for (TaskAttackReserveFinisher& finisher : finishers) {
-                    finisher.distance =
-                        TaskAttackReserve_GetFinisherDistance(*finisher.unit, team, player.GetEnemyBases(), attacks);
+                    finisher.distance = TaskAttackReserve_GetFinisherDistance(*finisher.unit, enemy.team,
+                                                                              player.GetEnemyBases(), attacks);
                 }
 
                 std::sort(finishers.begin(), finishers.end());
@@ -726,35 +815,11 @@ void TaskAttackReserve::FinishWeakTeams() {
                 for (uint32_t i = 0; i < finishers.size() && enemy.released_value < enemy.budget; ++i) {
                     TaskAttackReserveFinisher& finisher = finishers[i];
 
-                    if (!finisher.is_joined) {
-                        const Point position(finisher.unit->grid_x, finisher.unit->grid_y);
+                    if (!finisher.is_joined && TaskAttackReserve_JoinNearest(*finisher.unit, tasks)) {
+                        finisher.is_joined = true;
 
-                        ranks.clear();
-
-                        for (uint32_t j = 0; j < attacks.size(); ++j) {
-                            if (attacks[j].team == team) {
-                                TaskAttackReserveAttackRank rank;
-
-                                rank.index = static_cast<int32_t>(j);
-                                rank.distance = Access_GetApproximateDistance(position, attacks[j].target);
-
-                                ranks.push_back(rank);
-                            }
-                        }
-
-                        std::sort(ranks.begin(), ranks.end());
-
-                        for (uint32_t j = 0; j < ranks.size() && !finisher.is_joined; ++j) {
-                            TaskKillUnit* const task = attacks[ranks[j].index].attack->GetCurrentTask();
-
-                            if (task && task->GetSpottedUnit()->GetUnitTeam() == team &&
-                                task->AddFinisher(*finisher.unit)) {
-                                finisher.is_joined = true;
-
-                                ++enemy.released;
-                                enemy.released_value += Ai_GetStrength(*finisher.unit);
-                            }
-                        }
+                        ++enemy.released;
+                        enemy.released_value += Ai_GetStrength(*finisher.unit);
                     }
                 }
             }
@@ -762,19 +827,42 @@ void TaskAttackReserve::FinishWeakTeams() {
     }
 
 #if !defined(NDEBUG)
-    for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_ALIEN; ++team) {
-        const TaskAttackReserveEnemy& enemy = enemies[team];
-
-        if (player.IsEnemyTeam(team) && (enemy.defenses > 0 || enemy.has_attack || enemy.has_buildings)) {
+    for (const TaskAttackReserveEnemy& enemy : enemies) {
+        if (player.IsEnemyTeam(enemy.team) && (enemy.defenses > 0 || enemy.has_attack || enemy.has_buildings)) {
             AILOG(log,
                   "Finish of team {}: team={} att={} armed={} share={}% def={} weak={} budget={} released={} value={}",
-                  m_team, team, enemy.attackers.GetCount(CombatForce::AllKinds) / CombatForce::OneUnit,
+                  m_team, enemy.team, enemy.attackers.GetCount(CombatForce::AllKinds) / CombatForce::OneUnit,
                   enemy.armed.GetCount(CombatForce::AllKinds) / CombatForce::OneUnit,
                   enemy.share * 100 / CombatForce::FullShare, enemy.defenses, enemy.is_weak ? "yes" : "no",
                   enemy.budget, enemy.released, enemy.released_value);
         }
     }
 #endif /* !defined(NDEBUG) */
+}
+
+/* Starts an attack on each group of the weak team's recorded units that the attacks on the team do not cover, the
+ * nearest first, while the team has places for sweeps left.
+ */
+void TaskAttackReserve::StartSweeps(uint16_t enemy_team) {
+    std::vector<TaskAttackReserveAttack> attacks;
+    SpottedUnit* target;
+
+    do {
+        TaskAttackReserve_GetAttacks(m_team, attacks);
+
+        target = TaskAttackReserve_FindRemnant(m_team, enemy_team, site, SweepRange, attacks);
+
+        if (target) {
+            AiPlayer_Teams[m_team].DetermineAttack(target, TASK_PRIORITY_ATTACK_DEFAULT, true);
+
+            if (target->GetTask()) {
+                AILOG(log, "Finish of team {}: sweep {} of team {} at [{},{}].", m_team,
+                      ResourceManager_GetUnit(target->GetUnitType()).GetSingularName().data(), enemy_team,
+                      target->GetLastPositionX() + 1, target->GetLastPositionY() + 1);
+            }
+        }
+
+    } while (target && target->GetTask());
 }
 
 void TaskAttackReserve::ChildComplete(Task* task) {}
