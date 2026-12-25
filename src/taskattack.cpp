@@ -1606,7 +1606,8 @@ bool TaskAttack::IsDestinationReached(UnitInfo* unit) {
 }
 
 /* The leader stays as long as it is viable. A new one is the spotter, or a viable unit whose squared distance to the
- * target is less than twice that of the spotter.
+ * target is less than twice that of the spotter. Without a spotter the viable unit nearest to the target leads, and
+ * without a viable one the nearest of all.
  */
 UnitInfo* TaskAttack::DetermineLeader() {
     UnitInfo* result;
@@ -1642,7 +1643,7 @@ UnitInfo* TaskAttack::DetermineLeader() {
                 if (IsViableLeader(it2->Get())) {
                     distance = Access_GetSquaredDistance(it2->Get(), position);
 
-                    if (!recon_unit || distance < minimum_distance) {
+                    if (!leader || distance < minimum_distance) {
                         leader = it2->Get();
                         leader_task = it->Get();
                         minimum_distance = distance;
