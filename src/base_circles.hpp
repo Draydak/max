@@ -43,4 +43,8 @@ struct BaseCircle {
 void BaseCircles_FindOwnBases(uint16_t team, std::vector<BaseCircle>& circles);
 void BaseCircles_FindEnemyBases(AiPlayer& player, std::vector<BaseCircle>& circles);
 
+/* The least whole number whose square is at least the value.
+ */
+int64_t BaseCircles_CeilSqrt(int64_t value);
+
 #endif /* BASE_CIRCLES_HPP */

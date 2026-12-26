@@ -40,6 +40,10 @@ add_executable(
     smartstring.cpp
     utf8.cpp
     ../src/utf8.cpp
+    textwrap.cpp
+    ../src/textwrap.cpp
+    icu.cpp
+    ../src/rpk/rpk_res.cpp
 )
 
 if(NOT BUILD_SHARED_LIBS)

@@ -94,12 +94,10 @@ bool TaskAutoSurvey::Execute(UnitInfo& unit_) {
 
                     if (direction >= 8) {
                         if (location_found) {
-                            unit->move_to_grid_x = destination.x;
-                            unit->move_to_grid_y = destination.y;
-
                             radius = 0;
 
-                            UnitsManager_SetNewOrder(&*unit, ORDER_MOVE, ORDER_STATE_INIT);
+                            UnitsManager_SetNewOrder(&*unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                                     {.move_to = destination});
 
                             result = true;
 
@@ -211,12 +209,10 @@ bool TaskAutoSurvey::Execute(UnitInfo& unit_) {
             }
 
             if (location_found) {
-                unit->move_to_grid_x = destination.x;
-                unit->move_to_grid_y = destination.y;
-
                 radius = 0;
 
-                UnitsManager_SetNewOrder(&*unit, ORDER_MOVE, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(&*unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                         {.move_to = destination});
 
             } else {
                 position.x = unit->grid_x - 1;

@@ -136,7 +136,6 @@ private:
     static std::string LoadSchema();
     bool ParseJson(const std::string& json_content, const std::string& schema_content = {});
     void RenderTextToCache(const std::string& text, int32_t max_width);
-    static size_t FindBestSplitPoint(const std::string& text);
     void ClearCache();
 
     std::string m_language;

@@ -23,6 +23,7 @@
 #define TASKDEFENSERESERVE_HPP
 
 #include <map>
+#include <string>
 #include <vector>
 
 #include "defense_manager.hpp"
@@ -34,8 +35,13 @@ class TaskDefenseReserve : public Task {
     static constexpr int32_t RingDistance{2};
     static constexpr int32_t PostDistance{5};
 
+    /* A repair shop that defenders wait in keeps this many slots free for units that need repairs, reloads or
+     * upgrades.
+     */
+    static constexpr int32_t StationFreeSlots{1};
+
     /* The team's 2x2 buildings and radars that lie close together: the enemy threats and own turrets assigned to
-     * them, and what each defense manager needs and holds there.
+     * them, and the shares of the threats left by the turrets that each defense manager needs and holds.
      */
     struct DefenseArea {
         Point site;
@@ -44,25 +50,21 @@ class TaskDefenseReserve : public Task {
         int32_t buildings;
         int32_t assets_land;
         int32_t assets_sea;
-        int32_t threat_land;
-        int32_t threat_sea;
-        int32_t threat_air;
-        int32_t threat_stealth_land;
-        int32_t threat_stealth_sea;
-        int32_t turrets_ground;
-        int32_t turrets_air;
+        CombatForce threats;
+        CombatForce turrets;
         int32_t needs[TASK_DEFENSE_MANAGER_COUNT];
-        int32_t values[TASK_DEFENSE_MANAGER_COUNT];
+        int32_t held[TASK_DEFENSE_MANAGER_COUNT];
         std::vector<Point> threat_sites;
     };
 
-    /* The area that a mobile member defends, by the cell of its most valuable building, and the manager that holds
-     * the member.
+    /* The area that a mobile member defends, by the cell of its most valuable building, the manager that holds the
+     * member, and its share of the threats.
      */
     struct DefenseHome {
         Point site;
         int32_t area_index;
         int32_t manager;
+        int32_t share;
     };
 
     SmartList<UnitInfo> units;
@@ -80,15 +82,27 @@ class TaskDefenseReserve : public Task {
     static bool IsAdjacentToWater(UnitInfo* unit);
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
     static void PlanNeeds(DefenseArea& area);
+    static int32_t GetShare(const DefenseArea& area, int32_t manager, UnitInfo& unit);
+    static bool IsStationed(UnitInfo& unit);
+    static bool IsAlarm(UnitInfo& unit, UnitInfo& shop, Point site, ResourceID target_type);
 
     void SendHome(UnitInfo* unit);
+    bool IsStationAlarmed(UnitInfo& unit, UnitInfo& shop);
+    void LeaveStation(UnitInfo& unit);
     bool IsReleasable(UnitInfo& unit);
     int32_t FindHome(int32_t manager, UnitInfo& unit);
+    void JoinArea(int32_t index, int32_t manager, UnitInfo& unit);
     void BuildAreas();
     void BuildSight();
     void UpdateAreas();
     void UpdateThreats();
     void UpdateMembers();
+    std::vector<DefenseDemand> GetDemands(int32_t manager) const;
+    WeightTable GetOrderTable(ResourceID unit_type, const Task* request);
+
+#if !defined(NDEBUG)
+    static std::string GetCensus(const DefenseArea& area);
+#endif /* !defined(NDEBUG) */
 
 public:
     TaskDefenseReserve(uint16_t team, Point site);
@@ -98,6 +112,7 @@ public:
     bool IsInsideArea(int32_t area, Point cell) const;
     bool IsTurretRing(int32_t area, Point cell) const;
     uint8_t GetPostScore(int32_t area, Point cell) const;
+    bool IsStation(UnitInfo& unit, UnitInfo& shop, int32_t area);
 
     bool IsUnitUsable(UnitInfo& unit);
     std::string WriteStatusLog() const;
@@ -108,6 +123,9 @@ public:
     bool Execute(UnitInfo& unit);
     void RemoveSelf();
     void RemoveUnit(UnitInfo& unit);
+    void EventEnemyUnitSpotted(UnitInfo& unit);
+    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child);
+    std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type, const Task* child);
 };
 
 #endif /* TASKDEFENSERESERVE_HPP */

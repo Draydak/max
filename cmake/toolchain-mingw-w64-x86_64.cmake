@@ -25,8 +25,8 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 
 # HINTS is searched ahead of the system PATH, so the compiler is taken from
 # this toolchain's own prefix regardless of which MSYS2 shell drives the
-# build. Without it a mingw32 build started from a mingw64 shell would
-# silently pick up the mingw64 compiler.
+# build. Without it a mingw64 build started from a ucrt64 shell would
+# silently pick up the ucrt64 compiler.
 find_program(CMAKE_RC_COMPILER NAMES windres HINTS ${PREFIX}/bin REQUIRED)
 find_program(CMAKE_C_COMPILER NAMES ${TOOLSET}-gcc HINTS ${PREFIX}/bin REQUIRED)
 find_program(CMAKE_CXX_COMPILER NAMES ${TOOLSET}-g++ HINTS ${PREFIX}/bin REQUIRED)

@@ -94,8 +94,7 @@ void TaskSearchDestination::Init() {
 
     unit->AddTask(this);
     spiral_target = search_task->GetPoint();
-    position.x = unit->grid_x;
-    position.y = unit->grid_y;
+    position = initial_position;
 
     if (spiral_target == position) {
         --spiral_target.y;
@@ -147,7 +146,7 @@ void TaskSearchDestination::FinishSearch() {
 }
 
 void TaskSearchDestination::SearchNextCircle() {
-    Point position(unit->grid_x, unit->grid_y);
+    const Point position = initial_position;
     int32_t direction;
 
     AILOG(log, "Search destination: NextCircle");
@@ -209,8 +208,7 @@ bool TaskSearchDestination::Search() {
         damage_potential_map = AiPlayer_Teams[m_team].GetDamagePotentialMap(&*unit, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
     }
 
-    position.x = unit->grid_x;
-    position.y = unit->grid_y;
+    position = initial_position;
 
     for (;;) {
         index = 1 - index;
@@ -309,18 +307,13 @@ void TaskSearchDestination::SearchTrySite() {
 
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
         if ((*it).team == m_team && (*it).hits > 0 && (*it).GetUnitType() == unit->GetUnitType() && unit != (*it) &&
-            ((*it).GetOrder() == ORDER_AWAIT || (*it).GetOrder() == ORDER_SENTRY || (*it).GetOrder() == ORDER_MOVE ||
+            ((*it).GetOrder() == ORDER_AWAIT || (*it).GetOrder() == ORDER_MOVE ||
              (*it).GetOrder() == ORDER_MOVE_TO_UNIT) &&
             Access_GetSquaredDistance(&*unit, best_site) > Access_GetSquaredDistance(it->Get(), best_site)) {
-            bool flag = false;
+            bool flag = Task_IsUnitReleased(it->Get(), m_base_priority);
 
-            if ((*it).GetTask()) {
-                if ((*it).GetTask()->ComparePriority(m_base_priority) > 0) {
-                    flag = unit->GetTask()->IsUnitTransferable(*it);
-                }
-
-            } else {
-                flag = true;
+            if (flag && (*it).GetTask()) {
+                flag = unit->GetTask()->IsUnitTransferable(*it);
             }
 
             if (flag) {

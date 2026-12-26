@@ -25,7 +25,7 @@
 # FontForge_EXECUTABLE - Path to the fontforge executable.
 # FontForge_VERSION - Version from fontforge --version.
 
-# MSYS2 has no i686 package and the toolchains find their compiler by MSYS2 prefix, so every MSYS2 prefix is a hint.
+# The toolchains find their compiler by MSYS2 prefix, so every MSYS2 prefix is a hint.
 if(CMAKE_HOST_WIN32)
 	if(DEFINED ENV{MSYS2_ROOT})
 		file(TO_CMAKE_PATH "$ENV{MSYS2_ROOT}" _fontforge_msys2_root)

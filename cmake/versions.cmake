@@ -10,10 +10,10 @@ set(MINIAUDIO_URI https://github.com/mackron/miniaudio/archive/refs/tags/${MINIA
 set(MINIAUDIO_HASH a0c86a113216a65fb43189e2eea72d03)
 set(MINIAUDIO_HASH_TYPE MD5)
 
-set(SDL3_VERSION 3.4.20)
+set(SDL3_VERSION 3.4.22)
 set(SDL3_FILE SDL3-${SDL3_VERSION}.tar.gz)
 set(SDL3_URI https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_VERSION}/${SDL3_FILE})
-set(SDL3_HASH 52746752ea700bb59e4d9f94d94f651a)
+set(SDL3_HASH 10f84081e8e826f6289d40cf032de9a6)
 set(SDL3_HASH_TYPE MD5)
 
 set(ENET_VERSION 1.3.18)
@@ -52,12 +52,6 @@ set(JSONSCHEMA_URI https://github.com/pboettch/json-schema-validator/archive/ref
 set(JSONSCHEMA_HASH 7b479e0717f7418443a5aece325866bf)
 set(JSONSCHEMA_HASH_TYPE MD5)
 
-set(UTF8PROC_VERSION 2.12.0)
-set(UTF8PROC_FILE utf8proc-${UTF8PROC_VERSION}.tar.gz)
-set(UTF8PROC_URI https://github.com/JuliaStrings/utf8proc/releases/download/v${UTF8PROC_VERSION}/${UTF8PROC_FILE})
-set(UTF8PROC_HASH 9d88df87d4de2170a3025e520455086c)
-set(UTF8PROC_HASH_TYPE MD5)
-
 set(LUA_VERSION 5.4.9)
 set(LUA_FILE lua-${LUA_VERSION}.tar.gz)
 set(LUA_URI https://www.lua.org/ftp/${LUA_FILE})
@@ -75,3 +69,15 @@ set(XOSHIRO_FILE Xoshiro-cpp-${XOSHIRO_VERSION}.tar.gz)
 set(XOSHIRO_URI https://github.com/Reputeless/Xoshiro-cpp/archive/refs/tags/v${XOSHIRO_VERSION}.tar.gz)
 set(XOSHIRO_HASH bfd357db4b5bc94f73904f6d8ce3e10d)
 set(XOSHIRO_HASH_TYPE MD5)
+
+set(LZ4_VERSION 1.10.0)
+set(LZ4_FILE lz4-${LZ4_VERSION}.tar.gz)
+set(LZ4_URI https://github.com/lz4/lz4/archive/refs/tags/v${LZ4_VERSION}.tar.gz)
+set(LZ4_HASH dead9f5f1966d9ae56e1e32761e4e675)
+set(LZ4_HASH_TYPE MD5)
+
+set(ICU_VERSION 79.1)
+set(ICU_FILE icu4c-${ICU_VERSION}-sources.tgz)
+set(ICU_URI https://github.com/unicode-org/icu/releases/download/release-${ICU_VERSION}/${ICU_FILE})
+set(ICU_HASH f7080a6bf915add6d61ef7bc7eb7a167)
+set(ICU_HASH_TYPE MD5)

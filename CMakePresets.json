@@ -13,18 +13,10 @@
             "name": "base-windows",
             "hidden": true,
             "inherits": "base",
-            "description": "Ninja generator. The CI historically used 'MSYS Makefiles'; Ninja is used here because its dependency graph makes no-op rebuilds near-instant and its process-group teardown on Windows does not orphan cc1plus/as.exe when a build is cancelled. NOTE: run each msys2-* preset from its matching MSYS2 shell (mingw32 presets from the MINGW32 shell, mingw64 presets from the MINGW64 shell). A prefix's gcc/clang loads its own runtime DLLs by PATH order, so invoking it from a foreign MSYS2 shell fails the compiler check. Set MSYS2_ROOT to override the default c:/msys64 install location.",
+            "description": "Ninja generator. The CI historically used 'MSYS Makefiles'; Ninja is used here because its dependency graph makes no-op rebuilds near-instant and its process-group teardown on Windows does not orphan cc1plus/as.exe when a build is cancelled. NOTE: run each msys2-* preset from its matching MSYS2 shell (ucrt64 presets from the UCRT64 shell, mingw64 presets from the MINGW64 shell). A prefix's gcc/clang loads its own runtime DLLs by PATH order, so invoking it from a foreign MSYS2 shell fails the compiler check. Set MSYS2_ROOT to override the default c:/msys64 install location.",
             "generator": "Ninja",
             "cacheVariables": {
                 "CMAKE_INSTALL_PREFIX": "c:/Program Files/M.A.X. Port"
-            }
-        },
-        {
-            "name": "base-windows-x86",
-            "hidden": true,
-            "inherits": "base-windows",
-            "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "c:/Program Files (x86)/M.A.X. Port"
             }
         },
         {
@@ -34,15 +26,6 @@
             "generator": "Ninja",
             "cacheVariables": {
                 "BUILD_SHARED_LIBS": "ON"
-            }
-        },
-        {
-            "name": "base-cross-windows",
-            "hidden": true,
-            "inherits": "base",
-            "generator": "Ninja",
-            "cacheVariables": {
-                "CMAKE_INSTALL_PREFIX": "c:/Program Files/M.A.X. Port"
             }
         },
         {
@@ -208,86 +191,6 @@
             }
         },
         {
-            "name": "msys2-mingw32-debug",
-            "displayName": "MSYS2 MinGW32 Debug",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "msys2-mingw32-relwithdebinfo",
-            "displayName": "MSYS2 MinGW32 RelWithDebInfo",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "msys2-mingw32-release",
-            "displayName": "MSYS2 MinGW32 Release",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "msys2-mingw32-minsizerel",
-            "displayName": "MSYS2 MinGW32 MinSizeRel",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-debug",
-            "displayName": "MSYS2 MinGW32 Clang Debug",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-clang-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686-clang.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-relwithdebinfo",
-            "displayName": "MSYS2 MinGW32 Clang RelWithDebInfo",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-clang-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686-clang.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-release",
-            "displayName": "MSYS2 MinGW32 Clang Release",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-clang-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686-clang.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-minsizerel",
-            "displayName": "MSYS2 MinGW32 Clang MinSizeRel",
-            "inherits": "base-windows-x86",
-            "binaryDir": "${sourceDir}/build/mingw32-clang-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-mingw-w64-i686-clang.cmake",
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
-        },
-        {
             "name": "linux-x64-debug",
             "displayName": "Linux x64 Debug",
             "inherits": "base-linux",
@@ -324,46 +227,6 @@
             "binaryDir": "${sourceDir}/build/linux-x64-minsizerel",
             "cacheVariables": {
                 "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-linux-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
-        },
-        {
-            "name": "linux-x86-debug",
-            "displayName": "Linux x86 Debug",
-            "inherits": "base-linux",
-            "binaryDir": "${sourceDir}/build/linux-x86-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-linux-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "linux-x86-relwithdebinfo",
-            "displayName": "Linux x86 RelWithDebInfo",
-            "inherits": "base-linux",
-            "binaryDir": "${sourceDir}/build/linux-x86-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-linux-i686.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "linux-x86-release",
-            "displayName": "Linux x86 Release",
-            "inherits": "base-linux",
-            "binaryDir": "${sourceDir}/build/linux-x86-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-linux-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "linux-x86-minsizerel",
-            "displayName": "Linux x86 MinSizeRel",
-            "inherits": "base-linux",
-            "binaryDir": "${sourceDir}/build/linux-x86-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-linux-i686.cmake",
                 "CMAKE_BUILD_TYPE": "MinSizeRel"
             }
         },
@@ -458,86 +321,6 @@
             "inherits": "base-macos",
             "binaryDir": "${sourceDir}/build/macos-universal-minsizerel",
             "cacheVariables": {
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-debug",
-            "displayName": "Cross Windows XP x64 Debug",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-relwithdebinfo",
-            "displayName": "Cross Windows XP x64 RelWithDebInfo",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-release",
-            "displayName": "Cross Windows XP x64 Release",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x64-minsizerel",
-            "displayName": "Cross Windows XP x64 MinSizeRel",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x64-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-x86_64.cmake",
-                "CMAKE_BUILD_TYPE": "MinSizeRel"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-debug",
-            "displayName": "Cross Windows XP x86 Debug",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-debug",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Debug"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-relwithdebinfo",
-            "displayName": "Cross Windows XP x86 RelWithDebInfo",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-relwithdebinfo",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-release",
-            "displayName": "Cross Windows XP x86 Release",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-release",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
-                "CMAKE_BUILD_TYPE": "Release"
-            }
-        },
-        {
-            "name": "cross-windowsxp-x86-minsizerel",
-            "displayName": "Cross Windows XP x86 MinSizeRel",
-            "inherits": "base-cross-windows",
-            "binaryDir": "${sourceDir}/build/cross-winxp-x86-minsizerel",
-            "cacheVariables": {
-                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchain-cross-mingw-w64-i686.cmake",
                 "CMAKE_BUILD_TYPE": "MinSizeRel"
             }
         }
@@ -646,54 +429,6 @@
             "description": "Build MSYS2 MinGW64 Clang MinSizeRel"
         },
         {
-            "name": "msys2-mingw32-debug",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-debug",
-            "description": "Build MSYS2 MinGW32 Debug"
-        },
-        {
-            "name": "msys2-mingw32-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-relwithdebinfo",
-            "description": "Build MSYS2 MinGW32 RelWithDebInfo"
-        },
-        {
-            "name": "msys2-mingw32-release",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-release",
-            "description": "Build MSYS2 MinGW32 Release"
-        },
-        {
-            "name": "msys2-mingw32-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-minsizerel",
-            "description": "Build MSYS2 MinGW32 MinSizeRel"
-        },
-        {
-            "name": "msys2-mingw32-clang-debug",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-clang-debug",
-            "description": "Build MSYS2 MinGW32 Clang Debug"
-        },
-        {
-            "name": "msys2-mingw32-clang-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-clang-relwithdebinfo",
-            "description": "Build MSYS2 MinGW32 Clang RelWithDebInfo"
-        },
-        {
-            "name": "msys2-mingw32-clang-release",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-clang-release",
-            "description": "Build MSYS2 MinGW32 Clang Release"
-        },
-        {
-            "name": "msys2-mingw32-clang-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "msys2-mingw32-clang-minsizerel",
-            "description": "Build MSYS2 MinGW32 Clang MinSizeRel"
-        },
-        {
             "name": "linux-x64-debug",
             "inherits": "base-build",
             "configurePreset": "linux-x64-debug",
@@ -716,30 +451,6 @@
             "inherits": "base-build",
             "configurePreset": "linux-x64-minsizerel",
             "description": "Build Linux x64 MinSizeRel"
-        },
-        {
-            "name": "linux-x86-debug",
-            "inherits": "base-build",
-            "configurePreset": "linux-x86-debug",
-            "description": "Build Linux x86 Debug"
-        },
-        {
-            "name": "linux-x86-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "linux-x86-relwithdebinfo",
-            "description": "Build Linux x86 RelWithDebInfo"
-        },
-        {
-            "name": "linux-x86-release",
-            "inherits": "base-build",
-            "configurePreset": "linux-x86-release",
-            "description": "Build Linux x86 Release"
-        },
-        {
-            "name": "linux-x86-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "linux-x86-minsizerel",
-            "description": "Build Linux x86 MinSizeRel"
         },
         {
             "name": "steamos-x64-debug",
@@ -788,54 +499,6 @@
             "inherits": "base-build",
             "configurePreset": "macos-universal-minsizerel",
             "description": "Build macOS Universal MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x64-debug",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-debug",
-            "description": "Build Cross Windows XP x64 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x64-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-relwithdebinfo",
-            "description": "Build Cross Windows XP x64 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x64-release",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-release",
-            "description": "Build Cross Windows XP x64 Release"
-        },
-        {
-            "name": "cross-windowsxp-x64-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x64-minsizerel",
-            "description": "Build Cross Windows XP x64 MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x86-debug",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-debug",
-            "description": "Build Cross Windows XP x86 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x86-relwithdebinfo",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-relwithdebinfo",
-            "description": "Build Cross Windows XP x86 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x86-release",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-release",
-            "description": "Build Cross Windows XP x86 Release"
-        },
-        {
-            "name": "cross-windowsxp-x86-minsizerel",
-            "inherits": "base-build",
-            "configurePreset": "cross-windowsxp-x86-minsizerel",
-            "description": "Build Cross Windows XP x86 MinSizeRel"
         }
     ],
     "testPresets": [
@@ -968,70 +631,6 @@
             }
         },
         {
-            "name": "msys2-mingw32-debug",
-            "configurePreset": "msys2-mingw32-debug",
-            "description": "Test MSYS2 MinGW32 Debug",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-relwithdebinfo",
-            "configurePreset": "msys2-mingw32-relwithdebinfo",
-            "description": "Test MSYS2 MinGW32 RelWithDebInfo",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-release",
-            "configurePreset": "msys2-mingw32-release",
-            "description": "Test MSYS2 MinGW32 Release",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-minsizerel",
-            "configurePreset": "msys2-mingw32-minsizerel",
-            "description": "Test MSYS2 MinGW32 MinSizeRel",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-debug",
-            "configurePreset": "msys2-mingw32-clang-debug",
-            "description": "Test MSYS2 MinGW32 Clang Debug",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-relwithdebinfo",
-            "configurePreset": "msys2-mingw32-clang-relwithdebinfo",
-            "description": "Test MSYS2 MinGW32 Clang RelWithDebInfo",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-release",
-            "configurePreset": "msys2-mingw32-clang-release",
-            "description": "Test MSYS2 MinGW32 Clang Release",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "msys2-mingw32-clang-minsizerel",
-            "configurePreset": "msys2-mingw32-clang-minsizerel",
-            "description": "Test MSYS2 MinGW32 Clang MinSizeRel",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
             "name": "linux-x64-debug",
             "configurePreset": "linux-x64-debug",
             "description": "Test Linux x64 Debug",
@@ -1059,38 +658,6 @@
             "name": "linux-x64-minsizerel",
             "configurePreset": "linux-x64-minsizerel",
             "description": "Test Linux x64 MinSizeRel",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "linux-x86-debug",
-            "configurePreset": "linux-x86-debug",
-            "description": "Test Linux x86 Debug",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "linux-x86-relwithdebinfo",
-            "configurePreset": "linux-x86-relwithdebinfo",
-            "description": "Test Linux x86 RelWithDebInfo",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "linux-x86-release",
-            "configurePreset": "linux-x86-release",
-            "description": "Test Linux x86 Release",
-            "output": {
-                "outputOnFailure": true
-            }
-        },
-        {
-            "name": "linux-x86-minsizerel",
-            "configurePreset": "linux-x86-minsizerel",
-            "description": "Test Linux x86 MinSizeRel",
             "output": {
                 "outputOnFailure": true
             }
@@ -1258,46 +825,6 @@
             "description": "Package MSYS2 MinGW64 Clang MinSizeRel"
         },
         {
-            "name": "msys2-mingw32-debug",
-            "configurePreset": "msys2-mingw32-debug",
-            "description": "Package MSYS2 MinGW32 Debug"
-        },
-        {
-            "name": "msys2-mingw32-relwithdebinfo",
-            "configurePreset": "msys2-mingw32-relwithdebinfo",
-            "description": "Package MSYS2 MinGW32 RelWithDebInfo"
-        },
-        {
-            "name": "msys2-mingw32-release",
-            "configurePreset": "msys2-mingw32-release",
-            "description": "Package MSYS2 MinGW32 Release"
-        },
-        {
-            "name": "msys2-mingw32-minsizerel",
-            "configurePreset": "msys2-mingw32-minsizerel",
-            "description": "Package MSYS2 MinGW32 MinSizeRel"
-        },
-        {
-            "name": "msys2-mingw32-clang-debug",
-            "configurePreset": "msys2-mingw32-clang-debug",
-            "description": "Package MSYS2 MinGW32 Clang Debug"
-        },
-        {
-            "name": "msys2-mingw32-clang-relwithdebinfo",
-            "configurePreset": "msys2-mingw32-clang-relwithdebinfo",
-            "description": "Package MSYS2 MinGW32 Clang RelWithDebInfo"
-        },
-        {
-            "name": "msys2-mingw32-clang-release",
-            "configurePreset": "msys2-mingw32-clang-release",
-            "description": "Package MSYS2 MinGW32 Clang Release"
-        },
-        {
-            "name": "msys2-mingw32-clang-minsizerel",
-            "configurePreset": "msys2-mingw32-clang-minsizerel",
-            "description": "Package MSYS2 MinGW32 Clang MinSizeRel"
-        },
-        {
             "name": "linux-x64-debug",
             "configurePreset": "linux-x64-debug",
             "description": "Package Linux x64 Debug"
@@ -1316,26 +843,6 @@
             "name": "linux-x64-minsizerel",
             "configurePreset": "linux-x64-minsizerel",
             "description": "Package Linux x64 MinSizeRel"
-        },
-        {
-            "name": "linux-x86-debug",
-            "configurePreset": "linux-x86-debug",
-            "description": "Package Linux x86 Debug"
-        },
-        {
-            "name": "linux-x86-relwithdebinfo",
-            "configurePreset": "linux-x86-relwithdebinfo",
-            "description": "Package Linux x86 RelWithDebInfo"
-        },
-        {
-            "name": "linux-x86-release",
-            "configurePreset": "linux-x86-release",
-            "description": "Package Linux x86 Release"
-        },
-        {
-            "name": "linux-x86-minsizerel",
-            "configurePreset": "linux-x86-minsizerel",
-            "description": "Package Linux x86 MinSizeRel"
         },
         {
             "name": "steamos-x64-debug",
@@ -1376,46 +883,6 @@
             "name": "macos-universal-minsizerel",
             "configurePreset": "macos-universal-minsizerel",
             "description": "Package macOS Universal MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x64-debug",
-            "configurePreset": "cross-windowsxp-x64-debug",
-            "description": "Package Cross Windows XP x64 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x64-relwithdebinfo",
-            "configurePreset": "cross-windowsxp-x64-relwithdebinfo",
-            "description": "Package Cross Windows XP x64 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x64-release",
-            "configurePreset": "cross-windowsxp-x64-release",
-            "description": "Package Cross Windows XP x64 Release"
-        },
-        {
-            "name": "cross-windowsxp-x64-minsizerel",
-            "configurePreset": "cross-windowsxp-x64-minsizerel",
-            "description": "Package Cross Windows XP x64 MinSizeRel"
-        },
-        {
-            "name": "cross-windowsxp-x86-debug",
-            "configurePreset": "cross-windowsxp-x86-debug",
-            "description": "Package Cross Windows XP x86 Debug"
-        },
-        {
-            "name": "cross-windowsxp-x86-relwithdebinfo",
-            "configurePreset": "cross-windowsxp-x86-relwithdebinfo",
-            "description": "Package Cross Windows XP x86 RelWithDebInfo"
-        },
-        {
-            "name": "cross-windowsxp-x86-release",
-            "configurePreset": "cross-windowsxp-x86-release",
-            "description": "Package Cross Windows XP x86 Release"
-        },
-        {
-            "name": "cross-windowsxp-x86-minsizerel",
-            "configurePreset": "cross-windowsxp-x86-minsizerel",
-            "description": "Package Cross Windows XP x86 MinSizeRel"
         }
     ]
 }

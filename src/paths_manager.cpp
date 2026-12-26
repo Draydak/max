@@ -38,7 +38,7 @@
 #include "units_manager.hpp"
 #include "world.hpp"
 
-PathsManager::PathsManager() : m_next_job_id(0) { m_worker.Start("PathWorker"); }
+PathsManager::PathsManager() : m_next_job_id(0) { m_worker.Start(); }
 
 PathsManager::~PathsManager() {
     m_worker.Stop();
@@ -59,7 +59,7 @@ void PathsManager::Clear() {
     m_dispatched_requests.clear();
     m_cancelled_job_ids.clear();
 
-    m_worker.Start("PathWorker");
+    m_worker.Start();
 }
 
 void PathsManager::PushFront(PathRequest& object) { m_pending_requests.PushFront(object); }
@@ -241,6 +241,22 @@ bool PathsManager::HasRequest(UnitInfo* unit) const {
 
 void PathsManager::CompleteRequest(SmartPointer<PathRequest>& request, GroundPath* path) { request->Finish(path); }
 
+/* Whether the map has a cell for the unit within the squared distance of the destination.
+ */
+static bool PathsManager_IsDestinationOpen(const AccessMap& map, Point destination, int32_t minimum_distance) {
+    const int32_t radius = std::sqrt(minimum_distance);
+
+    for (int32_t i = -radius; i <= radius; ++i) {
+        for (int32_t j = -radius; j <= radius; ++j) {
+            if (i * i + j * j <= minimum_distance && map.IsProcessed(destination.x + i, destination.y + j)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 bool PathsManager::BuildAccessMap(UnitInfo* unit, PathRequest* request) {
     bool result;
     const World* world = ResourceManager_GetActiveWorld();
@@ -282,7 +298,6 @@ bool PathsManager::BuildAccessMap(UnitInfo* unit, PathRequest* request) {
         int32_t minimum_distance_sqrt;
         int32_t distance_squared;
         int32_t distance_x;
-        int32_t distance_y;
         int32_t limit;
         int32_t limit2;
 
@@ -310,15 +325,7 @@ bool PathsManager::BuildAccessMap(UnitInfo* unit, PathRequest* request) {
         minimum_distance = request->GetMinimumDistance();
         minimum_distance_sqrt = std::sqrt(minimum_distance);
 
-        result = false;
-
-        if (minimum_distance_sqrt == 0) {
-            uint8_t value = (*m_access_map)(point2.x, point2.y);
-
-            if (value && !(value & 0x80)) {
-                result = true;
-            }
-        }
+        result = PathsManager_IsDestinationOpen(*m_access_map, point2, minimum_distance);
 
         for (int32_t i = point2.x - minimum_distance_sqrt; i < point2.x; ++i) {
             int32_t j;
@@ -328,27 +335,6 @@ bool PathsManager::BuildAccessMap(UnitInfo* unit, PathRequest* request) {
             for (j = point2.y - minimum_distance_sqrt; j <= point2.y; ++j) {
                 if ((j - point2.y) * (j - point2.y) + distance_squared <= minimum_distance) {
                     break;
-                }
-            }
-
-            if (!result && j <= point2.y) {
-                distance_x = point2.x * 2 - i;
-                distance_y = point2.y * 2 - j;
-
-                if (m_access_map->IsProcessed(i, j)) {
-                    result = true;
-                }
-
-                if (m_access_map->IsProcessed(i, distance_y)) {
-                    result = true;
-                }
-
-                if (m_access_map->IsProcessed(distance_x, j)) {
-                    result = true;
-                }
-
-                if (m_access_map->IsProcessed(distance_x, distance_y)) {
-                    result = true;
                 }
             }
 

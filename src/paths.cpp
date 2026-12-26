@@ -442,9 +442,7 @@ bool Paths_IsOccupied(int32_t grid_x, int32_t grid_y, int32_t angle, int32_t tea
     if (units) {
         // the end node must be cached in case Hash_MapHash.Remove() deletes the list
         for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-            if (((*it).GetUnitType() == SUBMARNE || (*it).GetUnitType() == COMMANDO ||
-                 (*it).GetUnitType() == CLNTRANS) &&
-                !(*it).IsVisibleToTeam(team)) {
+            if (UnitInfo_IsStealthUnitType((*it).GetUnitType()) && !(*it).IsVisibleToTeam(team)) {
                 if (!(*it).AttemptSideStep(grid_x, grid_y, angle)) {
                     (*it).SpotByTeam(team);
                     return true;

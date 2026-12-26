@@ -27,7 +27,7 @@
 
 GameRulesHandler::GameRulesHandler() {}
 
-GameRulesHandler::~GameRulesHandler() {}
+GameRulesHandler::~GameRulesHandler() { Scripter::DestroyContext(m_interpreter); }
 
 bool GameRulesHandler::LoadScript(const Mission& mission) {
     bool result;
@@ -49,7 +49,7 @@ bool GameRulesHandler::LoadScript(const Mission& mission) {
                 results.clear();
                 error.clear();
 
-                (void)Scripter::SetTimeBudget(m_interpreter);
+                (void)Scripter::SetInstructionBudget(m_interpreter);
 
                 if (Scripter::RunScript(m_interpreter, mission.GetGameRules(), arguments, results, &error)) {
                     result = true;

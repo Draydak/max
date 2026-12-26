@@ -138,6 +138,10 @@ void ResearchMenu_ApplyUpgrades(uint16_t team, uint8_t research_topic) {
     uint32_t research_level;
     TeamUnits* team_units;
 
+#if !defined(NDEBUG)
+    SDL_assert(research_topic < RESEARCH_TOPIC_COUNT);
+#endif
+
     research_level = UnitsManager_TeamInfo[team].research_topics[research_topic].research_level;
 
     team_units = UnitsManager_TeamInfo[team].team_units;
@@ -146,52 +150,10 @@ void ResearchMenu_ApplyUpgrades(uint16_t team, uint8_t research_topic) {
         SmartPointer<UnitValues> unit_values1 = team_units->GetBaseUnitValues(unit_type);
         SmartPointer<UnitValues> unit_values2 =
             new (std::nothrow) UnitValues(*team_units->GetCurrentUnitValues(unit_type));
-        uint16_t value1;
-        uint16_t* value2;
+        const uint16_t value1 = unit_values1->GetAttribute(research_topic);
+        uint16_t* const value2 = unit_values2->GetAttributeAddress(research_topic);
         int32_t old_value;
         int32_t new_value;
-
-        switch (research_topic) {
-            case RESEARCH_TOPIC_ATTACK: {
-                value1 = unit_values1->GetAttribute(ATTRIB_ATTACK);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_ATTACK);
-            } break;
-
-            case RESEARCH_TOPIC_SHOTS: {
-                value1 = unit_values1->GetAttribute(ATTRIB_ROUNDS);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_ROUNDS);
-            } break;
-
-            case RESEARCH_TOPIC_RANGE: {
-                value1 = unit_values1->GetAttribute(ATTRIB_RANGE);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_RANGE);
-            } break;
-
-            case RESEARCH_TOPIC_ARMOR: {
-                value1 = unit_values1->GetAttribute(ATTRIB_ARMOR);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_ARMOR);
-            } break;
-
-            case RESEARCH_TOPIC_HITS: {
-                value1 = unit_values1->GetAttribute(ATTRIB_HITS);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_HITS);
-            } break;
-
-            case RESEARCH_TOPIC_SPEED: {
-                value1 = unit_values1->GetAttribute(ATTRIB_SPEED);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_SPEED);
-            } break;
-
-            case RESEARCH_TOPIC_SCAN: {
-                value1 = unit_values1->GetAttribute(ATTRIB_SCAN);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_SCAN);
-            } break;
-
-            case RESEARCH_TOPIC_COST: {
-                value1 = unit_values1->GetAttribute(ATTRIB_TURNS);
-                value2 = unit_values2->GetAttributeAddress(ATTRIB_TURNS);
-            } break;
-        }
 
         if (research_topic == RESEARCH_TOPIC_COST) {
             old_value = (((research_level + 9) / 2) + value1 * 10) / (research_level + 9);
@@ -244,8 +206,8 @@ void ResearchMenu_NewTurn(uint16_t team) {
                     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
                          it != it_end; ++it) {
                         UnitInfo* unit = it->Get();
-                        if (unit->team == team && unit->GetUnitType() == RESEARCH &&
-                            unit->GetOrder() == ORDER_POWER_ON && unit->research_topic == i) {
+                        if (unit->team == team && unit->GetUnitType() == RESEARCH && unit->IsSwitchedOn() &&
+                            unit->research_topic == i) {
                             unit->RefreshScreen();
                         }
                     }
@@ -529,7 +491,7 @@ void ResearchMenu_OnClick_Done(ButtonID bid, intptr_t value) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == control->team && (*it).GetUnitType() == RESEARCH && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == control->team && (*it).GetUnitType() == RESEARCH && (*it).IsSwitchedOn()) {
             if (research_topics[(*it).research_topic] > 0) {
                 --research_topics[(*it).research_topic];
 
@@ -540,7 +502,7 @@ void ResearchMenu_OnClick_Done(ButtonID bid, intptr_t value) {
                 }
 
                 if (index == RESEARCH_TOPIC_COUNT) {
-                    UnitsManager_SetNewOrder(it->Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
+                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                 } else {
                     ResearchMenu_UpdateResearchProgress(control->team, (*it).research_topic, -1);
@@ -617,7 +579,7 @@ ResearchMenu::ResearchMenu(uint16_t team) : Window(RSRCHPIC, GameManager_GetDial
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).team == team && (*it).GetUnitType() == RESEARCH && (*it).GetOrder() == ORDER_POWER_ON) {
+        if ((*it).team == team && (*it).GetUnitType() == RESEARCH && (*it).IsSwitchedOn()) {
             ++active_research_centers;
             ++research_topics[(*it).research_topic];
         }

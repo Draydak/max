@@ -271,7 +271,7 @@ void flicsmgr_decode_frame(FlicFrame* frame, Flic* flc) {
                 flicsmgr_decode_byte_run((uint8_t*)&chunk[1], flc);
                 break;
             case LITERAL:
-                buf_to_buf(reinterpret_cast<uint8_t*>(&chunk[1]), flc->width, flc->width, flc->height, flc->buffer,
+                buf_to_buf(reinterpret_cast<uint8_t*>(&chunk[1]), flc->width, flc->height, flc->width, flc->buffer,
                            flc->full);
                 break;
             default:

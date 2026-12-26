@@ -36,7 +36,7 @@ public:
     ~FileObject() noexcept override = default;
 
     [[nodiscard]] virtual uint32_t GetTypeIndex() const = 0;
-    virtual void FileLoad(SmartFileReader& file) noexcept = 0;
+    virtual void FileLoad(SmartFileReader& file) = 0;
     virtual void FileSave(SmartFileWriter& file) noexcept = 0;
 
     [[nodiscard]] inline uint32_t GetIndex() const noexcept { return object_index; }

@@ -32,6 +32,7 @@
 #include "grbuf.h"
 #include "settings.hpp"
 #include "text.h"
+#include "textwrap.hpp"
 
 using json = nlohmann::json;
 using validator = nlohmann::json_schema::json_validator;
@@ -186,27 +187,6 @@ void MovieSubtitle::ClearCache() {
     m_cache_height = 0;
 }
 
-size_t MovieSubtitle::FindBestSplitPoint(const std::string& text) {
-    const size_t target = text.length() / 2;
-
-    // Search for a space near the middle of the string
-    size_t best_pos = std::string::npos;
-    size_t best_distance = std::string::npos;
-
-    for (size_t i = 0; i < text.length(); ++i) {
-        if (text[i] == ' ') {
-            const size_t distance = (i > target) ? (i - target) : (target - i);
-
-            if (distance < best_distance) {
-                best_distance = distance;
-                best_pos = i;
-            }
-        }
-    }
-
-    return best_pos;
-}
-
 void MovieSubtitle::RenderTextToCache(const std::string& text, int32_t max_width) {
     const int32_t old_font = Text_GetFont();
 
@@ -223,23 +203,10 @@ void MovieSubtitle::RenderTextToCache(const std::string& text, int32_t max_width
     int32_t line2_width;
     int32_t num_lines;
 
-    if (text_width > split_threshold) {
-        const size_t split_pos = FindBestSplitPoint(text);
-
-        if (split_pos != std::string::npos) {
-            line1 = text.substr(0, split_pos);
-            line2 = text.substr(split_pos + 1);  // Skip the space
-            line1_width = Text_GetWidth(line1.c_str());
-            line2_width = Text_GetWidth(line2.c_str());
-            num_lines = 2;
-
-        } else {
-            // No space found, render as single line (will be clipped)
-            line1 = text;
-            line1_width = text_width;
-            line2_width = 0;
-            num_lines = 1;
-        }
+    if (text_width > split_threshold && TextWrap_SplitInTwo(text, m_language, Text_GetGlyphWidth, line1, line2)) {
+        line1_width = Text_GetWidth(line1.c_str());
+        line2_width = Text_GetWidth(line2.c_str());
+        num_lines = 2;
 
     } else {
         line1 = text;

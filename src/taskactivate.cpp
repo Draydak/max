@@ -54,6 +54,22 @@ bool TaskActivate_IsComplete(UnitInfo* unit, UnitInfo* container) {
     return result;
 }
 
+std::vector<Point> TaskActivate_GetExitCells(UnitInfo* parent) {
+    const int32_t unit_size = (parent->flags & BUILDING) ? 2 : 1;
+    Point position(parent->grid_x - 1, parent->grid_y + unit_size);
+    std::vector<Point> cells;
+
+    for (int32_t direction = 0; direction < 8; direction += 2) {
+        for (int32_t range = 0; range < unit_size + 1; ++range) {
+            position += DIRECTION_OFFSETS[direction];
+
+            cells.push_back(position);
+        }
+    }
+
+    return cells;
+}
+
 TaskActivate::TaskActivate(UnitInfo* unit, Task* task, UnitInfo* parent_)
     : Task(unit->team, task, task->GetPriority()) {
     unit_to_activate = unit;
@@ -102,96 +118,70 @@ void TaskActivate::Activate() {
                                   unit_parent->unit_id, unit_parent->grid_x + 1, unit_parent->grid_y + 1);
 
                             if (unit_to_activate->GetOrder() == ORDER_IDLE &&
-                                (unit_to_activate->flags & MOBILE_AIR_UNIT) &&
-                                !UnitsManager_IsAircraftReadyToLeave(unit_to_activate.Get())) {
-                                AILOG_LOG(log, "No speed left, waiting for the next turn.");
+                                !UnitsManager_IsReadyToLeave(unit_to_activate.Get())) {
+                                AILOG_LOG(log, "Cannot fly out yet, waiting for the next turn.");
 
                                 return;
                             }
 
-                            if (unit_to_activate->GetOrder() != ORDER_IDLE || unit_parent->GetOrder() == ORDER_BUILD ||
-                                unit_parent->GetOrder() == ORDER_AWAIT) {
-                                Point position(unit_parent->grid_x - 1, unit_parent->grid_y);
-                                int32_t unit_size;
+                            if (unit_to_activate->GetOrder() != ORDER_IDLE ||
+                                ((unit_parent->GetOrder() == ORDER_BUILD || unit_parent->GetOrder() == ORDER_AWAIT) &&
+                                 !unit_parent->IsDisabled())) {
+                                const std::vector<Point> cells = TaskActivate_GetExitCells(unit_parent.Get());
 
-                                if (unit_parent->flags & BUILDING) {
-                                    unit_size = 2;
+                                for (Point position : cells) {
+                                    if (Access_IsAccessible(unit_to_activate->GetUnitType(), m_team, position.x,
+                                                            position.y, AccessModifier_SameClassBlocks)) {
+                                        AILOG_LOG(log, "Open square: [{},{}].", position.x + 1, position.y + 1);
 
-                                } else {
-                                    unit_size = 1;
-                                }
+                                        switch (unit_to_activate->GetOrder()) {
+                                            case ORDER_BUILD: {
+                                                UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_REQUEST_COMMAND,
+                                                                         ORDER_ACTIVATE, ORDER_STATE_IN_TRANSITION,
+                                                                         {.move_to = position});
+                                            } break;
 
-                                position.y += unit_size;
+                                            case ORDER_IDLE: {
+                                                UnitsManager_SetNewOrder(
+                                                    unit_parent.Get(), ORDER_REQUEST_COMMAND, ORDER_ACTIVATE,
+                                                    ORDER_STATE_EXECUTING_ORDER,
+                                                    {.parent = unit_to_activate.Get(), .move_to = position});
 
-                                for (int32_t direction = 0; direction < 8; direction += 2) {
-                                    for (int32_t range = 0; range < unit_size + 1; ++range) {
-                                        position += DIRECTION_OFFSETS[direction];
+                                            } break;
 
-                                        if (Access_IsAccessible(unit_to_activate->GetUnitType(), m_team, position.x,
-                                                                position.y, AccessModifier_SameClassBlocks)) {
-                                            AILOG_LOG(log, "Open square: [{},{}].", position.x + 1, position.y + 1);
-
-                                            switch (unit_to_activate->GetOrder()) {
-                                                case ORDER_BUILD: {
-                                                    unit_to_activate->move_to_grid_x = position.x;
-                                                    unit_to_activate->move_to_grid_y = position.y;
-
-                                                    UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_ACTIVATE,
-                                                                             ORDER_STATE_IN_TRANSITION);
-                                                } break;
-
-                                                case ORDER_IDLE: {
-                                                    unit_parent->move_to_grid_x = position.x;
-                                                    unit_parent->move_to_grid_y = position.y;
-
-                                                    unit_parent->SetParent(unit_to_activate.Get());
-
-                                                    UnitsManager_SetNewOrder(unit_parent.Get(), ORDER_ACTIVATE,
-                                                                             ORDER_STATE_EXECUTING_ORDER);
-
-                                                } break;
-
-                                                case ORDER_AWAIT: {
-                                                    unit_to_activate->move_to_grid_x = position.x;
-                                                    unit_to_activate->move_to_grid_y = position.y;
-
-                                                    UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_MOVE,
-                                                                             ORDER_STATE_INIT);
-                                                } break;
-                                            }
-
-                                            AILOG_LOG(log, "Unit order {} state {}.",
-                                                      UnitsManager_Orders[unit_to_activate->GetOrder()],
-                                                      static_cast<int>(unit_to_activate->GetOrderState()));
-
-                                            /* stop tracking any zone clearing that was requested earlier so that
-                                             * the next pass evaluates the situation from scratch
-                                             */
-                                            zone = nullptr;
-
-                                            return;
+                                            case ORDER_AWAIT: {
+                                                UnitsManager_SetNewOrder(unit_to_activate.Get(), ORDER_REQUEST_COMMAND,
+                                                                         ORDER_MOVE, ORDER_STATE_INIT,
+                                                                         {.move_to = position});
+                                            } break;
                                         }
+
+                                        AILOG_LOG(log, "Unit order {} state {}.",
+                                                  UnitsManager_Orders[unit_to_activate->GetOrder()],
+                                                  static_cast<int>(unit_to_activate->GetOrderState()));
+
+                                        /* stop tracking any zone clearing that was requested earlier so that
+                                         * the next pass evaluates the situation from scratch
+                                         */
+                                        zone = nullptr;
+
+                                        return;
                                     }
                                 }
 
                                 /* request to clear out at least one friendly unit */
-                                for (int32_t direction = 0; direction < 8; direction += 2) {
-                                    for (int32_t range = 0; range < unit_size + 1; ++range) {
-                                        position += DIRECTION_OFFSETS[direction];
+                                for (Point position : cells) {
+                                    if (Access_IsAccessible(unit_to_activate->GetUnitType(), m_team, position.x,
+                                                            position.y, AccessModifier_EnemySameClassBlocks)) {
+                                        if (zone == nullptr) {
+                                            zone = new (std::nothrow) Zone(unit_to_activate.Get(), this);
 
-                                        if (Access_IsAccessible(unit_to_activate->GetUnitType(), m_team, position.x,
-                                                                position.y, AccessModifier_EnemySameClassBlocks)) {
-                                            if (zone == nullptr) {
-                                                zone = new (std::nothrow) Zone(unit_to_activate.Get(), this);
+                                            AiPlayer_Teams[m_team].ClearZone(zone.Get());
+                                        }
 
-                                                AiPlayer_Teams[m_team].ClearZone(zone.Get());
-                                            }
-
-                                            if (zone->points.Find(&position) == -1) {
-                                                AILOG_LOG(log, "Clearing square: [{},{}].", position.x + 1,
-                                                          position.y + 1);
-                                                zone->Add(&position);
-                                            }
+                                        if (zone->points.Find(&position) == -1) {
+                                            AILOG_LOG(log, "Clearing square: [{},{}].", position.x + 1, position.y + 1);
+                                            zone->Add(&position);
                                         }
                                     }
                                 }
@@ -209,6 +199,8 @@ void TaskActivate::Activate() {
 }
 
 bool TaskActivate::IsUnitTransferable(UnitInfo& unit) { return unit_to_activate != unit; }
+
+bool TaskActivate::IsUnitLendable(UnitInfo& unit) { return unit_to_activate != unit; }
 
 std::string TaskActivate::WriteStatusLog() const {
     if (unit_to_activate && unit_parent) {

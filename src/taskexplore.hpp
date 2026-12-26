@@ -25,7 +25,12 @@
 #include "taskabstractsearch.hpp"
 
 class TaskExplore : public TaskAbstractSearch {
+    bool explore_types[UNIT_END];
     bool obtain_requests[UNIT_END];
+    Point home;
+
+    bool HasShipyard() const;
+    void RequestTypes(uint32_t surfaces);
 
 public:
     TaskExplore(uint16_t team, Point point);
@@ -34,6 +39,7 @@ public:
     bool IsUnitUsable(UnitInfo& unit);
     std::string WriteStatusLog() const;
     uint8_t GetType() const;
+    void BeginTurn();
     bool Execute(UnitInfo& unit);
     void OnUnitReleased(UnitInfo& unit);
     bool IsVisited(UnitInfo& unit, Point point);

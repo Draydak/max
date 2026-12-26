@@ -21,6 +21,8 @@
 
 #include "ai.hpp"
 
+#include <algorithm>
+
 #include "access.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
@@ -33,6 +35,7 @@
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "task_manager.hpp"
+#include "taskattack.hpp"
 #include "taskautosurvey.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -44,6 +47,18 @@ static AiReactionStateType Ai_AiReactionState = AI_REACTION_STATE_IDLE;
 
 // the last event that kept the computers from ending their turns, for the log of a turn that runs out of time
 static const char* Ai_LastPendingEvent = "none";
+
+// the build turns of each type by definition, before clans and research change them
+static int32_t Ai_DefinitionTurns[UNIT_END];
+
+#if !defined(NDEBUG)
+// a turn of computers runs up to two hundred end turn sweeps of all teams, a stuck turn whose sweeps restart the end
+// turn checks runs them until the turn timer
+static constexpr uint32_t Ai_EndTurnSweepLimit = 400;
+
+static uint32_t Ai_EndTurnSweepCount;
+static int32_t Ai_EndTurnSweepCountedTurn = -1;
+#endif /* !defined(NDEBUG) */
 
 static bool Ai_IsValidStartingPosition(Rect* bounds);
 static bool Ai_IsSafeStartingPosition(int32_t grid_x, int32_t grid_y, uint16_t team);
@@ -67,6 +82,30 @@ int32_t Ai_GetNormalRateBuildCost(ResourceID unit_type, uint16_t team) {
 
     return result;
 }
+
+/* Raises the cost by the values twice in the ratio of the type's build turns by definition to those of the values: once
+ * to the cost by definition, and once more as the team gets that many more units for the same materials.
+ */
+static int32_t Ai_RaiseCost(ResourceID unit_type, UnitValues* values, int32_t cost) {
+    const int32_t definition_turns = Ai_DefinitionTurns[unit_type];
+    const int32_t turns = std::max(1, values->GetAttribute(ATTRIB_TURNS));
+
+    return (cost * definition_turns * definition_turns + turns * turns / 2) / (turns * turns);
+}
+
+int32_t Ai_GetStrength(const UnitInfo& unit) {
+    return Ai_RaiseCost(unit.GetUnitType(), unit.GetBaseValues(), unit.GetNormalRateBuildCost());
+}
+
+int32_t Ai_GetStrength(const SpottedUnit& target) {
+    return Ai_RaiseCost(target.GetUnitType(), target.GetValues(), target.GetNormalRateBuildCost());
+}
+
+int32_t Ai_GetStrengthInTurns(const SpottedUnit& target) {
+    return Ai_RaiseCost(target.GetUnitType(), target.GetValues(), target.GetValues()->GetAttribute(ATTRIB_TURNS));
+}
+
+int32_t Ai_GetDefinitionTurns(ResourceID unit_type) { return Ai_DefinitionTurns[unit_type]; }
 
 bool Ai_IsValidStartingPosition(Rect* bounds) {
     for (int32_t x = bounds->ulx; x <= bounds->lrx; ++x) {
@@ -160,6 +199,14 @@ void Ai_Init() {
     TaskManager.Clear();
 
     AiPlayer_TerrainDistanceField.reset();
+
+    for (int32_t unit_type = 0; unit_type < UNIT_END; ++unit_type) {
+        UnitAttributes attributes;
+
+        if (ResourceManager_GetUnitAttributes(unit_type, &attributes)) {
+            Ai_DefinitionTurns[unit_type] = attributes.turns_to_build;
+        }
+    }
 
     for (uint16_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
         AiPlayer_Teams[team].Init(team);
@@ -281,9 +328,10 @@ void Ai_ClearTasksPendingFlags() {
     }
 }
 
-void Ai_LogTurnTimeout() {
-    AILOG(log, "Turn timer ran out, last pending event: {}.", Ai_LastPendingEvent);
-
+#if !defined(NDEBUG)
+/* Logs the end turn state of each computer team.
+ */
+static void Ai_LogEndTurnStates() {
     for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
         if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
             AiPlayer_Teams[team].LogEndTurnState();
@@ -291,10 +339,48 @@ void Ai_LogTurnTimeout() {
     }
 }
 
+/* Starts the count of end turn sweeps anew in a new turn.
+ */
+static void Ai_SyncEndTurnSweepCount() {
+    if (Ai_EndTurnSweepCountedTurn != GameManager_TurnCounter) {
+        Ai_EndTurnSweepCount = 0;
+        Ai_EndTurnSweepCountedTurn = GameManager_TurnCounter;
+    }
+}
+
+void Ai_CountEndTurnSweep() {
+    Ai_SyncEndTurnSweepCount();
+
+    ++Ai_EndTurnSweepCount;
+
+    const bool is_end_turn_sweep_loop = Ai_EndTurnSweepCount == Ai_EndTurnSweepLimit && AiPlayer::IsDemoMode();
+
+    if (is_end_turn_sweep_loop) {
+        AILOG(log, "Sweep loop: {} end turn sweeps in turn {}, last pending event: {}.", Ai_EndTurnSweepCount,
+              GameManager_TurnCounter, Ai_LastPendingEvent);
+
+        Ai_LogEndTurnStates();
+    }
+
+    SDL_assert(!is_end_turn_sweep_loop);
+}
+
+void Ai_LogTurnTimeout() {
+    Ai_SyncEndTurnSweepCount();
+
+    AILOG(log, "Turn timer ran out after {} end turn sweeps, last pending event: {}.", Ai_EndTurnSweepCount,
+          Ai_LastPendingEvent);
+
+    Ai_LogEndTurnStates();
+}
+#endif /* !defined(NDEBUG) */
+
+/* A member of a running strike holds out until its part is done, as the strike has weighed its losses.
+ */
 int32_t Ai_DetermineCautionLevel(UnitInfo* unit) {
     int32_t result;
 
-    if (unit->GetAiStateBits() & UnitInfo::AI_STATE_NO_RETREAT) {
+    if ((unit->GetAiStateBits() & UnitInfo::AI_STATE_NO_RETREAT) || TaskAttack::IsStriking(unit)) {
         result = CAUTION_LEVEL_NONE;
 
     } else if (unit->GetTask()) {
@@ -357,6 +443,18 @@ void Ai_RemoveUnit(UnitInfo* unit) {
     }
 
     TaskManager.RemoveDestroyedUnit(unit);
+}
+
+/* A unit was destroyed in combat; the computers note the loss on their kill zone maps.
+ */
+void Ai_UnitLost(UnitInfo* unit) {
+    if (!(unit->flags & GROUND_COVER)) {
+        for (int32_t team = PLAYER_TEAM_RED; team < PLAYER_TEAM_MAX - 1; ++team) {
+            if (UnitsManager_TeamInfo[team].team_type == TEAM_TYPE_COMPUTER) {
+                AiPlayer_Teams[team].UnitLost(unit);
+            }
+        }
+    }
 }
 
 void Ai_UnitSpotted(UnitInfo* unit, uint16_t team) {

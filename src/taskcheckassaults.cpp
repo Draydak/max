@@ -25,6 +25,7 @@
 #include "ailog.hpp"
 #include "reminders.hpp"
 #include "task_manager.hpp"
+#include "taskattack.hpp"
 #include "taskmove.hpp"
 #include "ticktimer.hpp"
 #include "units_manager.hpp"
@@ -36,7 +37,7 @@ TaskCheckAssaults::~TaskCheckAssaults() {}
 
 void TaskCheckAssaults::CheckAssaults() {
     AILOG(log, "Task check assaults");
-    uint16_t unit_count = 0;
+    [[maybe_unused]] uint16_t unit_count = 0;
 
     if (unit_iterator == UnitsManager_MobileAirUnits.End() && IsProcessingNeeded()) {
         SetProcessingNeeded(false);
@@ -88,8 +89,13 @@ void TaskCheckAssaults::SelectNext() {
     }
 }
 
+/* The members of an attack strike together, so none goes alone before it has waited for a part in a strike.
+ */
 bool TaskCheckAssaults::EvaluateAssaults() {
-    return AiAttack_EvaluateAssault(unit_iterator->Get(), this, &MoveFinishedCallback);
+    TaskAttack* const attack = AiAttack_GetAttackTask(unit_iterator->Get());
+
+    return (!attack || attack->DecidesAlone(*unit_iterator->Get())) &&
+           AiAttack_EvaluateAssault(unit_iterator->Get(), this, &MoveFinishedCallback);
 }
 
 void TaskCheckAssaults::MoveFinishedCallback(Task* task, UnitInfo* unit, char result) {

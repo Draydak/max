@@ -40,6 +40,7 @@ public:
     ~TaskSupportAttack();
 
     bool IsUnitUsable(UnitInfo& unit);
+    bool RefusesUnits(uint16_t task_priority) const;
     std::string WriteStatusLog() const;
     Rect* GetBounds(Rect* bounds);
     uint8_t GetType() const;

@@ -33,6 +33,7 @@ protected:
     bool DumpMaterials(UnitInfo* unit);
 
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
+    static void DumpFinishedCallback(Task* task, UnitInfo* unit, char result);
 
 public:
     TaskRemoveRubble(Task* task, UnitInfo* unit, uint16_t priority);
@@ -59,9 +60,13 @@ public:
      */
     static bool IsDangerous(UnitInfo& unit, Point site);
 
-    /* True when the bulldozer could clear the rubble now.
+    /* True when the bulldozer could clear the rubble now, and no trip there was blocked a short time ago.
      */
     static bool IsClearable(UnitInfo& bulldozer, UnitInfo& rubble);
+
+    /* The task of the team that clears the rubble or lifts the mine, nullptr when there is none.
+     */
+    static TaskRemoveRubble* FindTask(const UnitInfo& obstacle, uint16_t team);
 };
 
 #endif /* TASKREMOVERUBBLE_HPP */

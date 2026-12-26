@@ -54,6 +54,15 @@ inline bool Access_IsBlockingStationaryUnit(const UnitInfo& unit, uint16_t team)
     }
 }
 
+/* Whether a stationary type is built over bridges, rubble, tape, slabs, cones and mines, which keep every other
+ * stationary type off their cells: only connectors, the links between the parts of a complex.
+ */
+inline bool Access_IsBuiltOverObstacles(ResourceID unit_type) { return unit_type == CNCT_4W; }
+
+/* The cost of a step onto a water cell for a unit that also moves on land, in quarters of a speed point.
+ */
+static constexpr uint8_t Access_LandUnitWaterCost{12};
+
 bool Access_SetUnitDestination(int32_t grid_x, int32_t grid_y, int32_t target_grid_x, int32_t target_grid_y, bool mode);
 uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x, int32_t grid_y, uint32_t flags);
 bool Access_FindReachableSpotInt(ResourceID unit_type, UnitInfo* unit, int16_t* grid_x, int16_t* grid_y,
@@ -107,7 +116,7 @@ int32_t Access_GetRepairShopClientCount(uint16_t team, ResourceID unit_type);
 void Access_UpdateResourcesTotal(Complex* complex);
 void Access_DestroyUtilities(int32_t grid_x, int32_t grid_y, bool remove_slabs, bool remove_rubble,
                              bool remove_connectors, bool remove_road);
-void Access_DestroyGroundCovers(UnitInfo* unit);
+void Access_DestroySurfaces(UnitInfo* unit);
 void Access_FindUnitsOnInvalidTerrain(int32_t grid_x, int32_t grid_y, const UnitInfo* destroyed_unit,
                                       SmartList<UnitInfo>* stranded_units);
 UnitInfo* Access_GetActiveUnitWithFlags(int32_t grid_x, int32_t grid_y, uint32_t flags);
@@ -139,8 +148,9 @@ bool Access_IsValidAttackTarget(UnitInfo* attacker, UnitInfo* target);
 bool Access_IsValidAttackTarget(ResourceID attacker_type, uint32_t attacker_flags, ResourceID target_type,
                                 uint32_t target_flags, Point point);
 UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y, bool mode = false);
+UnitInfo* Access_GetAttackTarget(UnitInfo* unit, uint16_t team, int32_t grid_x, int32_t grid_y, bool mode);
 UnitInfo* Access_GetEnemyMineOnSentry(uint16_t team, int32_t grid_x, int32_t grid_y);
-UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
+UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, uint16_t team, int32_t grid_x, int32_t grid_y);
 UnitInfo* Access_GetReceiverUnit(UnitInfo* unit, int32_t grid_x, int32_t grid_y);
 bool Access_CanReceiveUnits(const UnitInfo* receiver);
 UnitInfo* Access_GetTeamBuilding(uint16_t team, int32_t grid_x, int32_t grid_y);

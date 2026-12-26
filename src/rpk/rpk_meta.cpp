@@ -38,15 +38,13 @@ struct KindKey {
 };
 
 static constexpr KindKey KindKeys[] = {
-    {"json", ContentKind::Json},
-    {"lua", ContentKind::Lua},
-    {"text", ContentKind::Text},
-    {"file", ContentKind::File},
+    {"json", ContentKind::Json}, {"lua", ContentKind::Lua},       {"text", ContentKind::Text},
+    {"file", ContentKind::File}, {"packed", ContentKind::Packed},
 };
 
 static constexpr const char* RootKeys[] = {"original", "aliases", "patches", "ranges", "script_fields"};
 static constexpr const char* GroupKeys[] = {"id", "names"};
-static constexpr const char* PatchKeys[] = {"name", "json", "lua", "text", "file", "generated"};
+static constexpr const char* PatchKeys[] = {"name", "json", "lua", "text", "file", "packed", "generated"};
 
 static bool IsIdLess(const Resource& a, const Resource& b) { return a.id < b.id; }
 
@@ -196,13 +194,14 @@ static bool ParsePatch(const Json& patch, Resource& resource, std::string& error
     }
 
     if (kinds != 1) {
-        error = "patch '" + resource.name + "' needs exactly one of 'json', 'lua', 'text' or 'file'";
+        error = "patch '" + resource.name + "' needs exactly one of 'json', 'lua', 'text', 'file' or 'packed'";
         return false;
     }
 
     if (patch.contains("generated")) {
-        if (!patch.at("generated").is_boolean() || resource.kind != ContentKind::File) {
-            error = "patch '" + resource.name + "': 'generated' is a boolean of 'file' patches";
+        if (!patch.at("generated").is_boolean() ||
+            (resource.kind != ContentKind::File && resource.kind != ContentKind::Packed)) {
+            error = "patch '" + resource.name + "': 'generated' is a boolean of 'file' and 'packed' patches";
             return false;
         }
 

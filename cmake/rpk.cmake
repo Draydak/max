@@ -18,8 +18,8 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Builds rpk for the build machine, then the resource table, the fonts, PATCHES.RES and the data files next to the
-# game executable.
+# Builds rpk for the build machine, then the resource table, the fonts, the ICU data, PATCHES.RES and the data files
+# next to the game executable.
 
 include(ExternalProject)
 
@@ -34,24 +34,24 @@ endif()
 set(RPK_BINARY_DIR "${CMAKE_BINARY_DIR}/rpk")
 set(RPK_EXECUTABLE "${RPK_BINARY_DIR}/rpk${RPK_SUFFIX}")
 set(RPK_META "${CMAKE_SOURCE_DIR}/src/assets/resources.json")
-set(RPK_FONT_DIR "${CMAKE_BINARY_DIR}/fonts")
-set(RPK_TABLE_HEADER "${CMAKE_BINARY_DIR}/generated/resourcetable.hpp")
-set(RPK_TABLE_SOURCE "${CMAKE_BINARY_DIR}/generated/resourcetable.cpp")
+set(RPK_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+set(RPK_TABLE_HEADER "${RPK_GENERATED_DIR}/resourcetable.hpp")
+set(RPK_TABLE_SOURCE "${RPK_GENERATED_DIR}/resourcetable.cpp")
+set(RPK_ICU_KEEP_LIST "${CMAKE_SOURCE_DIR}/src/assets/icu_data.json")
+set(RPK_ICU_DATA "${RPK_GENERATED_DIR}/icu_data.dat")
 set(RPK_PATCHES "${CMAKE_BINARY_DIR}/PATCHES.RES")
 
 set(RPK_CMAKE_ARGS
 	-DCMAKE_BUILD_TYPE=Release
 	-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+	-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+	-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
 	-DRPK_LUA_SOURCE_DIR=${lua_SOURCE_DIR}
 	-DRPK_JSON_SOURCE_DIR=${json_SOURCE_DIR}
+	-DRPK_LZ4_SOURCE_DIR=${lz4_SOURCE_DIR}
 )
 
 set(RPK_BYPRODUCTS "${RPK_EXECUTABLE}")
-
-# The toolchain files set CMAKE_SYSTEM_NAME, so CMake treats native builds as cross builds too.
-if(CMAKE_HOST_SYSTEM_NAME STREQUAL CMAKE_SYSTEM_NAME)
-	list(APPEND RPK_CMAKE_ARGS -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER} -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER})
-endif()
 
 if(MAX_BUILD_TESTS)
 	FetchContent_GetProperties(GTest SOURCE_DIR RPK_GTEST_SOURCE_DIR)
@@ -84,21 +84,29 @@ add_custom_command(
 
 target_sources(${PROJECT_NAME} PRIVATE "${RPK_TABLE_HEADER}" "${RPK_TABLE_SOURCE}")
 
+add_custom_command(
+	OUTPUT "${RPK_ICU_DATA}"
+	COMMAND "${RPK_EXECUTABLE}" icudata "${ICU_DATA_PACKAGE}" "${RPK_ICU_KEEP_LIST}" "${RPK_ICU_DATA}"
+	DEPENDS rpk_tool "${RPK_EXECUTABLE}" "${ICU_DATA_PACKAGE}" "${RPK_ICU_KEEP_LIST}"
+	COMMENT "Generating the ICU data"
+	VERBATIM
+)
+
 if(DEFINED ENV{SOURCE_DATE_EPOCH})
 	set(RPK_SOURCE_DATE_EPOCH "$ENV{SOURCE_DATE_EPOCH}")
 else()
 	set(RPK_SOURCE_DATE_EPOCH 1762560000)
 endif()
 
-set(RPK_FONT_FILES)
+set(RPK_GENERATED_FILES "${RPK_ICU_DATA}")
 
 foreach(RPK_FONT FONT1 FONT2 FONT5)
 	set(RPK_FONT_SOURCE "${CMAKE_SOURCE_DIR}/src/assets/fonts/${RPK_FONT}.sfd")
-	set(RPK_FONT_FILE "${RPK_FONT_DIR}/${RPK_FONT}.ttf")
+	set(RPK_FONT_FILE "${RPK_GENERATED_DIR}/${RPK_FONT}.ttf")
 
 	add_custom_command(
 		OUTPUT "${RPK_FONT_FILE}"
-		COMMAND "${CMAKE_COMMAND}" -E make_directory "${RPK_FONT_DIR}"
+		COMMAND "${CMAKE_COMMAND}" -E make_directory "${RPK_GENERATED_DIR}"
 		COMMAND "${CMAKE_COMMAND}" -E env SOURCE_DATE_EPOCH=${RPK_SOURCE_DATE_EPOCH}
 			"${FontForge_EXECUTABLE}" -quiet -lang=ff -c "Open($1); ScaleToEm(4096); Generate($2)"
 			"${RPK_FONT_SOURCE}" "${RPK_FONT_FILE}"
@@ -107,14 +115,14 @@ foreach(RPK_FONT FONT1 FONT2 FONT5)
 		VERBATIM
 	)
 
-	list(APPEND RPK_FONT_FILES "${RPK_FONT_FILE}")
+	list(APPEND RPK_GENERATED_FILES "${RPK_FONT_FILE}")
 endforeach()
 
 add_custom_command(
 	OUTPUT "${RPK_PATCHES}"
-	COMMAND "${RPK_EXECUTABLE}" pack "${RPK_META}" "${RPK_PATCHES}" --generated-dir "${RPK_FONT_DIR}"
+	COMMAND "${RPK_EXECUTABLE}" pack "${RPK_META}" "${RPK_PATCHES}" --generated-dir "${RPK_GENERATED_DIR}"
 		--depfile "${RPK_PATCHES}.d"
-	DEPENDS rpk_tool "${RPK_EXECUTABLE}" "${RPK_META}" ${RPK_FONT_FILES}
+	DEPENDS rpk_tool "${RPK_EXECUTABLE}" "${RPK_META}" ${RPK_GENERATED_FILES}
 	DEPFILE "${RPK_PATCHES}.d"
 	COMMENT "Packing PATCHES.RES"
 	VERBATIM
@@ -136,3 +144,13 @@ endforeach()
 
 add_custom_target(game_data ALL DEPENDS ${RPK_DATA_FILES})
 add_dependencies(${PROJECT_NAME} game_data)
+
+# The tests read the ICU data and PATCHES.RES of the build tree.
+if(MAX_BUILD_TESTS)
+	target_compile_definitions(max_tests PRIVATE
+		MAX_TESTS_ICU_DATA="${RPK_ICU_DATA}"
+		MAX_TESTS_PATCHES="${RPK_PATCHES}"
+	)
+
+	add_dependencies(max_tests game_data)
+endif()

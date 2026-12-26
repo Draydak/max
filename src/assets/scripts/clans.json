@@ -20,7 +20,7 @@
 				"de-DE": "Bessere Luft-Einheiten:",
 				"it-IT": "Migliori unità aeree:",
 				"es-ES": "Unidades aereas mejoradas:",
-				"ru-RU": "Лучшие летчики:",
+				"ru-RU": "Лучшая авиация:",
 				"hu-HU": "Fejlettebb légi egységek:"
 			},
 			"logo": {
@@ -60,7 +60,7 @@
 				"de-DE": "Crimson Weg",
 				"it-IT": "Sentiero Scarlatto",
 				"es-ES": "Sendero Carmesi",
-				"ru-RU": "Рыжики",
+				"ru-RU": "Алый Путь",
 				"hu-HU": "Fényes Ösvény"
 			},
 			"description": {
@@ -69,8 +69,8 @@
 				"de-DE": "Bessere See-Einheiten:",
 				"it-IT": "Migliori unità navali:",
 				"es-ES": "Unidades navales mejoradas:",
-				"ru-RU": "Лучшие моряки:",
-				"hu-HU": "Fejlettebb haditengerészeti egységek:"
+				"ru-RU": "Лучший флот:",
+				"hu-HU": "Fejlettebb tengeri egységek:"
 			},
 			"logo": {
 				"copyright": "(c) 1996 Interplay Productions",
@@ -123,7 +123,7 @@
 				"de-DE": "Von Griffin",
 				"it-IT": "Von Griffin",
 				"es-ES": "Von Griffin",
-				"ru-RU": "Фон Гриффон",
+				"ru-RU": "Фон Гриффин",
 				"hu-HU": "Griff Vérvonal"
 			},
 			"description": {
@@ -132,8 +132,8 @@
 				"de-DE": "Bessere Spionage:",
 				"it-IT": "Spionaggio perfezionato:",
 				"es-ES": "Espionage mejorada:",
-				"ru-RU": "Лучшие шпионы:",
-				"hu-HU": "Fejlesztett kémtevékenység:"
+				"ru-RU": "Мастера шпионажа:",
+				"hu-HU": "Fejlettebb kémkedés:"
 			},
 			"logo": {
 				"copyright": "(c) 1996 Interplay Productions",
@@ -187,7 +187,7 @@
 				"de-DE": "Ayers Hand",
 				"it-IT": "Mano di Ayer",
 				"es-ES": "Mano de Ayer",
-				"ru-RU": "Рукоглазы",
+				"ru-RU": "Рука Айера",
 				"hu-HU": "Ayer Keze"
 			},
 			"description": {
@@ -196,7 +196,7 @@
 				"de-DE": "Bessere Missilen-Einheiten:",
 				"it-IT": "Migliori unità missilistiche:",
 				"es-ES": "Unidades Lanzamisiles mejoradas:",
-				"ru-RU": "Лучшие ракетчики:",
+				"ru-RU": "Лучшее ракетное оружие:",
 				"hu-HU": "Fejlettebb rakétaegységek:"
 			},
 			"logo": {
@@ -239,7 +239,7 @@
 				"de-DE": "Musashi",
 				"it-IT": "Mushasi",
 				"es-ES": "Musashi",
-				"ru-RU": "Мусорщики",
+				"ru-RU": "Мусаси",
 				"hu-HU": "Muszasi"
 			},
 			"description": {
@@ -248,7 +248,7 @@
 				"de-DE": "Bessere gepanzerte Fahrzeuge:",
 				"it-IT": "Migliori veicoli corazzati:",
 				"es-ES": "Vehiculos con blindaje mejorado:",
-				"ru-RU": "Лучшие бронеходы:",
+				"ru-RU": "Лучшая бронетехника:",
 				"hu-HU": "Fejlettebb páncélozott járművek:"
 			},
 			"logo": {
@@ -293,7 +293,7 @@
 				"de-DE": "Heilige Acht",
 				"it-IT": "I Sacri Otto",
 				"es-ES": "Ochos Sagrados",
-				"ru-RU": "Восьмерочники",
+				"ru-RU": "Священная Восьмерка",
 				"hu-HU": "Szent Nyolcak"
 			},
 			"description": {
@@ -302,8 +302,8 @@
 				"de-DE": "Bessere Schnell-Einheiten:",
 				"it-IT": "Migliori unità rapide:",
 				"es-ES": "Unidades mejoradas en rapidez:",
-				"ru-RU": "Самые резвые:",
-				"hu-HU": "Fejlettebb gyorsreagálású egységek:"
+				"ru-RU": "Лучшая скоростная техника:",
+				"hu-HU": "Fejlettebb gyors egységek:"
 			},
 			"logo": {
 				"copyright": "(c) 1996 Interplay Productions",
@@ -351,7 +351,7 @@
 				"de-DE": "7 Ritter",
 				"it-IT": "I 7 Cavalieri",
 				"es-ES": "7 caballeros",
-				"ru-RU": "7 Рыцарей",
+				"ru-RU": "Семь Рыцарей",
 				"hu-HU": "Hét Lovag"
 			},
 			"description": {
@@ -360,7 +360,7 @@
 				"de-DE": "Bessere Verteidigung:",
 				"it-IT": "Migliore difesa:",
 				"es-ES": "Defensa mejorada:",
-				"ru-RU": "Лучшие Защитники:",
+				"ru-RU": "Лучшие средства обороны:",
 				"hu-HU": "Fejlettebb védelem:"
 			},
 			"logo": {
@@ -410,7 +410,7 @@
 				"de-DE": "Axis Inc.",
 				"it-IT": "Axis Inc.",
 				"es-ES": "Axis Inc.",
-				"ru-RU": "Осюки",
+				"ru-RU": "Ось, Инкорпорейтед",
 				"hu-HU": "Tengelyhatalmak"
 			},
 			"description": {
@@ -419,8 +419,8 @@
 				"de-DE": "Zusätzliche Konstrukteure und Pioniere (abhängig vom budget):",
 				"it-IT": "Costruttori e ingegneri aggiuntivi (dipende dal budget):",
 				"es-ES": "Mas constructores y ingenieros:",
-				"ru-RU": "Суперконструкторы и инженеры (зависит от бюджета):",
-				"hu-HU": "További építő- és mérnökjárművek (költségvetéstől függően):"
+				"ru-RU": "Дополнительные строительные и монтажные установки (зависит от бюджета):",
+				"hu-HU": "Több építő- és mérnökjármű (a hitelkeret szerint):"
 			},
 			"logo": {
 				"copyright": "(c) 1996 Interplay Productions",

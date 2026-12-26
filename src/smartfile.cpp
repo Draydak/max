@@ -21,9 +21,9 @@
 
 #include "smartfile.hpp"
 
-#include <stdexcept>
-
 #include <SDL3/SDL.h>
+
+#include <stdexcept>
 
 #include "registerarray.hpp"
 
@@ -87,7 +87,7 @@ bool SmartFileReader::Close() noexcept {
 
 bool SmartFileReader::Read(void* const buffer, const size_t size) noexcept { return fread(buffer, size, 1, file) == 1; }
 
-void SmartFileReader::LoadObject(FileObject& object) noexcept {
+void SmartFileReader::LoadObject(FileObject& object) {
     read_objects.Insert(&object);
 
     object.FileLoad(*this);
@@ -156,7 +156,7 @@ void SmartFileReader::LoadObject(FileObject& object) noexcept {
 
             if (object_index != read_objects.GetCount() + 1 || type_index == 0uL ||
                 type_index > RegisterClass::GetRegister().GetCount()) {
-                throw std::runtime_error("Incompatible or corrupted save file object stream.");
+                throw std::runtime_error("Incompatible or corrupt save file object stream.");
             }
 
             object = RegisterClass::GetRegister()[type_index - 1].Allocate();

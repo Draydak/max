@@ -41,34 +41,18 @@ void MissionManager::SetupMission() {
         MaxRegistryHandler::Init();
         m_mission->SetLanguage(m_language);
         m_gameruleshandler = std::make_unique<GameRulesHandler>();
-        if (m_gameruleshandler) {
-            if (!m_gameruleshandler->LoadScript(*m_mission)) {
-                m_gameruleshandler.reset();
-                m_mission.reset();
-            }
-        } else {
-            m_mission.reset();
-        }
         m_winlosshandler = std::make_unique<WinLossHandler>();
-        if (m_winlosshandler) {
-            if (!m_winlosshandler->LoadScript(*m_mission)) {
-                m_gameruleshandler.reset();
-                m_winlosshandler.reset();
-                m_mission.reset();
-            }
-        } else {
+
+        if (!m_gameruleshandler->LoadScript(*m_mission) || !m_winlosshandler->LoadScript(*m_mission)) {
             m_gameruleshandler.reset();
+            m_winlosshandler.reset();
             m_mission.reset();
         }
     }
 }
 
 bool MissionManager::LoadMission(const MissionCategory category, const std::string hash) {
-    m_mission = FindMission(category, hash);
-
-    SetupMission();
-
-    return m_mission ? true : false;
+    return LoadMission(FindMission(category, hash));
 }
 
 bool MissionManager::LoadMission(const MissionCategory category, const uint32_t index) {
@@ -85,8 +69,9 @@ bool MissionManager::LoadMission(const MissionCategory category, const uint32_t 
     return result;
 }
 
+/* The current mission is a copy, so a game never writes into the registry's entries. */
 bool MissionManager::LoadMission(std::shared_ptr<Mission> mission) {
-    m_mission = mission;
+    m_mission = mission ? std::make_shared<Mission>(*mission) : nullptr;
 
     SetupMission();
 
@@ -120,14 +105,14 @@ const std::vector<std::shared_ptr<Mission>>& MissionManager::GetMissions(
 }
 
 int32_t MissionManager::GetMissionIndex(const MissionCategory category, const std::vector<std::string>& hashes) const {
+    const auto& missions = GetMissions(category);
     auto result = MissionManager::InvalidID;
 
-    for (const std::string& hash : hashes) {
-        const auto mission = FindMission(category, hash);
-
-        if (mission) {
-            result = GetMissionIndex(mission);
-            break;
+    for (size_t i = 0; i < hashes.size() && result == MissionManager::InvalidID; ++i) {
+        for (size_t index = 0; index < missions.size() && result == MissionManager::InvalidID; ++index) {
+            if (missions[index]->IdentifyMission(hashes[i])) {
+                result = static_cast<int32_t>(index);
+            }
         }
     }
 
@@ -135,24 +120,15 @@ int32_t MissionManager::GetMissionIndex(const MissionCategory category, const st
 }
 
 int32_t MissionManager::GetMissionIndex(const MissionCategory category, const std::string hash) const {
-    const auto mission = FindMission(category, hash);
-
-    return GetMissionIndex(mission);
+    return GetMissionIndex(category, std::vector<std::string>{hash});
 }
 
+/* Missions match by their hashes, so a mission built from a save finds its registry entry too. */
 int32_t MissionManager::GetMissionIndex(const std::shared_ptr<Mission> mission) const {
     auto result = MissionManager::InvalidID;
 
     if (mission) {
-        const auto mission_category = mission->GetCategory();
-        const auto& missions = GetMissions(mission_category);
-
-        for (auto it = missions.begin(); it != missions.end(); ++it) {
-            if (it->get() == mission.get()) {
-                result = std::distance(missions.begin(), it);
-                break;
-            }
-        }
+        result = GetMissionIndex(mission->GetCategory(), mission->GetMissionHashes());
     }
 
     return result;

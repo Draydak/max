@@ -61,7 +61,7 @@ public:
     void MarkAsInUse();
 
     uint32_t GetTypeIndex() const;
-    void FileLoad(SmartFileReader& file) noexcept;
+    void FileLoad(SmartFileReader& file);
     void FileSave(SmartFileWriter& file) noexcept;
 
     bool operator==(const UnitValues& other) const;

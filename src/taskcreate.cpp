@@ -21,12 +21,14 @@
 
 #include "taskcreate.hpp"
 
+#include "game_manager.hpp"
 #include "task_manager.hpp"
 
 TaskCreate::TaskCreate(Task* task, uint16_t priority, ResourceID unit_type_)
-    : Task(task->GetTeam(), task, priority), unit_type(unit_type_) {}
+    : Task(task->GetTeam(), task, priority), unit_type(unit_type_), order_turn(GameManager_TurnCounter) {}
 
-TaskCreate::TaskCreate(Task* task, UnitInfo* unit_) : Task(unit_->team, task, task->GetPriority()), builder(unit_) {
+TaskCreate::TaskCreate(Task* task, UnitInfo* unit_)
+    : Task(unit_->team, task, task->GetPriority()), builder(unit_), order_turn(GameManager_TurnCounter) {
     if (builder->GetOrderState() == ORDER_STATE_UNIT_READY) {
         unit_type = unit_->GetParent()->GetUnitType();
 
@@ -49,3 +51,7 @@ void TaskCreate::RemoveSelf() {
 }
 
 ResourceID TaskCreate::GetUnitType() const { return unit_type; }
+
+UnitInfo* TaskCreate::GetBuilder() const { return builder.Get(); }
+
+int32_t TaskCreate::GetOrderTurn() const { return order_turn; }

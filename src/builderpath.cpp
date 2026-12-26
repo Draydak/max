@@ -41,7 +41,7 @@ FileObject* BuilderPath::Allocate() noexcept { return new (std::nothrow) Builder
 
 uint32_t BuilderPath::GetTypeIndex() const { return Paths_BuilderPath_TypeIndex; }
 
-void BuilderPath::FileLoad(SmartFileReader& file) noexcept {
+void BuilderPath::FileLoad(SmartFileReader& file) {
     file.Read(m_direction_x);
     file.Read(m_direction_y);
 }

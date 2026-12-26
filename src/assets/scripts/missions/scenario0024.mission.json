@@ -15,8 +15,8 @@
 			"de-DE": "D-Day",
 			"it-IT": "D-Day",
 			"es-ES": "Día D",
-			"ru-RU": "Д-Дэй",
-			"hu-HU": "A Végső Partraszállás"
+			"ru-RU": "День «Д»",
+			"hu-HU": "D-nap"
 		}
 	},
 	"description": {
@@ -26,8 +26,8 @@
 			"de-DE": "Ziel: In 30 Runden feindliche Ökosphären zu vernichten.\n\nPlanet: Eisberg\nClan: Musashi\n\nAnmerkungen: Die Sieben Ritter haben sich auf der südlichsten Insel niedergelassen. Sie haben zwar keine \nLuftwaffe zur Verteidigung, aber der Marineangriff, den Sie starten wollen, wird trotzdem alles andere als \nleicht sein.\n\n",
 			"it-IT": "Obiettivo: Distruggere le ecosfere nemiche in 30 turni. \n\nPianeta: Iceberg \nClan: Musashi \n \nNote: I Sette Cavalieri sono ben trincerati sull'isola più a sud. Non hanno una forza aerea da opporti, ma l'invasione navale che stai per lanciare sarà tutt'altro che facile.\n\n",
 			"es-ES": "Objetivo: Destruir las ecosferas enemigas en 30 turnos\n\nPlaneta: Iceberg\n\nClan: Musashi\n\nNotas: Los Siete Caballeros están atrincherados en la isla del sur. No tienen fuerza aérea para hacerte frente, pero no pienses que la invasión naval que estás a punto de desencadenar será fácil.\n\n",
-			"ru-RU": "Цель: Уничтожьте экосферу противника за 30 ходов \n\nПланета: Ледяной Берг\nКлан: Musashi\n\nПримечания: Семь Рыцарей опять обосновались на острове . У них нет военно-воздушных сил, чтобы противопоставить Вам, но морское вторжение понесет значительные потери.\n\n",
-			"hu-HU": "Cél: Pusztítsd el az ellenséges ökoszférákat 30 körön belül\n\nBolygó: Jéghegy\nKlán: Muszasi\n\nMegjegyzések: A Hét Lovag szilárdan beásta magát a legdélebbi szigeten. Nincs légerejük, amivel ellenállhatnának, de a haditengerészeti invázió, amit most kezdesz meg, közel sem lesz egyszerű."
+			"ru-RU": "Задача: за 30 туров уничтожить вражеские экосферы.\n\nПланета: Ледяная Гора\nКлан: Мусаси\n\nПримечание: Семь Рыцарей прочно закрепились на самом южном острове. Авиации, которая могла бы вам противостоять, у них нет, но вторжение с моря, которое вам предстоит начать, будет делом далеко не легким.\n\n",
+			"hu-HU": "Cél: Semmisítsd meg az ellenség ökoszféráit 30 kör alatt\n\nBolygó: Jéghegy\nKlán: Muszasi\n\nMegjegyzés: A Hét Lovag alaposan beásta magát a legdélebbi szigeten. Légiereje nincs, amellyel szembeszállhatna veled, de a tengeri partraszállás, amelyet most megindítasz, korántsem lesz könnyű.\n\n"
 		}
 	},
 	"winloss_conditions": "SC_WS024"

@@ -50,7 +50,7 @@ public:
     static FileObject* Allocate() noexcept;
 
     uint32_t GetTypeIndex() const;
-    void FileLoad(SmartFileReader& file) noexcept;
+    void FileLoad(SmartFileReader& file);
     void FileSave(SmartFileWriter& file) noexcept;
     Point GetPosition(UnitInfo* unit) const;
     void CancelMovement(UnitInfo* unit);

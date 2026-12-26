@@ -43,7 +43,7 @@ public:
     int16_t GetId() const;
 
     uint32_t GetTypeIndex() const;
-    void FileLoad(SmartFileReader& file) noexcept;
+    void FileLoad(SmartFileReader& file);
     void FileSave(SmartFileWriter& file) noexcept;
 
     void WritePacket(NetPacket& packet);

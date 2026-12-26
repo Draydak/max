@@ -61,7 +61,7 @@ class AccessMap {
     // Overwrite the map with the cached base costs for a land type mask. Equivalent to Fill(0)
     // followed by the ProcessMapSurface() passes, but served from a per-world cache instead of
     // rescanning the surface map on every call. See the cache notes in accessmap.cpp.
-    void ApplySurfaceBase(int32_t surface_types, uint8_t water_value);
+    void ApplySurfaceBase(int32_t surface_types, uint8_t water_value, uint8_t land_value);
 
     // Process ground cover units (bridges, platforms, roads, etc.).
     void ProcessGroundCover(UnitInfo* unit, int32_t surface_type);

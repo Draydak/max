@@ -36,7 +36,34 @@ bool AiAttack_ChooseSiteForAttacker(UnitInfo* unit, Point target, Point* site, i
 int32_t AiAttack_GetReach(UnitInfo* unit);
 int32_t AiAttack_GetReach(UnitValues* values);
 bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team);
+
+/* Whether a unit that the team knows of and that the turret type attacks reaches a building of the team which a turret
+ * of the type would cover from the site.
+ */
+bool AiAttack_IsTurretUrgent(ResourceID turret_type, uint16_t team, Point site);
+
+/* The danger of the target to the team: the damage that it can deal in one turn to the team's units and buildings
+ * within its speed plus its range, for each one that it can attack and find its shots times its damage, up to the hits
+ * of that one, summed. Ground cover does not count.
+ */
+int32_t AiAttack_GetDanger(const SpottedUnit& target, uint16_t team);
+
 bool AiAttack_IsValidSabotageTarget(UnitInfo* unit, const SpottedUnit& target);
+
+/* The infiltrator's chance against the target: the one its cursor shows for a target in sight, otherwise the chance
+ * against the record's values.
+ */
+int32_t AiAttack_GetStealthChance(UnitInfo* attacker, const SpottedUnit& target, int32_t order);
+
+/* The least chance at which an infiltrator tries to disable a target: an experienced infiltrator takes less risk.
+ */
+int32_t AiAttack_GetMinimumStealthChance(UnitInfo* infiltrator);
+
+/* Whether an infiltrator tries its action against the target: it steals only a disabled target, whose owner does not
+ * spot a failure, and disables only where its chance reaches the least chance for its experience.
+ */
+bool AiAttack_IsStealthActionWorthy(UnitInfo* infiltrator, const SpottedUnit& target);
+
 bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& target);
 bool AiAttack_CanAttack(UnitInfo* attacker, const SpottedUnit& target);
 bool AiAttack_FindAttackSupport(const SpottedUnit& target, SmartList<UnitInfo>* units, uint16_t team,

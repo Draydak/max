@@ -23,11 +23,16 @@
 #define UTF8_HPP
 
 #include <string>
+#include <string_view>
 
 std::string utf8_tolower_str(const std::string& input);
 std::string utf8_toupper_str(const std::string& input);
 size_t utf8_prev_char_offset(const char* str, size_t byte_offset);
 size_t utf8_next_char_offset(const char* str, size_t byte_offset);
 bool utf8_is_blank(const std::string& input);
+void utf8_truncate(std::string& text, size_t max_bytes);
+std::string utf8_nfc(const std::string& input);
+std::u32string utf8_decode(std::string_view input);
+bool utf8_is_invisible(char32_t code_point);
 
 #endif /* UTF8_HPP */

@@ -46,6 +46,11 @@ public:
     void RemoveUnit(UnitInfo& unit);
 
     virtual void OnUnitReleased(UnitInfo& unit);
+
+    /* Whether the search wants a unit while it holds none.
+     */
+    virtual bool IsUnitWanted();
+
     virtual bool IsVisited(UnitInfo& unit, Point point) = 0;
     virtual void ObtainUnit() = 0;
 };

@@ -77,7 +77,7 @@ void TaskSupportAttack::ObtainUnits(uint32_t unit_flags_) {
         SmartPointer<TaskObtainUnits> obtain_units_task(new (std::nothrow) TaskObtainUnits(this, DeterminePosition()));
 
         if (!needs_supply_unit && unit_type1 == INVALID_ID) {
-            if (unit_flags & MOBILE_SEA_UNIT) {
+            if ((unit_flags & MOBILE_SEA_UNIT) && !(unit_flags & MOBILE_LAND_UNIT)) {
                 unit_type1 = CARGOSHP;
 
             } else {
@@ -148,6 +148,10 @@ TaskSupportAttack::TaskSupportAttack(Task* task) : Task(task->GetTeam(), task, T
 TaskSupportAttack::~TaskSupportAttack() {}
 
 bool TaskSupportAttack::IsUnitUsable(UnitInfo& unit) { return false; }
+
+/* The supply and repair units that go with an attack stay free for what needs them more.
+ */
+bool TaskSupportAttack::RefusesUnits(uint16_t task_priority) const { return false; }
 
 std::string TaskSupportAttack::WriteStatusLog() const { return "Support attack."; }
 

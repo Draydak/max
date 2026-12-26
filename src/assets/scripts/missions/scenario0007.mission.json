@@ -16,8 +16,8 @@
 			"de-DE": "Goldene Gelegenheit",
 			"it-IT": "Aurea Opportunità",
 			"es-ES": "Oportunidad de oro",
-			"ru-RU": "Богатство",
-			"hu-HU": "Kihagyhatatlan Lehetőség"
+			"ru-RU": "Золотая возможность",
+			"hu-HU": "Aranyat érő alkalom"
 		}
 	},
 	"description": {
@@ -27,8 +27,8 @@
 			"de-DE": "Ziel: Als erster ein Ökosphärenergebnis von 500 zu erzielen.\n\nPlanet: Blitzpunkt\nClan: 7 Ritter\n\nAnmerkungen: Sie starten mit vielen Konstrukteuren, Pionierfahrzeugen, und Raffinerien. Alles, was Sie \ntun müssen, ist, eine reiche Goldmine zu finden, und es sollte keine Mühe bereiten, eine Armee zu bauen \nund die Kontrolle über diese Welt von den Heiligen Acht zu übernehmen. Leider scheint Gold schwer zu \nfinden zu sein.\n\n",
 			"it-IT": "Obiettivo: Raggiungere per primi un punteggio ecosfera pari a 500. \n\nPianeta: Punto Critico \nClan: I Sette Cavalieri \n\nNote: Inizi avendo già a disposizione molti costruttori, ingegneri e raffinerie. Ora ti basta trovare ed\nestrarre molto oro e non dovrebbe essere difficile creare una forza d'intervento per strappare il controllo di \nquesto mondo ai Sacri Otto. Purtroppo, questo è un mondo a bassa densità. Scoprire l'oro sembra \nun'impresa molto difficile.\n\n",
 			"es-ES": "Objetivo: Ser el primero en obtener una calificación de 80 en ecosferas\n\nPlaneta: Punto de ignición\n\nClan: Los Siete Caballeros\n\nNotas: Empezarás con muchos constructores, ingenieros y refinerías. Lo que tienes que hacer es extraer mucho oro, para crear una fuerza capaz de arrebatar este mundo a Los Ocho Sagrados. Por desgracia, éste es un mundo con baja densidad.  Sera difícil encontrar oro.\n\n",
-			"ru-RU": "Цель: Достигните первым 500 единиц экосферы \n\nПланета: Луч Света\nКлан : 7 Рыцарей\n\nПримечания: В начале у вас есть много конструкторов, инженеров, и заводов . Все что  Вам нужно сделать - обнаружить шахту и золото . К несчастью этот мир очень беден. \n\n",
-			"hu-HU": "Cél: Érd el elsőként az 500-as ökoszféra-értéket\n\nBolygó: Gyújtópont\nKlán: Hét Lovag\n\nMegjegyzések: Számos építőjárművel, mérnökjárművel és finomítóval indulsz. Csak annyit kell tenned, hogy bőséges aranylelőhelyet találsz és termelsz ki, és akkor gond nélkül felépíthetsz egy olyan haderőt, amely képes elragadni ezt a világot a Szent Nyolcaktól. A gond csak az, hogy ez egy alacsony ásványsűrűségű világ. Az arany rendkívül ritka.\n\n"
+			"ru-RU": "Задача: первым набрать экорейтинг 500.\n\nПланета: Горячая Точка\nКлан: Семь Рыцарей\n\nПримечание: С самого начала у вас есть много строительных и монтажных установок и золотоперерабатывающих заводов. Осталось только найти золото и добыть его побольше — и тогда будет нетрудно создать армию, которая вырвет эту планету из рук Священной Восьмерки. К сожалению, это планета малой плотности. Найти на ней золото, похоже, очень трудно.\n\n",
+			"hu-HU": "Cél: Érj el elsőként 500-as ökoszféra-értéket\n\nBolygó: Gyújtópont\nKlán: Hét Lovag\n\nMegjegyzés: Kezdéskor sok építőjárműved, mérnökjárműved és aranyfinomítód van. Csak bőséges aranyat kell találnod és kitermelned, és nem lesz nehéz olyan haderőt teremtened, amely elragadja ezt a világot a Szent Nyolcaktól. Sajnos ez ásványkincsekben szegény világ. Aranyat nagyon nehéz találni.\n\n"
 		}
 	}
 }

@@ -22,6 +22,7 @@
 #include "utf8.hpp"
 
 #include <gtest/gtest.h>
+#include <unicode/locid.h>
 
 TEST(Utf8Test, CaseMapping) {
     EXPECT_EQ(utf8_tolower_str("MAXINT.MVE"), "maxint.mve");
@@ -39,6 +40,28 @@ TEST(Utf8Test, CaseMappingKeepsInvalidInput) {
               "A\xFF"
               "B");
     EXPECT_EQ(utf8_toupper_str("a\xC3"), "a\xC3");
+}
+
+/* File names map one code point for one, so sharp s does not become SS. */
+TEST(Utf8Test, CaseMappingByCodePoint) {
+    EXPECT_EQ(utf8_toupper_str("straße"), "STRAßE");
+    EXPECT_EQ(utf8_tolower_str("ẞ"), "ß");
+    EXPECT_EQ(utf8_tolower_str("İ"), "i");
+    EXPECT_EQ(utf8_toupper_str("ı"), "I");
+}
+
+/* File names do not change with the language, Turkish has no part in them. */
+TEST(Utf8Test, CaseMappingIgnoresTheLocale) {
+    const icu::Locale locale = icu::Locale::getDefault();
+    UErrorCode status = U_ZERO_ERROR;
+
+    icu::Locale::setDefault(icu::Locale("tr", "TR"), status);
+
+    EXPECT_TRUE(U_SUCCESS(status)) << u_errorName(status);
+    EXPECT_EQ(utf8_toupper_str("istasyon.dta"), "ISTASYON.DTA");
+    EXPECT_EQ(utf8_tolower_str("ISTASYON.DTA"), "istasyon.dta");
+
+    icu::Locale::setDefault(locale, status);
 }
 
 TEST(Utf8Test, StepsByCodePoint) {
@@ -61,6 +84,13 @@ TEST(Utf8Test, StepsByGraphemeCluster) {
     EXPECT_EQ(utf8_next_char_offset(combining, 1), 4u);
     EXPECT_EQ(utf8_prev_char_offset(combining, 4), 1u);
 
+    /* o with a diaeresis and a macron */
+    const char* stacked = "ȫb";
+
+    EXPECT_EQ(utf8_next_char_offset(stacked, 0), 5u);
+    EXPECT_EQ(utf8_next_char_offset(stacked, 1), 5u);
+    EXPECT_EQ(utf8_prev_char_offset(stacked, 5), 0u);
+
     /* two flags of two regional indicators each */
     const char* flags = "\U0001F1ED\U0001F1FA\U0001F1E9\U0001F1EA";
 
@@ -76,6 +106,22 @@ TEST(Utf8Test, StepsByGraphemeCluster) {
     EXPECT_EQ(utf8_prev_char_offset(line_end, 3), 1u);
 }
 
+TEST(Utf8Test, StepsOverEmojiSequences) {
+    /* man, woman and girl joined by zero width joiners */
+    const char* family = "\U0001F468‍\U0001F469‍\U0001F467a";
+
+    EXPECT_EQ(utf8_next_char_offset(family, 0), 18u);
+    EXPECT_EQ(utf8_next_char_offset(family, 18), 19u);
+    EXPECT_EQ(utf8_prev_char_offset(family, 18), 0u);
+    EXPECT_EQ(utf8_prev_char_offset(family, 19), 18u);
+
+    /* thumbs up with a skin tone */
+    const char* thumbs = "a\U0001F44D\U0001F3FD";
+
+    EXPECT_EQ(utf8_next_char_offset(thumbs, 1), 9u);
+    EXPECT_EQ(utf8_prev_char_offset(thumbs, 9), 1u);
+}
+
 TEST(Utf8Test, StepsOverInvalidBytes) {
     const char* text =
         "a\xFF"
@@ -87,11 +133,135 @@ TEST(Utf8Test, StepsOverInvalidBytes) {
     EXPECT_EQ(utf8_prev_char_offset(text, 3), 2u);
     EXPECT_EQ(utf8_next_char_offset(nullptr, 0), 0u);
     EXPECT_EQ(utf8_prev_char_offset(nullptr, 2), 0u);
+
+    /* the bytes of a truncated sequence step together */
+    const char* truncated =
+        "a\xE2\x82"
+        "b";
+
+    EXPECT_EQ(utf8_next_char_offset(truncated, 1), 3u);
+    EXPECT_EQ(utf8_prev_char_offset(truncated, 3), 1u);
 }
 
 TEST(Utf8Test, Blank) {
     EXPECT_TRUE(utf8_is_blank(""));
     EXPECT_TRUE(utf8_is_blank(" \t\u00A0\u2028"));
+    EXPECT_TRUE(utf8_is_blank("\u3000\u2029\u200B\uFEFF\u0085"));
     EXPECT_FALSE(utf8_is_blank(" a "));
     EXPECT_FALSE(utf8_is_blank("\xFF"));
+    EXPECT_FALSE(utf8_is_blank(" \xC3"));
+}
+
+static std::string Utf8Test_Truncate(std::string text, const size_t max_bytes) {
+    utf8_truncate(text, max_bytes);
+
+    return text;
+}
+
+TEST(Utf8Test, TruncatesBetweenCharacters) {
+    EXPECT_EQ(Utf8Test_Truncate("abc", 5), "abc");
+    EXPECT_EQ(Utf8Test_Truncate("abc", 3), "abc");
+    EXPECT_EQ(Utf8Test_Truncate("abc", 2), "ab");
+    EXPECT_EQ(Utf8Test_Truncate("abc", 0), "");
+    EXPECT_EQ(Utf8Test_Truncate("", 0), "");
+
+    /* letters of two bytes */
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 1), "");
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 2), "д");
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 3), "д");
+    EXPECT_EQ(Utf8Test_Truncate("ддд", 5), "дд");
+}
+
+TEST(Utf8Test, TruncatesBetweenGraphemeClusters) {
+    /* e and a combining acute accent */
+    EXPECT_EQ(Utf8Test_Truncate("e\u0301e\u0301", 5), "e\u0301");
+    EXPECT_EQ(Utf8Test_Truncate("e\u0301e\u0301", 2), "");
+
+    /* man, woman and girl joined by zero width joiners */
+    EXPECT_EQ(Utf8Test_Truncate("\U0001F468\u200D\U0001F469\u200D\U0001F467a", 17), "");
+    EXPECT_EQ(Utf8Test_Truncate("\U0001F468\u200D\U0001F469\u200D\U0001F467a", 18),
+              "\U0001F468\u200D\U0001F469\u200D\U0001F467");
+
+    /* two flags of two regional indicators each */
+    EXPECT_EQ(Utf8Test_Truncate("\U0001F1ED\U0001F1FA\U0001F1E9\U0001F1EA", 15), "\U0001F1ED\U0001F1FA");
+
+    /* a carriage return and a line feed */
+    EXPECT_EQ(Utf8Test_Truncate("a\r\nb", 2), "a");
+}
+
+TEST(Utf8Test, TruncatesInvalidBytesAsCharacters) {
+    EXPECT_EQ(Utf8Test_Truncate("ab\xFF\xFE", 3), "ab\xFF");
+
+    /* the bytes of a truncated sequence stay together */
+    EXPECT_EQ(Utf8Test_Truncate("a\xE2\x82"
+                                "b",
+                                2),
+              "a");
+    EXPECT_EQ(Utf8Test_Truncate("a\xE2\x82"
+                                "b",
+                                3),
+              "a\xE2\x82");
+}
+
+TEST(Utf8Test, ComposesToNfc) {
+    EXPECT_EQ(utf8_nfc(""), "");
+    EXPECT_EQ(utf8_nfc("abc"), "abc");
+
+    /* e and a combining acute accent */
+    EXPECT_EQ(utf8_nfc("e\u0301"), "\u00E9");
+    EXPECT_EQ(utf8_nfc("\u00E9"), "\u00E9");
+
+    /* o and a combining double acute accent */
+    EXPECT_EQ(utf8_nfc("o\u030B"), "\u0151");
+
+    /* a dot above and a dot below in canonical order */
+    EXPECT_EQ(utf8_nfc("q\u0307\u0323"), "q\u0323\u0307");
+
+    /* the angstrom sign */
+    EXPECT_EQ(utf8_nfc("\u212B"), "\u00C5");
+
+    /* Hangul jamo */
+    EXPECT_EQ(utf8_nfc("\u1100\u1161"), "\uAC00");
+}
+
+TEST(Utf8Test, KeepsInvalidBytesInNfc) {
+    EXPECT_EQ(utf8_nfc("a\xFF"
+                       "e\u0301"),
+              "a\xFF\u00E9");
+}
+
+TEST(Utf8Test, DecodesCodePoints) {
+    EXPECT_EQ(utf8_decode(""), U"");
+    EXPECT_EQ(utf8_decode("a\u00E9\u20AC\U0001F600"), U"a\u00E9\u20AC\U0001F600");
+}
+
+TEST(Utf8Test, DecodesInvalidBytesAsReplacementCharacters) {
+    /* one U+FFFD for each maximal subpart */
+    EXPECT_EQ(utf8_decode("a\xFF"
+                          "b"),
+              U"a\uFFFDb");
+    EXPECT_EQ(utf8_decode("a\xE2\x82"
+                          "b"),
+              U"a\uFFFDb");
+    EXPECT_EQ(utf8_decode("a\xF0\x9F"), U"a\uFFFD");
+    EXPECT_EQ(utf8_decode("\xC0\x80"), U"\uFFFD\uFFFD");
+    EXPECT_EQ(utf8_decode("\xED\xA0\x80"), U"\uFFFD\uFFFD\uFFFD");
+}
+
+TEST(Utf8Test, FindsInvisibleCodePoints) {
+    /* controls */
+    EXPECT_TRUE(utf8_is_invisible(U'\n'));
+    EXPECT_TRUE(utf8_is_invisible(U'\t'));
+    EXPECT_TRUE(utf8_is_invisible(U'\x85'));
+
+    /* soft hyphen, zero width space, zero width joiner, byte order mark */
+    EXPECT_TRUE(utf8_is_invisible(U'\u00AD'));
+    EXPECT_TRUE(utf8_is_invisible(U'\u200B'));
+    EXPECT_TRUE(utf8_is_invisible(U'\u200D'));
+    EXPECT_TRUE(utf8_is_invisible(U'\uFEFF'));
+
+    EXPECT_FALSE(utf8_is_invisible(U' '));
+    EXPECT_FALSE(utf8_is_invisible(U'a'));
+    EXPECT_FALSE(utf8_is_invisible(U'\u00A0'));
+    EXPECT_FALSE(utf8_is_invisible(U'\uFFFD'));
 }

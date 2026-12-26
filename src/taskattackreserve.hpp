@@ -56,6 +56,11 @@ class TaskAttackReserve : public Task {
     static constexpr int32_t RallyMargin{3};
     static constexpr int32_t FinishPercent{75};
 
+    /* A weak team's units farther than this many cells from the targets of the attacks on it get an attack of their
+     * own.
+     */
+    static constexpr int32_t SweepRange{12};
+
     SmartList<UnitInfo> units;
     Point site;
     int32_t total_worth;
@@ -70,6 +75,7 @@ class TaskAttackReserve : public Task {
     void UpdateRallies();
     int32_t FindRally(Point enemy, uint16_t enemy_team) const;
     void FinishWeakTeams();
+    void StartSweeps(uint16_t enemy_team);
 
 public:
     TaskAttackReserve(uint16_t team, Point site);

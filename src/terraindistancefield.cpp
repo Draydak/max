@@ -70,7 +70,8 @@
  * Special values:
  * - TRAVERSABLE_UNEVALUATED (0xFFFFFFFF): Traversable, distance not yet computed
  * - DISTANCE_UNEVALUATED (0x7FFFFFFF): Not yet computed, will calculate on first query
- * - 0x00000000 - 0x7FFFFFFE: Computed range²
+ * - DISTANCE_UNREACHABLE (0x7FFFFFFE): Computed, the map has no traversable cell for the movement type
+ * - 0x00000000 - 0x7FFFFFFD: Computed range²
  *
  * IMPLEMENTATION NOTES
  * ====================
@@ -178,7 +179,7 @@ TerrainDistanceField::~TerrainDistanceField() {}
  *
  * range_field: The range field to query (land or sea unit field)
  * location: Grid position to query
- * Returns: Squared range required, or 0 if out of time budget
+ * Returns: Squared range required, DISTANCE_UNREACHABLE if the map has no traversable cell, or 0 if out of time budget
  */
 uint32_t TerrainDistanceField::ComputeDistanceToNearestTraversable(std::vector<uint32_t>& range_field,
                                                                    const Point location) {
@@ -189,7 +190,7 @@ uint32_t TerrainDistanceField::ComputeDistanceToNearestTraversable(std::vector<u
     if (stored_distance >= DISTANCE_UNEVALUATED) {
         // Range not yet computed - do lazy evaluation
         auto position = location;
-        uint32_t shortest_distance = DISTANCE_UNEVALUATED;
+        uint32_t shortest_distance = DISTANCE_UNREACHABLE;
         const uint32_t max_map_distance =
             (m_dimensions.x - 1) * (m_dimensions.x - 1) + (m_dimensions.y - 1) * (m_dimensions.y - 1);
 
@@ -199,7 +200,7 @@ uint32_t TerrainDistanceField::ComputeDistanceToNearestTraversable(std::vector<u
             // The bound has to be re-read on every iteration, because shortest_distance shrinks as anchors are found.
             // A cell on the ring at radius i is at least i² away, so once i² reaches the closest anchor seen so far no
             // later ring can improve on it and the walk is done. Hoisting the min out of the condition would freeze
-            // shortest_distance at DISTANCE_UNEVALUATED and make every query walk the whole map diagonal for an answer
+            // shortest_distance at DISTANCE_UNREACHABLE and make every query walk the whole map diagonal for an answer
             // it already had. max_map_distance only caps the degenerate case where the field holds no anchor at all.
             for (uint32_t i = 1; i * i < std::min(shortest_distance, max_map_distance); ++i) {
                 // Start position for this ring (south-west corner)

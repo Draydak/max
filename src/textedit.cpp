@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cstring>
 #include <new>
+#include <string>
 
 #include "input.h"
 #include "svga.h"
@@ -37,6 +38,22 @@ static TextEdit* g_active_text_edit = nullptr;
 /* Static callback wrapper for UTF-8 input */
 static int32_t TextEdit_UTF8InputCallback(const char* utf8_text) {
     return (g_active_text_edit) ? g_active_text_edit->ProcessUTF8Input(utf8_text) : 0;
+}
+
+/* The byte offset of the first code point in which the text differs from the original.
+ */
+static size_t TextEdit_GetChangedOffset(const std::string& original, const std::string& text) {
+    size_t result{0};
+
+    while (result < original.size() && result < text.size() && original[result] == text[result]) {
+        ++result;
+    }
+
+    while (result > 0 && result < text.size() && (static_cast<uint8_t>(text[result]) & 0xC0) == 0x80) {
+        --result;
+    }
+
+    return result;
 }
 
 TextEdit::TextEdit(WindowInfo* window, char* text, int32_t buffer_size, int32_t ulx, int32_t uly, int32_t width,
@@ -319,36 +336,36 @@ void TextEdit::InsertUTF8Text(const char* utf8_text) {
         return;
     }
 
-    if (is_selected) {
-        Clear();
-        is_selected = false;
-    }
+    /* A combining mark joins the character before the cursor; every font must draw what the insertion changes. */
+    const std::string old_text_before(edited_text, is_selected ? 0 : cursor_position);
+    const std::string new_text_before = utf8_nfc(old_text_before + utf8_text);
 
-    /* Calculate UTF-8 string length in bytes */
-    size_t utf8_len = strlen(utf8_text);
-    size_t current_len = strlen(edited_text);
+    if (Text_HasGlyphs(&new_text_before[TextEdit_GetChangedOffset(old_text_before, new_text_before)])) {
+        if (is_selected) {
+            Clear();
+            is_selected = false;
+        }
 
-    /* Check if we have space (accounting for null terminator) */
-    if (current_len + utf8_len < static_cast<size_t>(buffer_size - 1)) {
-        cursor_blink = false;
-        DrawTillCursor();
-
-        /* Build new string: text before cursor + utf8 text + text after cursor */
-        SDL_utf8strlcpy(text_before_cursor, edited_text, cursor_position + 1);
-        text_before_cursor[cursor_position] = '\0';
-        Text_AppendUtf8(text_before_cursor, utf8_text, buffer_size);
-        Text_AppendUtf8(text_before_cursor, &edited_text[cursor_position], buffer_size);
-
-        /* Check if text fits in visible area */
-        if ((Text_GetWidth(text_before_cursor) + Text_GetWidth("|")) <= (window.window.lrx - window.window.ulx)) {
-            SDL_utf8strlcpy(edited_text, text_before_cursor, buffer_size);
-            DrawFullText();
-
-            /* Move cursor past the inserted UTF-8 text */
-            cursor_position += utf8_len;
-
+        /* Check if we have space (accounting for null terminator) */
+        if (new_text_before.size() + strlen(&edited_text[cursor_position]) < static_cast<size_t>(buffer_size - 1)) {
             cursor_blink = false;
             DrawTillCursor();
+
+            /* Build new string: normalized text before cursor + text after cursor */
+            SDL_utf8strlcpy(text_before_cursor, new_text_before.c_str(), buffer_size);
+            Text_AppendUtf8(text_before_cursor, &edited_text[cursor_position], buffer_size);
+
+            /* Check if text fits in visible area */
+            if ((Text_GetWidth(text_before_cursor) + Text_GetWidth("|")) <= (window.window.lrx - window.window.ulx)) {
+                SDL_utf8strlcpy(edited_text, text_before_cursor, buffer_size);
+                DrawFullText();
+
+                /* Move cursor past the inserted UTF-8 text */
+                cursor_position = static_cast<uint16_t>(new_text_before.size());
+
+                cursor_blink = false;
+                DrawTillCursor();
+            }
         }
     }
 }

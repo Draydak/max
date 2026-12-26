@@ -22,9 +22,12 @@
 #ifndef AI_PLAYER_HPP
 #define AI_PLAYER_HPP
 
+#include <memory>
 #include <vector>
 
 #include "base_circles.hpp"
+#include "killzonemap.hpp"
+#include "reachmap.hpp"
 #include "spottedunit.hpp"
 #include "taskattackreserve.hpp"
 #include "taskclearzone.hpp"
@@ -47,10 +50,40 @@ struct BuildOrder {
 };
 
 class AiPlayer {
-    // attacks at the same time: at least the minimum, one per AttackValue of military value, at most the maximum
+    // attacks of each kind at the same time: at least the minimum, one per AttackValue of military value, at most the
+    // maximum
     static constexpr int32_t AttackTaskLimitMin{3};
     static constexpr int32_t AttackTaskLimitMax{8};
     static constexpr int32_t AttackValue{600};
+
+    /* While the search runs, a cell not seen for this many turns counts as not searched, and a lost contact older than
+     * this is given up.
+     */
+    static constexpr int32_t SearchMemoryTurns{20};
+    static constexpr int32_t LostContactRadius{10};
+    static constexpr size_t LostContactLimit{8};
+
+    // the gold is kept for a scan upgrade only while the gold and this many turns of income pay for it
+    static constexpr int32_t ScanSavingTurns{5};
+
+    // the turns for which the team leaves out rubble or a mine after a trip there was blocked
+    static constexpr int32_t BlockedClearingTurns{5};
+
+    /* The last-seen cell of an enemy whose record the team forgot, and the surfaces around it not seen since.
+     */
+    struct LostContact {
+        Point position;
+        uint16_t team;
+        int32_t turn;
+        uint32_t open_surfaces;
+    };
+
+    /* The place of rubble or a mine that a trip to clear it did not get to, and the turn of the trip.
+     */
+    struct BlockedClearing {
+        Point site;
+        int32_t turn;
+    };
 
     uint16_t player_team;
     uint8_t strategy;
@@ -72,8 +105,9 @@ class AiPlayer {
     SmartPointer<Task> find_mines_task;
     SmartPointer<Task> place_mines_task;
     SmartPointer<TaskAttackReserve> attack_reserve_task;
-    // ranked from the most to the least urgent, sized at each turn start
-    std::vector<SmartPointer<Task>> attack_tasks;
+    // the places for attacks on threats near the team's buildings, and as many for the other attacks, set at each turn
+    // start
+    int32_t attack_limit{AttackTaskLimitMin};
     // the military value one attack may draw, set at each turn start
     int32_t attack_value_share{AttackValue};
 
@@ -92,6 +126,27 @@ class AiPlayer {
 
     uint8_t** info_map;
     int8_t** mine_map;
+
+    /* The search for enemy teams in play of which the team holds no record. Not saved: after a load the explored cells
+     * count as seen in the turn of the load.
+     */
+    std::vector<int32_t> sight_turns;
+    std::vector<LostContact> lost_contacts;
+    uint32_t searched_teams{0};
+
+    KillZoneMap kill_zones;
+
+    // the cells that the team's builders get to, a map per builder type, made when the turn first asks for it
+    std::vector<std::unique_ptr<ReachMap>> reach_maps;
+
+    // the groups of cells that units get between on their own way, a map per type, made when the turn first asks for it
+    std::vector<std::unique_ptr<WayMap>> way_maps;
+
+    // rubble and mines that a trip to clear them did not get to a short time ago
+    std::vector<BlockedClearing> blocked_clearings;
+
+    // the type that builds each unit type by the game rules, asked once at the start of a game
+    std::vector<ResourceID> builder_types;
 
     SmartList<TransportOrder> transport_orders;
 
@@ -123,9 +178,14 @@ class AiPlayer {
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
     Point GetUnitClusterCoordinates(uint16_t team, SmartList<UnitInfo>* units);
     Point GetTeamClusterCoordinates(uint16_t team);
-    void UpdatePriorityTasks();
+    void UpdateAttackLimits();
     bool IsSpottedUnitDisproved(SpottedUnit& spotted_unit) const;
     void ForgetSpottedUnits();
+    void ForgetBlockedClearings();
+    void InitSearch();
+    void UpdateSearch();
+    void AddLostContact(const SpottedUnit& record);
+    uint32_t GetOpenSurfaces(const LostContact& contact) const;
     void UpdateBaseCircles();
     int32_t GetMilitaryValue() const;
     void DetermineTargetLocation(Point position);
@@ -136,7 +196,6 @@ class AiPlayer {
     bool CheckAttacks();
     void RegisterReadyAndAbleUnits(SmartList<UnitInfo>* units);
     bool AreActionsPending();
-    bool IsDemoMode();
     void RegisterIdleUnits();
     static int32_t GetTotalProjectedDamage(const SpottedUnit& target, int32_t caution_level, uint16_t team,
                                            SmartList<UnitInfo>* units);
@@ -161,10 +220,17 @@ class AiPlayer {
     void CheckReconnaissanceNeeds(SmartObjectArray<BuildOrder>* build_orders, ResourceID unit_type, bool mode);
     int32_t GetMaxSpottedScan(ResourceID unit_type);
     SmartObjectArray<BuildOrder> ChooseStrategicBuildOrders(bool mode);
-    void ProcessBuildOrders(SmartObjectArray<BuildOrder> build_orders);
+    SmartObjectArray<BuildOrder> ChooseScanBuildOrders();
+    void ProcessBuildOrders(SmartObjectArray<BuildOrder> build_orders, bool with_mobile_units);
     SmartObjectArray<BuildOrder> ChooseGenericBuildOrders();
     void ChooseInitialUpgrades(int32_t team_gold);
     void UpgradeUnitType();
+    void BuyUpgrade();
+    void BuyUpgrades();
+
+    /* The gold the team's working refineries add in a turn.
+     */
+    int32_t GetGoldIncome() const;
 
 public:
     AiPlayer();
@@ -182,7 +248,7 @@ public:
     const std::vector<BaseCircle>& GetEnemyBases() const;
     uint32_t GetBaseCirclesVersion() const;
     int32_t GetAttackValueShare() const;
-    void DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority);
+    void DetermineAttack(SpottedUnit* spotted_unit, uint16_t task_priority, bool is_sweep = false);
     void AddMilitaryUnit(UnitInfo* unit);
     bool IsEnemyTeam(const uint8_t team) const;
     void BeginTurn();
@@ -191,6 +257,11 @@ public:
     void ChangeTasksPendingFlag(bool value);
     bool CheckEndTurn();
     void LogEndTurnState() const;
+
+    /* Whether computers play the game alone, without a player or a remote team.
+     */
+    static bool IsDemoMode();
+
     bool CreateBuilding(ResourceID unit_type, Point position, Task* task);
     void Init(uint16_t team);
     int32_t GetPredictedAttack(const SpottedUnit& target, int32_t caution_level);
@@ -204,10 +275,95 @@ public:
      */
     bool IsInEnemySight(UnitInfo* unit, Point site);
 
+    /* The threat model brought up to date for queries, nullptr while there is no map.
+     */
+    const ThreatModel* GetThreatModel();
+
+    /* The reaction fire on the unit when it stops on the site with the given shots left, from the threat model. The
+     * reactors carry the defenders' shots left from one stop to the next.
+     */
+    ThreatModel::StopResult SimulateStop(UnitInfo* unit, Point site, int32_t shots,
+                                         std::vector<ThreatModel::Reactor>& reactors);
+
+    /* Next turn's fire at the unit on the site from the threat model, without the excluded records.
+     */
+    int32_t GetNextTurnFire(UnitInfo* unit, Point site, const std::vector<const SpottedUnit*>& excluded);
+
+    /* The damage of the mines that the team knows or suspects on the site to the unit, the threat model's damage
+     * without fire.
+     */
+    int32_t GetMineDamage(UnitInfo* unit, Point site);
+
     void ClearZone(Zone* zone);
     void WithdrawZone(Zone* zone);
+    /* The weight table of the unit type without stealth types, which the stealth manager builds, and without buildings
+     * for flag 1 and regenerating units for flag 2.
+     */
     WeightTable GetFilteredWeightTable(ResourceID unit_type, uint16_t flags);
+
+    /* The share in thousandths of the unit type among the mobile units of the weight table of the target type, with
+     * the weights of the team's strategy: how much of the effort against such a target falls to the unit type.
+     */
+    int32_t GetCounterShare(ResourceID unit_type, ResourceID target_type);
+
+    /* The type that builds the unit type for the team by the game rules, INVALID_ID when none does.
+     */
+    ResourceID GetBuilderType(ResourceID unit_type) const;
+
+    /* The factory types that build the types of the table: the given one first if it does, the others by the weight
+     * of their best type. The given one alone when the table offers no type.
+     */
+    std::vector<ResourceID> GetFactoryTypes(const WeightTable& table, ResourceID first_type) const;
+
     void SetInfoMapPoint(Point site);
+
+    /* Whether the team searches for an enemy team in play of which it holds no record.
+     */
+    bool IsSearching() const;
+
+    /* The last-seen cell of the newest lost contact, otherwise the given site.
+     */
+    Point GetSearchPoint(Point site) const;
+
+    /* Whether an explorer that moves over the surfaces has searched the site. A kill zone counts as searched, and the
+     * edge of a kill zone not seen since its newest loss as not searched. While the search runs, the cells near a lost
+     * contact come first.
+     */
+    bool IsSearched(Point site, uint32_t surfaces) const;
+
+    /* The cell nearest to the site on the edge of a kill zone not seen since its newest loss, with the surfaces of all
+     * such cells; false when there is none.
+     */
+    bool FindReconPoint(Point site, Point& point, uint32_t& surfaces) const;
+
+    const KillZoneMap& GetKillZones() const;
+
+    /* The cells that the team's units of the type get to, as the map was when the turn first asked for them.
+     */
+    const ReachMap& GetReachMap(ResourceID unit_type);
+
+    /* The groups of cells between which the team's units of the type get on their own way, as the map was when the turn
+     * first asked for them.
+     */
+    const WayMap& GetWayMap(ResourceID unit_type);
+
+    /* Notes that a trip to clear the rubble or mine on the site was blocked. The team leaves the site out for some
+     * turns.
+     */
+    void AddBlockedClearing(Point site);
+
+    /* Whether the team leaves out the rubble or mine on the site, as a trip there was blocked a short time ago.
+     */
+    bool IsClearingBlocked(Point site) const;
+
+    /* The longest range among the armed mobile enemy units the team has spotted that can fire at a unit of the type.
+     */
+    int32_t GetEnemyReach(ResourceID unit_type);
+
+    /* Notes the loss of a unit in combat on the kill zone map, if it is the team's own or the team sees it.
+     */
+    void UnitLost(UnitInfo* unit);
+
     void UpdateMineMap(Point site);
     void MarkMineMapPoint(Point site);
     int8_t GetMineMapEntry(Point site);

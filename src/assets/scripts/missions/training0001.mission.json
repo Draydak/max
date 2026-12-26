@@ -16,7 +16,7 @@
 			"it-IT": "Estrazione e Magazzinaggio",
 			"es-ES": "Minería y almacenamiento",
 			"ru-RU": "Шахты и хранилища",
-			"hu-HU": "Bányászat és Tárolás"
+			"hu-HU": "Kitermelés és tárolás"
 		}
 	},
 	"description": {
@@ -26,8 +26,8 @@
 			"de-DE": "Ziel: 1 Material und 1 Treibstoff beschaffen.\n\nBenutzen Sie das Pionier-Fahrzeug, um 1 Material-Lager-Gebäude und 1 Treibstoff-Lager-Gebäude zu \nbauen. Achten Sie darauf, die Lagergebäude an das Bergwerk anzuschließen, anderenfalls werden sie nicht gefüllt.\n\n",
 			"it-IT": "Estrazione e immagazzinamento\n\nObiettivo della missione: Acquisire 1 punto Materiali, 1 punto Combustibile.Utilizza l'Ingegnere per costruire 1 Magazzino Materiali e 1 Magazzino Combustibile. Assicurati di collegare i magazzini alla stazione mineraria, o non si riempiranno.\n\n",
 			"es-ES": "Objetivo: Adquirir una unidad de material y otra de combustible\n\nUse el ingeniero para construir una instalación de almacenamiento de material y un tanque de combustible.\n\nNo olvides conectar los almacenes a la estación minera.\n\n",
-			"ru-RU": "Цель: Получить 1 единицу сырья и 1 единицу топлива\n\nИспользуйте Монтажную Установку, чтобы построить одно Хранилище Сырья и один Топливный Танк. Обязательно подключите хранилища к РД-Станции, иначе они не будут заполняться.\n\n",
-			"hu-HU": "Cél: Szerezz 1 egység nyersanyagot és 1 egység üzemanyagot\n\nHasználd a Mérnökjárművet 1 Raktáregység és 1 Üzemanyagtartály megépítéséhez. Ügyelj arra, hogy a raktározó egységeket csatlakoztasd a Bányászállomáshoz, különben nem töltődnek fel.\n\n"
+			"ru-RU": "Задача: получить 1 ед. сырья и 1 ед. топлива.\n\nМонтажной установкой постройте 1 сырьевой бункер и 1 топливный резервуар. Обязательно соедините эти хранилища с ресурсодобывающей станцией, иначе они не будут заполняться.\n\n",
+			"hu-HU": "Cél: Szerezz 1 egység nyersanyagot és 1 egység üzemanyagot\n\nÉpíts a mérnökjárművel 1 raktáregységet és 1 üzemanyagtartályt. Ügyelj arra, hogy a tárolóépületek össze legyenek kötve a bányászállomással, különben nem telnek meg.\n\n"
 		}
 	},
 	"winloss_conditions": "SC_WT001",

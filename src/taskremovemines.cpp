@@ -23,7 +23,6 @@
 
 #include <format>
 
-#include "access.hpp"
 #include "game_manager.hpp"
 #include "task_manager.hpp"
 #include "taskmove.hpp"
@@ -44,13 +43,14 @@ std::string TaskRemoveMines::WriteStatusLog() const {
 
 uint8_t TaskRemoveMines::GetType() const { return TaskType_TaskRemoveMines; }
 
+/* A layer lifts the mine from its cell. Its laying or lifting ends before any other step, so that it lays or lifts no
+ * mines on its way, also when it comes from another task with its laying on.
+ */
 bool TaskRemoveMines::Execute(UnitInfo& unit_) {
     bool result;
 
     if (unit_.IsReadyForOrders(this)) {
-        if (unit_.GetLayingState() == 1) {
-            UnitsManager_SetNewOrder(&unit_, ORDER_LAY_MINE, ORDER_STATE_INACTIVE);
-
+        if (Task_ClearLayingState(unit_)) {
             result = true;
 
         } else {
@@ -60,7 +60,8 @@ bool TaskRemoveMines::Execute(UnitInfo& unit_) {
 
                 } else if (target->grid_x == unit_.grid_x && target->grid_y == unit_.grid_y) {
                     if (GameManager_IsActiveTurn(m_team)) {
-                        UnitsManager_SetNewOrder(&unit_, ORDER_LAY_MINE, ORDER_STATE_REMOVING_MINES);
+                        UnitsManager_SetNewOrder(&unit_, ORDER_REQUEST_COMMAND, ORDER_LAY_MINE,
+                                                 ORDER_STATE_REMOVING_MINES);
                         target = nullptr;
                     }
 
@@ -101,12 +102,7 @@ bool TaskRemoveMines::Execute(UnitInfo& unit_) {
 void TaskRemoveMines::ObtainUnit() {
     SmartPointer<TaskObtainUnits> obtain_task(new (std::nothrow) TaskObtainUnits(this, DeterminePosition()));
 
-    if (Access_GetModifiedSurfaceType(target->grid_x, target->grid_y) == SURFACE_TYPE_LAND) {
-        obtain_task->AddUnit(MINELAYR);
-
-    } else {
-        obtain_task->AddUnit(SEAMNLYR);
-    }
+    obtain_task->AddUnit(UnitsManager_GetMineLayerType(target->GetUnitType()));
 
     TaskManager.AppendTask(*obtain_task);
 }

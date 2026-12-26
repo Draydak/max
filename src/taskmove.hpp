@@ -52,6 +52,12 @@ class TaskMove : public Task {
     bool finish_on_arrival;
     bool is_optional;
     bool move_order_issued;
+    // the transporter has set the passenger down, and the rest of the way is not planned yet
+    bool is_set_down;
+    // the transporter could not get on and unloads the passenger where it can
+    bool is_dumped;
+    // the squared distance to the destination where the last ride was ordered
+    int32_t ride_distance;
     uint8_t path_result;
     uint8_t stop_cell_searches;
     std::vector<Point> blocked_cells;
@@ -66,6 +72,7 @@ class TaskMove : public Task {
     void LeaveTransport();
     void ProcessPath(Point site, GroundPath* path);
     void RetryMove();
+    void ContinueFromDropOff();
     void FindTransport(ResourceID unit_type);
     void TranscribeTransportPath(Point site, GroundPath* path);
     bool CheckAirPath();
@@ -98,6 +105,17 @@ class TaskMove : public Task {
      * for a full turn. The waypoint follows the cut.
      */
     GroundPath* CutAtTurnStop(GroundPath* path);
+
+    /* The side step reserve of the passenger where it stands: none for a move without caution, as a retreat, and none
+     * in danger.
+     */
+    int32_t GetPassengerReserve();
+
+    /* The path cut at the farthest cell of this turn that hides the passenger and leaves it its side step reserve,
+     * null when it has to stay for that. No cut where the walk ends out of hiding or where the stop is dangerous. The
+     * waypoint follows the cut.
+     */
+    GroundPath* CutAtSideStepReserve(GroundPath* path);
 
     /* The number of cells of a walk from start along the cells that ends every turn on a safe cell, the cell count
      * when the walk is safe; stops gets the number of cells walked by the end of each turn when a cell is dangerous.
@@ -178,6 +196,15 @@ public:
     ResourceID GetTransporterType() const;
     Point GetTransporterWaypoint() const;
     void RemoveTransport();
+
+    /* The transporter has set the passenger down.
+     */
+    void EndRide();
+
+    /* The transporter cannot get on and unloads the passenger at the site.
+     */
+    void Dump(Point site);
+
     bool IsReadyForTransport();
 
     /* The drop-off is held by a unit of the team; true once that has lasted since before the previous turn.
@@ -189,6 +216,27 @@ public:
     bool ChangeDropOff();
 
     static UnitInfo* FindUnit(SmartList<UnitInfo>* units, uint16_t team, ResourceID unit_type);
+
+    /* The transporter that carries the unit where it cannot walk: a personnel carrier for infantry and infiltrators of
+     * a team that has one or the plant to build one.
+     */
+    static ResourceID GetFerryType(UnitInfo& unit);
+
+    /* Whether transports carry units of the type where they find no way: those that cannot enter water.
+     */
+    static bool IsCarried(ResourceID unit_type);
+
+    /* The speed points that a stealth unit keeps when its move ends on the site, while the site hides it and no enemy
+     * team detects it, so that it can step aside once from a mover that runs into it and stays hidden: the price of a
+     * straight step on the ground of the site, or of a diagonal one where that is at most a third of its full speed.
+     * Never so many that it could not move at all, and none for a carrier with passengers aboard, which takes them to
+     * their destinations at full speed.
+     */
+    static int32_t GetSideStepReserve(UnitInfo* unit, Point site);
+
+    /* Whether the unit has the speed for a step on the ground where it stands and keeps the reserve.
+     */
+    static bool HasSpeedBeyond(UnitInfo* unit, int32_t reserve);
 
     /* Cells that other units of the team, in the same layer as unit, are moving to.
      */

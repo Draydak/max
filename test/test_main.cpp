@@ -21,8 +21,47 @@
 
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
+#include <unicode/udata.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+
+/* The ICU data that the build generated, in a 16-byte aligned buffer that lives until the process ends. */
+static void* TestMain_LoadIcuData() {
+    std::ifstream file(MAX_TESTS_ICU_DATA, std::ios::binary | std::ios::ate);
+    void* result = nullptr;
+
+    if (file) {
+        const std::streamsize size = file.tellg();
+        void* const data = SDL_aligned_alloc(16, static_cast<size_t>(size));
+
+        if (data && file.seekg(0) && file.read(static_cast<char*>(data), size)) {
+            result = data;
+
+        } else {
+            SDL_aligned_free(data);
+        }
+    }
+
+    return result;
+}
 
 int main(int argc, char **argv) {
+    void* const icu_data = TestMain_LoadIcuData();
+    UErrorCode status = icu_data ? U_ZERO_ERROR : U_FILE_ACCESS_ERROR;
+    int result = EXIT_FAILURE;
+
     ::testing::InitGoogleTest(&argc, argv);
-    return RUN_ALL_TESTS();
+
+    udata_setCommonData(icu_data, &status);
+
+    if (U_SUCCESS(status)) {
+        result = RUN_ALL_TESTS();
+
+    } else {
+        fprintf(stderr, "Failed to load the ICU data %s: %s\n", MAX_TESTS_ICU_DATA, u_errorName(status));
+    }
+
+    return result;
 }

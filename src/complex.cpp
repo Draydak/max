@@ -42,7 +42,7 @@ static RegisterClass Complex_ClassRegister("Complex", &Complex_TypeIndex, &Compl
 
 uint32_t Complex::GetTypeIndex() const { return Complex_TypeIndex; }
 
-void Complex::FileLoad(SmartFileReader& file) noexcept {
+void Complex::FileLoad(SmartFileReader& file) {
     file.Read(material);
     file.Read(fuel);
     file.Read(gold);
@@ -89,7 +89,7 @@ void Complex::GetCargoMinable(Cargo& capacity) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == this && (*it).GetOrder() != ORDER_POWER_OFF && (*it).GetOrder() != ORDER_DISABLE &&
+        if ((*it).GetComplex() == this && !(*it).IsSwitchedOff() && !(*it).IsDisabled() &&
             (*it).GetOrder() != ORDER_IDLE) {
             Cargo cargo = Cargo_GetNetProduction(it->Get());
 
@@ -116,8 +116,8 @@ void Complex::GetCargoMining(Cargo& materials, Cargo& capacity) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == this && (*it).GetUnitType() == MININGST && (*it).GetOrder() != ORDER_POWER_OFF &&
-            (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE) {
+        if ((*it).GetComplex() == this && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOff() &&
+            !(*it).IsDisabled() && (*it).GetOrder() != ORDER_IDLE) {
             materials.gold += (*it).gold_mining;
             materials.raw += (*it).raw_mining;
             materials.fuel += (*it).fuel_mining;

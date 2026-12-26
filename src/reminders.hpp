@@ -110,4 +110,11 @@ public:
     int32_t GetType();
 };
 
+#if !defined(NDEBUG)
+/* Starts the reminder counts of the busy loop check anew, as a computer team that waits for a player to end the
+ * turn repeats its end turn sweeps without a loop.
+ */
+void Reminders_ClearTaskCounts();
+#endif /* !defined(NDEBUG) */
+
 #endif /* REMINDERS_HPP */

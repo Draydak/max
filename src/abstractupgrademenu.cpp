@@ -727,7 +727,7 @@ bool AbstractUpgradeMenu::IsUnitFiltered(ResourceID unit_type) {
             ((flags & MOBILE_SEA_UNIT) && button_sea_rest_state) ||
             ((flags & STATIONARY) && button_building_rest_state)) {
             if (!button_combat_rest_state ||
-                UnitsManager_TeamInfo[0].team_units->GetBaseUnitValues(unit_type)->GetAttribute(ATTRIB_ATTACK) > 0) {
+                UnitsManager_TeamInfo[team].team_units->GetBaseUnitValues(unit_type)->GetAttribute(ATTRIB_ATTACK) > 0) {
                 result = true;
             } else {
                 result = false;
@@ -764,8 +764,8 @@ bool AbstractUpgradeMenu::IsBetterUnit(ResourceID unit_type1, ResourceID unit_ty
     }
 
     {
-        SmartPointer<UnitValues> values1(UnitsManager_TeamInfo[0].team_units->GetBaseUnitValues(unit_type1));
-        SmartPointer<UnitValues> values2(UnitsManager_TeamInfo[0].team_units->GetBaseUnitValues(unit_type2));
+        SmartPointer<UnitValues> values1(UnitsManager_TeamInfo[team].team_units->GetBaseUnitValues(unit_type1));
+        SmartPointer<UnitValues> values2(UnitsManager_TeamInfo[team].team_units->GetBaseUnitValues(unit_type2));
 
         if (!values1->GetAttribute(ATTRIB_ATTACK) || values2->GetAttribute(ATTRIB_ATTACK)) {
             if (values1->GetAttribute(ATTRIB_ATTACK) || !values2->GetAttribute(ATTRIB_ATTACK)) {

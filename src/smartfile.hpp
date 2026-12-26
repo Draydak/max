@@ -43,7 +43,7 @@ enum class SmartFileFormat : uint16_t {
 class SmartFileReader {
     uint16_t m_format;
 
-    void LoadObject(FileObject& object) noexcept;
+    void LoadObject(FileObject& object);
     [[nodiscard]] uint32_t ReadIndex() noexcept;
     void SetFormat(const uint16_t format) noexcept;
 

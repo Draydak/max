@@ -41,6 +41,8 @@ class GameRulesHandler {
 
 public:
     GameRulesHandler();
+    GameRulesHandler(const GameRulesHandler&) = delete;
+    GameRulesHandler& operator=(const GameRulesHandler&) = delete;
     virtual ~GameRulesHandler();
 
     [[nodiscard]] bool LoadScript(const Mission& mission);

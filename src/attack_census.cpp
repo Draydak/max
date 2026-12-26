@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 
+#include "ai.hpp"
 #include "ailog.hpp"
 #include "task_manager.hpp"
 #include "taskattack.hpp"
@@ -56,7 +57,7 @@ static void AttackCensus_AddUnits(SmartList<UnitInfo>& units, uint16_t team,
             Task* root = Task_GetRoot(task);
             const std::string_view root_name = root ? Task_GetName(root) : std::string_view("None");
             const std::string_view task_name = task ? Task_GetName(task) : std::string_view("None");
-            const int32_t value = (*it).GetNormalRateBuildCost();
+            const int32_t value = Ai_GetStrength(*it);
             AttackCensus_Share& share = shares[root_name];
 
             ++share.units;
