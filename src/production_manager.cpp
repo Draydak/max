@@ -21,11 +21,15 @@
 
 #include "production_manager.hpp"
 
+#include <algorithm>
+#include <vector>
+
 #include "access.hpp"
 #include "allocmenu.hpp"
 #include "game_manager.hpp"
 #include "message_manager.hpp"
 #include "remote.hpp"
+#include "task.hpp"
 #include "text.hpp"
 #include "unit.hpp"
 #include "units_manager.hpp"
@@ -48,6 +52,7 @@ class ProductionManager {
     bool show_messages;
     char buffer[800];
 
+    [[nodiscard]] bool IsMember(const UnitInfo* unit) const;
     void UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* generator_count, uint16_t* generator_active);
     void UpdatePowerConsumption(UnitInfo* unit);
     void ChangeProduction(const int32_t type, const int32_t amount);
@@ -58,6 +63,7 @@ class ProductionManager {
     void SatisfyPowerDemand(int32_t amount);
     void UpdateUnitLifeConsumption(UnitInfo* unit);
     bool ValidateAuxilaryIndustry(UnitInfo* const unit, const bool forceful_shutoff);
+    bool IsIndustryStoppable(UnitInfo* const unit, const bool mode);
     bool ValidateIndustry(UnitInfo* const unit, const bool mode);
     static void ComposeResourceMessage(char* buffer, const size_t buffer_size, int32_t new_value, int32_t old_value,
                                        const char* format1, const char* format2);
@@ -96,7 +102,7 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if (this->complex == (*it).GetComplex()) {
+        if (IsMember(it->Get())) {
             Cargo cargo;
 
             cargo = Cargo_GetInventory(it->Get());
@@ -128,24 +134,23 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
                 net_production.life += cargo.life;
             }
 
-            if ((*it).GetUnitType() == POWGEN && (*it).GetOrder() != ORDER_DISABLE) {
-                if ((*it).GetOrder() == ORDER_POWER_ON) {
+            if ((*it).GetUnitType() == POWGEN && !(*it).IsDisabled()) {
+                if ((*it).IsSwitchedOn()) {
                     ++power_generator_active;
                 }
 
                 ++power_generator_count;
             }
 
-            if ((*it).GetUnitType() == POWERSTN && (*it).GetOrder() != ORDER_DISABLE) {
-                if ((*it).GetOrder() == ORDER_POWER_ON) {
+            if ((*it).GetUnitType() == POWERSTN && !(*it).IsDisabled()) {
+                if ((*it).IsSwitchedOn()) {
                     ++power_station_active;
                 }
 
                 ++power_station_count;
             }
 
-            if ((*it).GetUnitType() == MININGST &&
-                ((*it).GetOrder() == ORDER_POWER_ON || (*it).GetOrder() == ORDER_NEW_ALLOCATE)) {
+            if ((*it).GetUnitType() == MININGST && (*it).IsSwitchedOn()) {
                 production_capacity.raw += std::min(static_cast<int32_t>((*it).raw_mining_max), 16);
                 production_capacity.fuel += std::min(static_cast<int32_t>((*it).fuel_mining_max), 16);
                 production_capacity.gold += std::min(static_cast<int32_t>((*it).gold_mining_max), 16);
@@ -161,22 +166,29 @@ ProductionManager::ProductionManager(const uint16_t team, Complex* const complex
 
 ProductionManager::~ProductionManager() {}
 
+/* Whether the building takes part in the complex's economy. A destroyed one stays in its complex until its explosion
+ * removes it, but it produces and consumes nothing more and takes no orders.
+ */
+bool ProductionManager::IsMember(const UnitInfo* const unit) const {
+    return complex == unit->GetComplex() && UnitsManager_IsLiving(unit);
+}
+
 void ProductionManager::UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* generator_count,
                                                    uint16_t* generator_active) {
-    if (unit->GetOrder() != ORDER_DISABLE) {
-        if (unit->GetOrder() == ORDER_POWER_ON) {
+    if (!unit->IsDisabled()) {
+        if (unit->IsSwitchedOn()) {
             if (*generator_active > 0) {
                 --*generator_active;
 
             } else {
                 ComposeIndustryMessage(unit, _(cdcc), _(b9d9), _(acbe));
-                UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_OFF, ORDER_STATE_INIT);
             }
 
         } else {
             if (*generator_active == *generator_count) {
                 ComposeIndustryMessage(unit, _(cfb8), _(d25b), _(07d7));
-                UnitsManager_SetNewOrder(unit, ORDER_POWER_ON, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_ON, ORDER_STATE_INIT);
                 --*generator_active;
             }
         }
@@ -186,7 +198,7 @@ void ProductionManager::UpdateUnitPowerConsumption(UnitInfo* unit, uint16_t* gen
 }
 
 void ProductionManager::UpdatePowerConsumption(UnitInfo* unit) {
-    if (complex == unit->GetComplex() && Cargo_GetPowerConsumptionRate(unit->GetUnitType()) < 0) {
+    if (IsMember(unit) && Cargo_GetPowerConsumptionRate(unit->GetUnitType()) < 0) {
         if (unit->GetUnitType() == POWGEN) {
             UpdateUnitPowerConsumption(unit, &power_generator_count, &power_generator_active);
 
@@ -364,9 +376,8 @@ void ProductionManager::SatisfyPowerDemand(int32_t amount) {
 }
 
 void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
-    if (complex == unit->GetComplex() && Cargo_GetLifeConsumptionRate(unit->GetUnitType()) < 0 &&
-        unit->GetOrder() != ORDER_DISABLE && unit->GetOrder() != ORDER_POWER_ON &&
-        unit->GetOrderState() != ORDER_STATE_INIT &&
+    if (IsMember(unit) && Cargo_GetLifeConsumptionRate(unit->GetUnitType()) < 0 && !unit->IsDisabled() &&
+        !unit->IsSwitchedOn() && unit->GetOrderState() != ORDER_STATE_INIT &&
         CheckPowerNeed(Cargo_GetPowerConsumptionRate(unit->GetUnitType()))) {
         int32_t life_consumption_rate = Cargo_GetLifeConsumptionRate(unit->GetUnitType());
 
@@ -375,15 +386,14 @@ void ProductionManager::UpdateUnitLifeConsumption(UnitInfo* unit) {
 
         ComposeIndustryMessage(unit, _(5fd6), _(0a4b), _(ed57));
 
-        UnitsManager_SetNewOrder(unit, ORDER_POWER_ON, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_ON, ORDER_STATE_INIT);
     }
 }
 
 bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const bool forceful_shutoff) {
     bool result;
 
-    if (complex == unit->GetComplex() && unit->GetOrder() != ORDER_POWER_OFF && unit->GetOrder() != ORDER_DISABLE &&
-        unit->GetOrder() != ORDER_IDLE) {
+    if (IsMember(unit) && !unit->IsSwitchedOff() && !unit->IsDisabled() && unit->GetOrder() != ORDER_IDLE) {
         Cargo production;
 
         production = Cargo_GetNetProduction(unit, true);
@@ -436,14 +446,7 @@ bool ProductionManager::ValidateAuxilaryIndustry(UnitInfo* const unit, const boo
                     SatisfyPowerDemand(-production.power);
                 }
 
-                if (unit->GetOrder() == ORDER_POWER_ON && unit->GetOrderState() == ORDER_STATE_INIT &&
-                    unit->GetPriorOrder() == ORDER_POWER_OFF &&
-                    unit->GetPriorOrderState() == ORDER_STATE_EXECUTING_ORDER) {
-                    UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_EXECUTING_ORDER);
-
-                } else {
-                    UnitsManager_SetNewOrder(unit, ORDER_POWER_OFF, ORDER_STATE_INIT);
-                }
+                UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
                 result = true;
 
@@ -674,13 +677,34 @@ void ProductionManager::UpdateLifeConsumption() {
     }
 }
 
+/* The rank of the unit's build among its team's orders, the least urgent highest. Builds that no order of a computer
+ * holds rank last, in the order of the list.
+ */
+static uint64_t ProductionManager_GetBuildRank(UnitInfo* const unit) {
+    Task* const task = unit->GetTask();
+    uint64_t result = UINT64_MAX;
+
+    if (task) {
+        result = (static_cast<uint64_t>(task->GetPriority()) << 32) | task->GetId();
+    }
+
+    return result;
+}
+
+static bool ProductionManager_IsMoreUrgent(const SmartPointer<UnitInfo>& unit, const SmartPointer<UnitInfo>& other) {
+    return ProductionManager_GetBuildRank(unit.Get()) < ProductionManager_GetBuildRank(other.Get());
+}
+
+bool ProductionManager::IsIndustryStoppable(UnitInfo* const unit, const bool mode) {
+    return IsMember(unit) && unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL &&
+           unit->GetOrderState() != ORDER_STATE_BUILD_ABORT && unit->GetOrderState() != ORDER_STATE_UNIT_READY &&
+           Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) > 0 && (mode || total.raw < 0);
+}
+
 bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) {
     bool result;
 
-    if (complex == unit->GetComplex() && unit->GetOrder() == ORDER_BUILD &&
-        unit->GetOrderState() != ORDER_STATE_BUILD_CANCEL && unit->GetOrderState() != ORDER_STATE_BUILD_ABORT &&
-        unit->GetOrderState() != ORDER_STATE_UNIT_READY && Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) > 0 &&
-        (mode || total.raw < 0)) {
+    if (IsIndustryStoppable(unit, mode)) {
         Cargo cargo = Cargo_GetNetProduction(unit, true);
 
         if (cargo.life < 0 && total.life < 0) {
@@ -699,7 +723,7 @@ bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) 
             SatisfyPowerDemand(Cargo_GetPowerConsumptionRate(unit->GetUnitType()));
         }
 
-        UnitsManager_SetNewOrder(unit, ORDER_BUILD, ORDER_STATE_BUILD_ABORT);
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_ECONOMY, ORDER_BUILD, ORDER_STATE_BUILD_ABORT);
 
         result = true;
 
@@ -710,20 +734,30 @@ bool ProductionManager::ValidateIndustry(UnitInfo* const unit, const bool mode) 
     return result;
 }
 
+/* Stops the least urgent build, the selected unit's first among equals.
+ */
 bool ProductionManager::OptimizeIndustry(const bool mode) {
-    if (selected_unit && ValidateIndustry(selected_unit.Get(), mode)) {
-        return true;
+    UnitInfo* build = nullptr;
+    uint64_t build_rank = 0;
 
-    } else {
-        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-             ++it) {
-            if (ValidateIndustry(it->Get(), mode)) {
-                return true;
+    if (selected_unit && IsIndustryStoppable(selected_unit.Get(), mode)) {
+        build = selected_unit.Get();
+        build_rank = ProductionManager_GetBuildRank(build);
+    }
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if (IsIndustryStoppable(it->Get(), mode)) {
+            const uint64_t rank = ProductionManager_GetBuildRank(it->Get());
+
+            if (!build || rank > build_rank) {
+                build = it->Get();
+                build_rank = rank;
             }
         }
     }
 
-    return false;
+    return build && ValidateIndustry(build, mode);
 }
 
 bool ProductionManager::OptimizeMiningIndustry() {
@@ -731,8 +765,9 @@ bool ProductionManager::OptimizeMiningIndustry() {
     Cargo minimum_demand;
     bool result;
 
-    if (selected_unit && selected_unit->GetOrder() != ORDER_POWER_OFF && selected_unit->GetOrder() != ORDER_DISABLE &&
-        selected_unit->GetOrder() != ORDER_IDLE && selected_unit->GetUnitType() == MININGST) {
+    if (selected_unit && IsMember(selected_unit.Get()) && !selected_unit->IsSwitchedOff() &&
+        !selected_unit->IsDisabled() && selected_unit->GetOrder() != ORDER_IDLE &&
+        selected_unit->GetUnitType() == MININGST) {
         mine = selected_unit;
 
         minimum_demand = Cargo_GetNetProduction(selected_unit.Get(), true);
@@ -740,9 +775,8 @@ bool ProductionManager::OptimizeMiningIndustry() {
     } else {
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if (complex == (*it).GetComplex() && (*it).GetOrder() != ORDER_POWER_OFF &&
-                (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE &&
-                (*it).GetUnitType() == MININGST) {
+            if (IsMember(it->Get()) && !(*it).IsSwitchedOff() && !(*it).IsDisabled() &&
+                (*it).GetOrder() != ORDER_IDLE && (*it).GetUnitType() == MININGST) {
                 Cargo demand = Cargo_GetNetProduction(it->Get(), true);
 
                 if (!mine || demand.fuel < minimum_demand.fuel) {
@@ -760,7 +794,7 @@ bool ProductionManager::OptimizeMiningIndustry() {
 
         total -= minimum_demand;
 
-        UnitsManager_SetNewOrder(mine.Get(), ORDER_POWER_OFF, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(mine.Get(), ORDER_REQUEST_ECONOMY, ORDER_POWER_OFF, ORDER_STATE_INIT);
 
         ComposeIndustryMessage(mine.Get(), _(2ff7), _(b8fe), _(5f24));
 
@@ -803,20 +837,32 @@ void ProductionManager::DrawResourceMessage() {
     MessageManager_DrawMessage(buffer, MESSAGE_BOX_NOTICE, MESSAGE_BOX_MODELESS, false, true);
 }
 
+/* Restarts the starved builds of the complex that the materials allow, the most urgent first.
+ */
 bool ProductionManager_UpdateIndustryOrders(const uint16_t team, Complex* const complex) {
     ProductionManager manager(team, complex);
+    std::vector<SmartPointer<UnitInfo>> builds;
     bool is_found = false;
 
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
-         it != it_end && manager.total.raw > 0; ++it) {
-        if ((*it).GetComplex() == complex && (*it).GetOrder() == ORDER_HALT_BUILDING_2 && (*it).storage == 0 &&
-            Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate()) <= manager.total.raw &&
-            Cargo_GetLifeConsumptionRate((*it).GetUnitType()) <= manager.total.life &&
-            manager.CheckPowerNeed(Cargo_GetPowerConsumptionRate((*it).GetUnitType()))) {
-            manager.total.raw -= Cargo_GetRawConsumptionRate((*it).GetUnitType(), (*it).GetMaxAllowedBuildRate());
-            manager.total.life -= Cargo_GetLifeConsumptionRate((*it).GetUnitType());
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if (manager.IsMember(it->Get()) && (*it).IsBuildStarved() && !(*it).IsDisabled() && (*it).storage == 0) {
+            builds.push_back(*it);
+        }
+    }
 
-            (*it).BuildOrder();
+    std::stable_sort(builds.begin(), builds.end(), ProductionManager_IsMoreUrgent);
+
+    for (size_t i = 0; i < builds.size() && manager.total.raw > 0; ++i) {
+        UnitInfo* const unit = builds[i].Get();
+
+        if (Cargo_GetRawConsumptionRate(unit->GetUnitType(), unit->GetMaxAllowedBuildRate()) <= manager.total.raw &&
+            Cargo_GetLifeConsumptionRate(unit->GetUnitType()) <= manager.total.life &&
+            manager.CheckPowerNeed(Cargo_GetPowerConsumptionRate(unit->GetUnitType()))) {
+            manager.total.raw -= Cargo_GetRawConsumptionRate(unit->GetUnitType(), unit->GetMaxAllowedBuildRate());
+            manager.total.life -= Cargo_GetLifeConsumptionRate(unit->GetUnitType());
+
+            unit->BuildOrder(ORDER_REQUEST_ECONOMY, {});
 
             is_found = true;
         }
@@ -879,7 +925,7 @@ void ProductionManager_OptimizeProduction(const uint16_t team, Complex* const co
                         !manager.OptimizeAuxilaryIndustry(GREENHSE, true) &&
                         !manager.OptimizeAuxilaryIndustry(COMMTWR, true) && !manager.OptimizeIndustry(true) &&
                         !manager.OptimizeMiningIndustry()) {
-                        return;
+                        break;
                     }
                 }
             }

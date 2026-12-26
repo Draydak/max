@@ -32,11 +32,15 @@
 class TaskAttack;
 
 class TaskKillUnit : public Task {
+public:
+    /* A unit and the damage that it is expected to deal.
+     */
     struct UnitDamage {
         SmartPointer<UnitInfo> unit;
         int32_t damage;
     };
 
+private:
     uint16_t unit_requests;
     SmartPointer<SpottedUnit> spotted_unit;
     SmartList<UnitInfo> units;
@@ -47,23 +51,39 @@ class TaskKillUnit : public Task {
     SmartPointer<UnitInfo> managed_unit;
     WeightTable weight_table;
     bool seek_target;
-    // a square next to the target that is being cleared for an infiltrator
-    SmartPointer<Zone> zone;
     // the turn from which the task recruits, a target added within reach of an attack keeps to the units on site
     int32_t recruit_turn{0};
     int32_t put_back_turn{0};
 
+    /* The groups of cells from which units of a type fire at the target, and whether the team builds the type where it
+     * gets to one of them on its own way.
+     */
+    struct FireGroups {
+        ResourceID unit_type;
+        std::vector<int32_t> groups;
+        bool is_built_beside;
+    };
+
+    // for the turn and the target's site for which they were asked first
+    std::vector<FireGroups> fire_groups;
+    int32_t fire_groups_turn{-1};
+    Point fire_groups_site;
+
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
 
     void FindVaildTypes();
+    const FireGroups& GetFireGroups(ResourceID unit_type);
+    bool IsWayNeeded();
+    int32_t GetStanding(ResourceID unit_type) const;
+    WeightTable GetCounterTable();
+    bool IsEqualOrBetter(const WeightTable& table, ResourceID unit_type, ResourceID ordered_type) const;
+    WeightTable GetOrderTable(ResourceID unit_type);
     void UpdateDemand();
     bool IsUnitSuitable(UnitInfo& unit);
     bool IsAttackShareLeft();
     bool GetNewUnits();
     UnitInfo* FindClosestCombatUnit(SmartList<UnitInfo>* units, UnitInfo* unit, int32_t* distance, TransporterMap* map);
     bool GiveOrdersToUnit(UnitInfo* unit);
-    bool SabotageTarget(UnitInfo* unit);
-    void ClearSiteToSabotage(UnitInfo* unit);
     int32_t GetEscortsProjectedDamage(bool on_site_only) const;
 
 public:
@@ -78,6 +98,20 @@ public:
 
     bool IsUnitUsable(UnitInfo& unit);
     bool AddFinisher(UnitInfo& unit);
+
+    /* Whether units of the type may fight the target.
+     */
+    bool IsTypeUsable(ResourceID unit_type);
+
+    /* Whether the unit gets to a site from which it fires at the target on its own way, or needs none.
+     */
+    bool IsWayOpen(UnitInfo& unit);
+
+    /* Lets the unit fire at an enemy, or move up to one, on its own account. A member of a group that strikes together
+     * only fires at what is within its range.
+     */
+    bool Assault(UnitInfo& unit);
+
     uint16_t GetPriority() const;
     std::string WriteStatusLog() const;
     Rect* GetBounds(Rect* bounds);
@@ -93,7 +127,8 @@ public:
     void RemoveUnit(UnitInfo& unit);
     void EventUnitDestroyed(UnitInfo& unit);
     void EventEnemyUnitSpotted(UnitInfo& unit);
-    void EventZoneCleared(Zone* zone, bool status);
+    ResourceID ChooseUnitType(ResourceID unit_type, ResourceID builder_type, const Task* child);
+    std::vector<ResourceID> FindFactoryTypes(ResourceID unit_type, ResourceID builder_type, const Task* child);
 
     int32_t GetTotalProjectedDamage();
     bool MoveUnits();
@@ -101,6 +136,10 @@ public:
     SmartList<UnitInfo>& GetUnits();
     uint16_t GetRequiredDamage() const;
     int32_t GetProjectedDamage() const;
+
+    /* Adds the units of the task and the escorts that fight with them.
+     */
+    void GetUnitDamages(std::vector<UnitDamage>& damages) const;
     void GetEscorts(std::vector<UnitInfo*>& escorts) const;
 };
 

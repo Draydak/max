@@ -26,6 +26,7 @@
 #include <map>
 #include <utility>
 
+#include "ai.hpp"
 #include "aiplayer.hpp"
 #include "complex.hpp"
 #include "resource_manager.hpp"
@@ -64,7 +65,7 @@ static int32_t BaseCircles_GetBlock(const BaseCircleMember& member) {
     return block_y * ((ResourceManager_MapSize.x + BaseCircles_BlockSize - 1) / BaseCircles_BlockSize) + block_x;
 }
 
-static int64_t BaseCircles_CeilSqrt(int64_t value) {
+int64_t BaseCircles_CeilSqrt(int64_t value) {
     int64_t root = static_cast<int64_t>(std::sqrt(static_cast<double>(value)));
 
     while (root * root < value) {
@@ -133,7 +134,7 @@ void BaseCircles_FindOwnBases(uint16_t team, std::vector<BaseCircle>& circles) {
          ++it) {
         if ((*it).team == team && (*it).hits > 0 && (*it).GetComplex() && BaseCircles_IsMember((*it).flags)) {
             const BaseCircleMember member =
-                BaseCircles_MakeMember((*it).flags, (*it).GetNormalRateBuildCost(), Point((*it).grid_x, (*it).grid_y));
+                BaseCircles_MakeMember((*it).flags, Ai_GetStrength(*it), Point((*it).grid_x, (*it).grid_y));
 
             groups[std::make_pair((*it).GetComplex()->GetId(), BaseCircles_GetBlock(member))].push_back(member);
         }
@@ -155,7 +156,7 @@ void BaseCircles_FindEnemyBases(AiPlayer& player, std::vector<BaseCircle>& circl
 
         if (unit_team != PLAYER_TEAM_ALIEN && player.IsEnemyTeam(unit_team) && BaseCircles_IsMember(unit_flags)) {
             const BaseCircleMember member =
-                BaseCircles_MakeMember(unit_flags, (*it).GetNormalRateBuildCost(), (*it).GetLastPosition());
+                BaseCircles_MakeMember(unit_flags, Ai_GetStrength(*it), (*it).GetLastPosition());
 
             groups[std::make_pair(unit_team, BaseCircles_GetBlock(member))].push_back(member);
         }

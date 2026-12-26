@@ -38,6 +38,7 @@ TaskTransport::TaskTransport(TaskMove* task_move_, ResourceID transporter)
     transporter_unit_type = transporter;
     task_move = task_move_;
     waypoint = task_move_->GetTransporterWaypoint();
+    is_asking_clients = false;
     move_tasks.PushBack(*task_move_);
     task_move_->GetPassenger()->AddDelayedTask(this);
 }
@@ -204,11 +205,10 @@ bool TaskTransport::ChooseNewTask() {
                  it != it_end; ++it) {
                 if ((*it).team == m_team && ((*it).flags & MOBILE_LAND_UNIT) && (*it).GetUnitType() != SURVEYOR) {
                     if ((*it).GetTask() && (*it).GetTask()->GetType() == TaskType_TaskMove &&
-                        Task_IsReadyToTakeOrders(it->Get())) {
+                        UnitsManager_IsWaitingPassenger(&*unit_transporter, it->Get())) {
                         TaskMove* move = dynamic_cast<TaskMove*>((*it).GetTask());
 
-                        if (((*it).speed == 0 || move->GetTransporterType() != INVALID_ID) &&
-                            !Access_GetActiveLoader(it->Get(), &*unit_transporter)) {
+                        if ((*it).speed == 0 || move->GetTransporterType() != INVALID_ID) {
                             distance = Access_GetSquaredDistance(it->Get(), position);
 
                             if (!task_move || distance < minimum_distance) {
@@ -482,6 +482,25 @@ uint8_t TaskTransport::GetType() const { return TaskType_TaskTransport; }
  */
 bool TaskTransport::IsNeeded() { return !unit_transporter; }
 
+/* A transport has no parent, it is as urgent as the units that wait for it. A unit that works for the transport
+ * itself, on the way to build the factory of its transporter, adds nothing: asked again, the transport says no.
+ */
+bool TaskTransport::IsUrgent() {
+    bool result = false;
+
+    if (!is_asking_clients) {
+        is_asking_clients = true;
+
+        for (auto it = move_tasks.Begin(), it_end = move_tasks.End(); it != it_end && !result; ++it) {
+            result = (*it).IsUrgent();
+        }
+
+        is_asking_clients = false;
+    }
+
+    return result;
+}
+
 void TaskTransport::AddUnit(UnitInfo& unit) {
     AILOG(log, "Transport: Add {}.", ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data());
 
@@ -614,7 +633,7 @@ bool TaskTransport::Execute(UnitInfo& unit) {
                 Point position = task_move->GetTransporterWaypoint();
                 Point line_distance;
 
-                if (Task_IsReadyToTakeOrders(&*passenger)) {
+                if (UnitsManager_IsWaitingPassenger(&*unit_transporter, &*passenger)) {
                     if (Access_GetApproximateDistance(&*unit_transporter, &*passenger) > distance) {
                         // a passenger without a planned waypoint is met where it stands
                         if (unit_transporter->GetUnitType() == AIRTRANS ||
@@ -719,12 +738,7 @@ void TaskTransport::EventUnitLoaded(UnitInfo& unit1, UnitInfo& unit2) {
 void TaskTransport::EventUnitUnloaded(UnitInfo& unit1, UnitInfo& unit2) {
     AILOG(log, "Transport: {} Unloaded.", ResourceManager_GetUnit(unit2.GetUnitType()).GetSingularName().data());
 
-    if (unit2.GetTask() && unit2.GetTask()->GetType() == TaskType_TaskMove) {
-        dynamic_cast<TaskMove*>(unit2.GetTask())->RemoveTransport();
-    }
-
-    Task_RemindMoveFinished(&unit2, true);
-    Task_RemindMoveFinished(&unit1);
+    TaskTransport_EndRide(unit1, unit2);
 }
 
 void TaskTransport::EventZoneCleared(Zone* zone, bool status) {
@@ -791,6 +805,45 @@ void TaskTransport_MoveFinishedCallback(Task* task, UnitInfo* unit, char result)
     }
 }
 
+bool TaskTransport_FindPassenger(UnitInfo& transporter, UnitInfo** passenger, Point* destination) {
+    int32_t minimum_distance = INT32_MAX;
+    bool result = false;
+
+    for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
+         it != it_end; ++it) {
+        if ((*it).GetOrder() == ORDER_IDLE && (*it).GetParent() == &transporter && (*it).team == transporter.team) {
+            if (!(*it).GetTask() || (*it).GetTask()->GetType() != TaskType_TaskMove) {
+                SmartPointer<Task> move(new (std::nothrow) TaskMove(it->Get(), &TaskTransport_MoveFinishedCallback));
+
+                TaskManager.AppendTask(*move);
+            }
+
+            SDL_assert((*it).GetTask()->GetType() == TaskType_TaskMove);
+
+            const Point site = dynamic_cast<TaskMove*>((*it).GetTask())->GetDestination();
+            const int32_t distance = Access_GetSquaredDistance(&transporter, site);
+
+            if (site.x >= 0 && distance < minimum_distance) {
+                *passenger = it->Get();
+                *destination = site;
+                minimum_distance = distance;
+                result = true;
+            }
+        }
+    }
+
+    return result;
+}
+
+void TaskTransport_EndRide(UnitInfo& transporter, UnitInfo& client) {
+    if (client.GetTask() && client.GetTask()->GetType() == TaskType_TaskMove) {
+        dynamic_cast<TaskMove*>(client.GetTask())->EndRide();
+    }
+
+    Task_RemindMoveFinished(&client, true);
+    Task_RemindMoveFinished(&transporter);
+}
+
 void TaskTransport_FinishTransport(Task* const task, UnitInfo* const transporter, UnitInfo* const client, Point site) {
     if (GameManager_IsActiveTurn(task->GetTeam())) {
         AILOG(log, "TaskAssistMove: Unload {}.",
@@ -827,16 +880,13 @@ void TaskTransport_FinishTransport(Task* const task, UnitInfo* const transporter
 
         } else if (Access_IsAccessible(client->GetUnitType(), task->GetTeam(), site.x, site.y,
                                        AccessModifier_SameClassBlocks)) {
-            transporter->move_to_grid_x = site.x;
-            transporter->move_to_grid_y = site.y;
-
-            transporter->SetParent(client);
-
             if (transporter->GetUnitType() == AIRTRANS) {
-                UnitsManager_SetNewOrder(transporter, ORDER_UNLOAD, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(transporter, ORDER_REQUEST_COMMAND, ORDER_UNLOAD, ORDER_STATE_INIT,
+                                         {.parent = client, .move_to = site});
 
             } else {
-                UnitsManager_SetNewOrder(transporter, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER);
+                UnitsManager_SetNewOrder(transporter, ORDER_REQUEST_COMMAND, ORDER_ACTIVATE,
+                                         ORDER_STATE_EXECUTING_ORDER, {.parent = client, .move_to = site});
             }
 
         } else {
@@ -854,22 +904,10 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
         AILOG(log, "Transport: Load {} on {}.", ResourceManager_GetUnit(unit->GetUnitType()).GetSingularName().data(),
               ResourceManager_GetUnit(unit_transporter->GetUnitType()).GetSingularName().data());
 
-        if (Task_IsReadyToTakeOrders(unit) && GameManager_IsActiveTurn(m_team)) {
+        if (UnitsManager_IsWaitingPassenger(&*unit_transporter, unit) && GameManager_IsActiveTurn(m_team)) {
             int32_t distance = Access_GetApproximateDistance(unit, &*unit_transporter);
-            UnitInfo* const active_loader = Access_GetActiveLoader(unit, &*unit_transporter);
 
-            if (active_loader) {
-                AILOG_LOG(log, "Already being loaded by {} {}, choosing another client.",
-                          ResourceManager_GetUnit(active_loader->GetUnitType()).GetSingularName().data(),
-                          active_loader->GetId());
-
-                task_move = nullptr;
-
-                ChooseNewTask();
-
-                result = false;
-
-            } else if (unit_transporter->GetUnitType() == AIRTRANS && distance > 0) {
+            if (unit_transporter->GetUnitType() == AIRTRANS && distance > 0) {
                 AILOG_LOG(log, "Too far away.");
 
                 result = false;
@@ -881,18 +919,14 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
                 result = false;
 
             } else if (unit_transporter->GetUnitType() == AIRTRANS) {
-                unit_transporter->SetParent(unit);
-
                 SDL_assert(GameManager_IsActiveTurn(m_team));
 
-                UnitsManager_SetNewOrder(&*unit_transporter, ORDER_LOAD, ORDER_STATE_INIT);
+                UnitsManager_SetNewOrder(&*unit_transporter, ORDER_REQUEST_COMMAND, ORDER_LOAD, ORDER_STATE_INIT,
+                                         {.parent = unit});
 
                 result = true;
 
             } else if (unit->speed) {
-                unit->move_to_grid_x = unit_transporter->grid_x;
-                unit->move_to_grid_y = unit_transporter->grid_y;
-
                 SDL_assert(GameManager_IsActiveTurn(m_team));
 
                 SmartPointer<GroundPath> path =
@@ -900,11 +934,11 @@ bool TaskTransport::LoadUnit(UnitInfo* unit) {
 
                 path->AddStep(unit_transporter->grid_x - unit->grid_x, unit_transporter->grid_y - unit->grid_y);
 
-                unit->path = &*path;
-
                 unit->Redraw();
 
-                UnitsManager_SetNewOrder(unit, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS);
+                UnitsManager_SetNewOrder(
+                    unit, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_UNIT, ORDER_STATE_IN_PROGRESS,
+                    {.move_to = Point(unit_transporter->grid_x, unit_transporter->grid_y), .path = &*path});
 
                 if (Remote_IsNetworkGame) {
                     Remote_SendNetPacket_38(unit);

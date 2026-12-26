@@ -540,28 +540,21 @@ void menu_wrap_up_game(const WinLoss_Status& status, const int32_t turn_counter,
     if (is_winner) {
         if (mission_category == MISSION_CATEGORY_CAMPAIGN) {
             const auto& missions = ResourceManager_GetMissionManager()->GetMissions(MISSION_CATEGORY_CAMPAIGN);
+            const auto index = ResourceManager_GetMissionManager()->GetMissionIndex(mission);
 
-            for (auto it = missions.begin(); it != missions.end(); ++it) {
-                if (it->get() == mission.get()) {
-                    auto next_it = std::next(it);
+            if (index != MissionManager::InvalidID && static_cast<size_t>(index) + 1 < missions.size()) {
+                const auto mission_index = index + 1;
+                const auto hash = missions[mission_index]->GetMissionHashes()[0];
 
-                    if (next_it != missions.end()) {
-                        const auto mission_index = std::distance(missions.begin(), next_it);
-                        const auto hash = next_it->get()->GetMissionHashes()[0];
+                ResourceManager_GetMissionManager()->LoadMission(MISSION_CATEGORY_CAMPAIGN, hash);
 
-                        ResourceManager_GetMissionManager()->LoadMission(MISSION_CATEGORY_CAMPAIGN, hash);
+                ResourceManager_GetSettings()->SetNumericValue("game_file_number", mission_index + 1);
 
-                        ResourceManager_GetSettings()->SetNumericValue("game_file_number", mission_index + 1);
-
-                        if (ResourceManager_GetSettings()->GetNumericValue("last_campaign") < mission_index + 1) {
-                            ResourceManager_GetSettings()->SetNumericValue("last_campaign", mission_index + 1);
-                        }
-
-                        (void)ResourceManager_GetSettings()->Save();
-                    }
-
-                    break;
+                if (ResourceManager_GetSettings()->GetNumericValue("last_campaign") < mission_index + 1) {
+                    ResourceManager_GetSettings()->SetNumericValue("last_campaign", mission_index + 1);
                 }
+
+                (void)ResourceManager_GetSettings()->Save();
             }
         }
     }

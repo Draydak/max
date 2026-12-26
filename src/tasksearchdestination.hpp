@@ -30,6 +30,7 @@ class TransporterMap;
 
 class TaskSearchDestination : public Task {
     SmartPointer<UnitInfo> unit;
+    // the cell the search started from, the center of every ring also after a unit swap or a move
     Point initial_position;
     TaskAbstractSearch* search_task;
     uint16_t search_radius;

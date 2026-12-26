@@ -88,7 +88,10 @@ struct Cargo {
 
 Cargo Cargo_GetInventory(UnitInfo* const unit);
 Cargo Cargo_GetCargoCapacity(UnitInfo* const unit);
+int32_t Cargo_GetMiningFactor(const uint16_t team);
 Cargo Cargo_GetNetProduction(UnitInfo* const unit, const bool current_order = false);
+Cargo Cargo_GetNetProductionByOrder(UnitInfo* const unit, const UnitOrderType order, const bool is_switched_on);
+bool Cargo_IsPowerSwitched(const ResourceID unit_type);
 
 int32_t Cargo_GetRawConsumptionRate(const ResourceID unit_type, const int32_t speed_multiplier);
 int32_t Cargo_GetFuelConsumptionRate(const ResourceID unit_type);
@@ -96,5 +99,6 @@ int32_t Cargo_GetPowerConsumptionRate(const ResourceID unit_type);
 int32_t Cargo_GetLifeConsumptionRate(const ResourceID unit_type);
 int32_t Cargo_GetGoldConsumptionRate(const ResourceID unit_type);
 void Cargo_UpdateResourceLevels(UnitInfo* const unit, const int32_t factor);
+void Cargo_RemoveNetProduction(UnitInfo* const unit);
 
 #endif /* CARGO_HPP */

@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "rpk_encoding.hpp"
+#include "rpk_frame.hpp"
 #include "rpk_test_files.hpp"
 
 static constexpr char PackMeta[] = R"({
@@ -36,7 +37,8 @@ static constexpr char PackMeta[] = R"({
         { "name": "FONT_1", "file": "FONT1.ttf", "generated": true },
         { "name": "SC_L0001", "lua": "scripts/rules.lua" },
         { "name": "SC_CUST1", "json": "scripts/custom.json" },
-        { "name": "INTROSUB", "text": "maxint.json" }
+        { "name": "INTROSUB", "text": "maxint.json" },
+        { "name": "PACKED", "packed": "PACKED.BIN", "generated": true }
     ],
     "script_fields": ["winloss_conditions"]
 })";
@@ -59,6 +61,33 @@ static std::string Decoded(const Rpk::ResEntry& entry) {
     return ToText(data);
 }
 
+/* Decodes and unpacks a packed entry, empty on failure. */
+static std::string Unpacked(const Rpk::ResEntry& entry) {
+    std::vector<uint8_t> frame = entry.data;
+    std::string result;
+
+    Rpk::Decode(frame.data(), frame.size());
+
+    std::vector<uint8_t> content(Rpk::GetFrameContentSize(frame.data(), frame.size()));
+
+    if (!content.empty() && Rpk::UnpackFrame(frame.data(), frame.size(), content.data(), content.size())) {
+        result = ToText(content);
+    }
+
+    return result;
+}
+
+/* Text that compresses well and spans several frame blocks. */
+static std::string PackedContent() {
+    std::string text;
+
+    for (int i = 0; text.size() < 200000; ++i) {
+        text += "line " + std::to_string(i % 977) + " of the packed resource\n";
+    }
+
+    return text;
+}
+
 class RpkPackFiles : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -69,6 +98,7 @@ protected:
         dir.Write("assets/scripts/custom.json",
                   "{\n  \"b\": 1,\n  \"a\": [1, 2],\n  \"winloss_conditions\": \"SC_L0001\"\n}\n");
         dir.Write("generated/FONT1.ttf", "font");
+        dir.Write("generated/PACKED.BIN", PackedContent());
         dir.Write("assets/resources.json", PackMeta);
 
         ASSERT_TRUE(Rpk::LoadMeta(dir.Path() / "assets" / "resources.json", meta, error)) << error;
@@ -83,7 +113,7 @@ TEST_F(RpkPackFiles, PacksEveryKind) {
     std::string error;
 
     ASSERT_TRUE(Rpk::BuildPatches(meta, dir.Path() / "generated", result, error)) << error;
-    ASSERT_EQ(result.entries.size(), 5u);
+    ASSERT_EQ(result.entries.size(), 6u);
     EXPECT_EQ(FindEntry(result, "COMMTWR"), nullptr);
 
     EXPECT_EQ(ToText(FindEntry(result, "ILOGO")->data), std::string("\x00\x01\x02", 3));
@@ -91,6 +121,8 @@ TEST_F(RpkPackFiles, PacksEveryKind) {
     EXPECT_EQ(ToText(FindEntry(result, "INTROSUB")->data), std::string("maxint.json\0", 12));
     EXPECT_EQ(Decoded(*FindEntry(result, "SC_CUST1")), R"({"b":1,"a":[1,2],"winloss_conditions":"SC_L0001"})");
     EXPECT_EQ(Decoded(*FindEntry(result, "SC_L0001")).rfind("\x1bLua", 0), 0u);
+    EXPECT_LT(FindEntry(result, "PACKED")->data.size(), PackedContent().size());
+    EXPECT_EQ(Unpacked(*FindEntry(result, "PACKED")), PackedContent());
 }
 
 TEST_F(RpkPackFiles, ListsEveryInputFile) {
@@ -98,9 +130,10 @@ TEST_F(RpkPackFiles, ListsEveryInputFile) {
     std::string error;
 
     ASSERT_TRUE(Rpk::BuildPatches(meta, dir.Path() / "generated", result, error)) << error;
-    ASSERT_EQ(result.dependencies.size(), 4u);
+    ASSERT_EQ(result.dependencies.size(), 5u);
     EXPECT_EQ(result.dependencies[0], (dir.Path() / "assets" / "ILOGO").lexically_normal());
     EXPECT_EQ(result.dependencies[1], (dir.Path() / "generated" / "FONT1.ttf").lexically_normal());
+    EXPECT_EQ(result.dependencies[4], (dir.Path() / "generated" / "PACKED.BIN").lexically_normal());
 }
 
 TEST_F(RpkPackFiles, ReportsMissingFiles) {
@@ -135,6 +168,47 @@ TEST_F(RpkPackFiles, MinifyChecksScriptFields) {
     EXPECT_FALSE(Rpk::MinifyJson("{", meta, output, error));
 
     EXPECT_TRUE(Rpk::MinifyJson(R"({"winloss_conditions": {"nested": 1}})", meta, output, error)) << error;
+}
+
+TEST(RpkPack, DamagedFramesFail) {
+    const std::string text = PackedContent();
+    const std::vector<uint8_t> content(text.begin(), text.end());
+    std::vector<uint8_t> output(content.size());
+    std::vector<uint8_t> frame;
+    std::string error;
+
+    ASSERT_TRUE(Rpk::PackFrame(content, frame, error)) << error;
+    ASSERT_EQ(Rpk::GetFrameContentSize(frame.data(), frame.size()), content.size());
+    ASSERT_TRUE(Rpk::UnpackFrame(frame.data(), frame.size(), output.data(), output.size()));
+    EXPECT_EQ(output, content);
+
+    std::vector<uint8_t> damaged = frame;
+
+    damaged[0] ^= 0x01;
+    EXPECT_EQ(Rpk::GetFrameContentSize(damaged.data(), damaged.size()), 0u);
+
+    damaged = frame;
+    damaged[damaged.size() / 2] ^= 0x01;
+    EXPECT_FALSE(Rpk::UnpackFrame(damaged.data(), damaged.size(), output.data(), output.size()));
+
+    damaged = frame;
+    damaged.back() ^= 0x01;
+    EXPECT_FALSE(Rpk::UnpackFrame(damaged.data(), damaged.size(), output.data(), output.size()));
+
+    damaged = frame;
+    damaged.push_back(0);
+    EXPECT_FALSE(Rpk::UnpackFrame(damaged.data(), damaged.size(), output.data(), output.size()));
+
+    EXPECT_FALSE(Rpk::UnpackFrame(frame.data(), frame.size() - 1, output.data(), output.size()));
+    EXPECT_FALSE(Rpk::UnpackFrame(frame.data(), frame.size(), output.data(), output.size() - 1));
+}
+
+TEST(RpkPack, EmptyFilesHaveNoPackedForm) {
+    std::vector<uint8_t> frame;
+    std::string error;
+
+    EXPECT_FALSE(Rpk::PackFrame({}, frame, error));
+    EXPECT_FALSE(error.empty());
 }
 
 TEST(RpkPack, MinifyKeepsUnicodeAndNumbers) {

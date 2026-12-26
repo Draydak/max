@@ -444,7 +444,7 @@ void DrawMap_RenderBarDisplay(WindowInfo* window, int32_t ulx, int32_t uly, int3
 void DrawMap_RenderStatusDisplay(UnitInfo* unit, int32_t ulx, int32_t uly, int32_t width, int32_t height) {
     WindowInfo* window = WindowManager_GetWindow(WINDOW_MAIN_MAP);
 
-    if (unit->GetOrder() == ORDER_DISABLE) {
+    if (unit->IsDisabled()) {
         struct ImageSimpleHeader* image;
 
         image = reinterpret_cast<struct ImageSimpleHeader*>(ResourceManager_LoadResource(IL_DSBLD));
@@ -750,7 +750,7 @@ void DrawMap_RenderNamesDisplay(UnitInfo* unit) {
                                                     _(07f9), _(5857), _(920c), _(dbae)};
     const char* const DrawMap_UnitCompletionLabels[] = {_(d7d0), _(2ec0), _(7c23)};
 
-    if (unit->GetUnitType() == RESEARCH && unit->GetOrder() == ORDER_POWER_ON &&
+    if (unit->GetUnitType() == RESEARCH && unit->IsSwitchedOn() &&
         UnitsManager_TeamInfo[unit->team].research_topics[unit->research_topic].turns_to_complete == 0) {
         sprintf(text, _(e3a4), ResearchMenu_TopicLabels[unit->research_topic]);
         DrawMap_RenderTextBox(unit, text, GNW_TEXT_OUTLINE | 0x1F);
@@ -758,7 +758,7 @@ void DrawMap_RenderNamesDisplay(UnitInfo* unit) {
     } else if (unit->GetOrderState() == ORDER_STATE_UNIT_READY) {
         UnitInfo* parent = unit->GetParent();
 
-        if (parent) {
+        if (unit->IsHoldingFinishedUnit()) {
             sprintf(text, DrawMap_UnitCompletionLabels[ResourceManager_GetUnit(parent->GetUnitType()).GetGender()],
                     ResourceManager_GetUnit(parent->GetUnitType()).GetSingularName().data());
 

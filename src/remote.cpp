@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "access.hpp"
+#include "ai.hpp"
 #include "ailog.hpp"
 #include "cursor.hpp"
 #include "game_manager.hpp"
@@ -74,6 +75,7 @@ struct Packet23Data {
     uint8_t state;
     uint8_t prior_orders;
     uint8_t prior_state;
+    uint8_t status_bits;
     bool disabled_reaction_fire;
     uint32_t parent_unit_id;
     int16_t move_to_grid_x;
@@ -160,8 +162,6 @@ static void Remote_OrderProcessor3_Write(UnitInfo* unit, NetPacket& packet);
 static void Remote_OrderProcessor3_Read(UnitInfo* unit, NetPacket& packet);
 static void Remote_OrderProcessor4_Write(UnitInfo* unit, NetPacket& packet);
 static void Remote_OrderProcessor4_Read(UnitInfo* unit, NetPacket& packet);
-static void Remote_OrderProcessor5_Write(UnitInfo* unit, NetPacket& packet);
-static void Remote_OrderProcessor5_Read(UnitInfo* unit, NetPacket& packet);
 
 static int32_t Remote_SetupPlayers();
 static void Remote_ResponseTimeout(uint16_t team, bool mode);
@@ -369,46 +369,84 @@ void Remote_OrderProcessor0_Write(UnitInfo* unit, NetPacket& packet) {}
 
 void Remote_OrderProcessor0_Read(UnitInfo* unit, NetPacket& packet) {}
 
+static uint32_t Remote_GetUnitId(const UnitInfo* const unit) { return unit ? unit->GetId() : 0; }
+
+static UnitInfo* Remote_FindUnit(const uint32_t unit_id) { return unit_id ? Hash_UnitHash[unit_id] : nullptr; }
+
+/* The order on top and every order that waits beneath it, with their partners and cells.
+ */
 void Remote_OrderProcessor1_Write(UnitInfo* unit, NetPacket& packet) {
+    const uint8_t depth = static_cast<uint8_t>(unit->GetOrderStackDepth());
+
     packet << unit->GetOrder();
     packet << unit->GetOrderState();
-    packet << unit->GetPriorOrder();
-    packet << unit->GetPriorOrderState();
+    packet << depth;
+
+    for (uint32_t i = 0; i < depth; ++i) {
+        const UnitInfo::OrderEntry& entry = unit->GetOrderEntry(i);
+
+        packet << entry.order;
+        packet << entry.state;
+        packet << Remote_GetUnitId(entry.parent.Get());
+        packet << Remote_GetUnitId(entry.enemy.Get());
+        packet << entry.move_to;
+        packet << entry.fire_on;
+    }
+
     packet << unit->disabled_reaction_fire;
 }
 
 void Remote_OrderProcessor1_Read(UnitInfo* unit, NetPacket& packet) {
     UnitOrderType order;
     UnitOrderStateType order_state;
-    UnitOrderType prior_order;
-    UnitOrderStateType prior_order_state;
+    uint8_t depth;
+    std::vector<UnitInfo::OrderEntry> order_stack;
+    bool is_valid;
 
     packet >> order;
     packet >> order_state;
-    packet >> prior_order;
-    packet >> prior_order_state;
+    packet >> depth;
 
     /* The order indexes Remote_OrderProcessors, an array of function pointers, so it is validated
      * before it is stored. A clamp would not do: the unit keeps the value and the send path indexes
      * with it later, so a wrong-but-in-range order corrupts the session instead of the process.
      */
-    if (order >= ORDER_COUNT_MAX || prior_order >= ORDER_COUNT_MAX) {
+    is_valid = order < ORDER_COUNT_MAX && depth <= UnitInfo::ORDER_STACK_DEPTH_LIMIT;
+
+    for (uint32_t i = 0; i < depth && is_valid; ++i) {
+        UnitInfo::OrderEntry entry;
+        uint32_t parent_id;
+        uint32_t enemy_id;
+
+        packet >> entry.order;
+        packet >> entry.state;
+        packet >> parent_id;
+        packet >> enemy_id;
+        packet >> entry.move_to;
+        packet >> entry.fire_on;
+
+        entry.parent = Remote_FindUnit(parent_id);
+        entry.enemy = Remote_FindUnit(enemy_id);
+
+        is_valid = entry.order < ORDER_COUNT_MAX;
+
+        order_stack.push_back(std::move(entry));
+    }
+
+    if (!is_valid) {
         packet.SetMalformed();
 
-        AILOG(log, "Remote: Rejected out of range unit order ({}, prior {}).\n", static_cast<int32_t>(order),
-              static_cast<int32_t>(prior_order));
+        AILOG(log, "Remote: Rejected out of range unit order ({}, {} orders beneath).\n", static_cast<int32_t>(order),
+              static_cast<int32_t>(depth));
 
         return;
     }
-
-    UnitsManager_NewOrderWhileScaling(unit);
 
     packet >> unit->disabled_reaction_fire;
 
     unit->SetOrder(order);
     unit->SetOrderState(order_state);
-    unit->SetPriorOrder(prior_order);
-    unit->SetPriorOrderState(prior_order_state);
+    unit->SetOrderStack(std::move(order_stack));
 }
 
 void Remote_OrderProcessor2_Write(UnitInfo* unit, NetPacket& packet) {
@@ -524,22 +562,31 @@ void Remote_OrderProcessor4_Read(UnitInfo* unit, NetPacket& packet) {
     }
 }
 
-void Remote_OrderProcessor5_Write(UnitInfo* unit, NetPacket& packet) {
-    Remote_OrderProcessor3_Write(unit, packet);
+/* The unit's orders and mining as the desync check compares them, with the order right beneath the one on top.
+ */
+static void Remote_WriteOrderSummary(UnitInfo* unit, NetPacket& packet) {
+    packet << unit->GetOrder();
+    packet << unit->GetOrderState();
+    packet << unit->GetPriorOrder();
+    packet << unit->GetPriorOrderState();
+    packet << unit->disabled_reaction_fire;
+
+    packet << Remote_GetUnitId(unit->GetParent());
+    packet << unit->experience;
+
+    packet << unit->move_to_grid_x;
+    packet << unit->move_to_grid_y;
+    packet << unit->fire_on_grid_x;
+    packet << unit->fire_on_grid_y;
+    packet << Remote_GetUnitId(unit->GetEnemy());
+
+    packet << unit->transfer_cargo;
+    packet << unit->stealth_dice_roll;
 
     packet << unit->total_mining;
     packet << unit->raw_mining;
     packet << unit->fuel_mining;
     packet << unit->gold_mining;
-}
-
-void Remote_OrderProcessor5_Read(UnitInfo* unit, NetPacket& packet) {
-    Remote_OrderProcessor3_Read(unit, packet);
-
-    packet >> unit->total_mining;
-    packet >> unit->raw_mining;
-    packet >> unit->fuel_mining;
-    packet >> unit->gold_mining;
 }
 
 int32_t Remote_SetupPlayers() {
@@ -661,7 +708,10 @@ void Remote_Init() {
 
     for (int32_t i = 0; i < ORDER_COUNT_MAX; ++i) {
         switch (i) {
-            case ORDER_17: {
+            case ORDER_NEW_ALLOCATE:
+            case ORDER_17:
+            case ORDER_DISABLE:
+            case ORDER_BUILD_STARVED: {
                 // unused order slots
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor0_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor0_Read;
@@ -675,19 +725,17 @@ void Remote_Init() {
             case ORDER_TAKE_OFF:
             case ORDER_LOAD:
             case ORDER_IDLE:
-            case ORDER_HALT_BUILDING:
+            case ORDER_CANCEL_BUILD:
             case ORDER_AWAIT_SCALING:
             case ORDER_AWAIT_TAPE_POSITIONING:
-            case ORDER_LAY_MINE:
-            case ORDER_HALT_BUILDING_2: {
+            case ORDER_LAY_MINE: {
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor1_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor1_Read;
             } break;
 
             case ORDER_TRANSFORM:
             case ORDER_BUILD:
-            case ORDER_CLEAR:
-            case ORDER_DISABLE: {
+            case ORDER_CLEAR: {
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor4_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor4_Read;
             } break;
@@ -703,11 +751,6 @@ void Remote_Init() {
             case ORDER_MOVE_TO_ATTACK: {
                 Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor3_Write;
                 Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor3_Read;
-            } break;
-
-            case ORDER_NEW_ALLOCATE: {
-                Remote_OrderProcessors[i].WritePacket = &Remote_OrderProcessor5_Write;
-                Remote_OrderProcessors[i].ReadPacket = &Remote_OrderProcessor5_Read;
             } break;
 
             case ORDER_UNLOAD:
@@ -1319,6 +1362,7 @@ void Remote_NetErrorUnitInfoOutOfSync(UnitInfo* unit, NetPacket& packet) {
               static_cast<int>(data.prior_orders));
     AILOG_LOG(log, " prior state   {}, {}", static_cast<int>(unit->GetPriorOrderState()),
               static_cast<int>(data.prior_state));
+    AILOG_LOG(log, " status bits   {:#x}, {:#x}", unit->GetStatusBits(), data.status_bits);
     AILOG_LOG(log, " grid x        {}, {}", unit->grid_x, data.grid_x);
     AILOG_LOG(log, " grid y        {}, {}", unit->grid_y, data.grid_y);
 
@@ -2200,27 +2244,49 @@ void Remote_ReceiveNetPacket_10(NetPacket& packet) {
     UnitsManager_TeamInfo[entity_id].team_units->SetCurrentUnitValues(unit_type, *unit_values);
 }
 
+static bool Remote_IsMiningStationOf(UnitInfo& unit, const Complex* const complex) {
+    return unit.GetComplex() == complex && unit.GetUnitType() == MININGST;
+}
+
+/* The complex and the mining split of each of its mining stations.
+ */
 void Remote_SendNetPacket_11(int32_t team, Complex* complex) {
+    NetPacket packet;
+    uint16_t station_count = 0;
+
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && (*it).GetOrder() != ORDER_POWER_OFF &&
-            (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE) {
-            UnitsManager_SetNewOrder(it->Get(), ORDER_NEW_ALLOCATE, ORDER_STATE_INIT);
+        if (Remote_IsMiningStationOf(*it, complex)) {
+            ++station_count;
         }
     }
-
-    NetPacket packet;
 
     packet << static_cast<uint8_t>(REMOTE_PACKET_11);
     packet << static_cast<uint16_t>(team);
 
     UnitsManager_TeamInfo[team].team_units->WriteComplexPacket(complex->GetId(), packet);
 
+    packet << station_count;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if (Remote_IsMiningStationOf(*it, complex)) {
+            packet << (*it).GetId();
+            packet << (*it).total_mining;
+            packet << (*it).raw_mining;
+            packet << (*it).fuel_mining;
+            packet << (*it).gold_mining;
+        }
+    }
+
     Remote_TransmitPacket(packet, REMOTE_MULTICAST);
+
+    Ai_SetTasksPendingFlag("New allocation");
 }
 
 void Remote_ReceiveNetPacket_11(NetPacket& packet) {
     uint16_t entity_id;
+    uint16_t station_count;
 
     packet >> entity_id;
 
@@ -2229,6 +2295,40 @@ void Remote_ReceiveNetPacket_11(NetPacket& packet) {
     }
 
     UnitsManager_TeamInfo[entity_id].team_units->ReadComplexPacket(packet);
+
+    packet >> station_count;
+
+    for (uint32_t i = 0; i < station_count; ++i) {
+        uint32_t unit_id;
+        uint8_t total_mining;
+        uint8_t raw_mining;
+        uint8_t fuel_mining;
+        uint8_t gold_mining;
+
+        packet >> unit_id;
+        packet >> total_mining;
+        packet >> raw_mining;
+        packet >> fuel_mining;
+        packet >> gold_mining;
+
+        UnitInfo* unit = Hash_UnitHash[unit_id];
+
+        if (unit) {
+            unit->total_mining = total_mining;
+            unit->raw_mining = raw_mining;
+            unit->fuel_mining = fuel_mining;
+            unit->gold_mining = gold_mining;
+
+            if (GameManager_SelectedUnit == unit) {
+                GameManager_MenuUnitSelect(unit);
+            }
+
+        } else {
+            Remote_NetErrorUnknownUnit(unit_id);
+        }
+    }
+
+    Ai_SetTasksPendingFlag("New allocation");
 }
 
 void Remote_SendNetPacket_12(int32_t team) {
@@ -2805,7 +2905,7 @@ void Remote_ReceiveNetPacket_20(NetPacket& packet) {
 }
 
 void Remote_CreateNetPacket_23(UnitInfo* unit, NetPacket& packet) {
-    Remote_OrderProcessor5_Write(unit, packet);
+    Remote_WriteOrderSummary(unit, packet);
 
     const auto unit_type{unit->GetUnitType()};
 
@@ -2821,6 +2921,7 @@ void Remote_CreateNetPacket_23(UnitInfo* unit, NetPacket& packet) {
     packet << unit->shots;
     packet << unit->storage;
     packet << unit->ammo;
+    packet << unit->GetStatusBits();
 }
 
 void Remote_ProcessNetPacket_23(struct Packet23Data& data, NetPacket& packet) {
@@ -2868,6 +2969,7 @@ void Remote_ProcessNetPacket_23(struct Packet23Data& data, NetPacket& packet) {
     local >> data.shots;
     local >> data.storage;
     local >> data.ammo;
+    local >> data.status_bits;
 }
 
 void Remote_SendNetPacket_23(UnitInfo* unit) {
@@ -3402,8 +3504,6 @@ void Remote_ReceiveNetPacket_38(NetPacket& packet) {
             unit->path = nullptr;
         }
 
-        UnitsManager_NewOrderWhileScaling(unit);
-
         UnitOrderType order;
         UnitOrderStateType order_state;
 
@@ -3471,12 +3571,17 @@ void Remote_ReceiveNetPacket_40(NetPacket& packet) {
     Remote_UnpauseGameEvent = true;
 }
 
-void Remote_SendNetPacket_41(UnitInfo* unit, bool mode) {
+/* The end of the unit's way, with its orders from before the end.
+ */
+void Remote_SendNetPacket_41(UnitInfo* unit, bool mode, UnitOrderType order, UnitOrderStateType state, uint32_t depth) {
     NetPacket packet;
 
     packet << static_cast<uint8_t>(REMOTE_PACKET_41);
     packet << unit->GetId();
     packet << mode;
+    packet << order;
+    packet << state;
+    packet << static_cast<uint8_t>(depth);
 
     Remote_TransmitPacket(packet, REMOTE_MULTICAST);
 }
@@ -3484,14 +3589,23 @@ void Remote_SendNetPacket_41(UnitInfo* unit, bool mode) {
 void Remote_ReceiveNetPacket_41(NetPacket& packet) {
     uint32_t entity_id;
     bool mode;
+    UnitOrderType order;
+    UnitOrderStateType state;
+    uint8_t depth;
 
     packet >> entity_id;
     packet >> mode;
+    packet >> order;
+    packet >> state;
+    packet >> depth;
 
     UnitInfo* unit = Hash_UnitHash[entity_id];
 
     if (unit) {
-        unit->BlockedOnPathRequest(mode, true);
+        // a machine whose own movement code already ended the way keeps the orders that followed
+        if (unit->GetOrder() == order && unit->GetOrderState() == state && unit->GetOrderStackDepth() == depth) {
+            unit->BlockedOnPathRequest(mode, true);
+        }
 
     } else {
         Remote_NetErrorUnknownUnit(entity_id);

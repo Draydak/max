@@ -28,7 +28,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x79a5",
 			"plural_name": "0x08ad",
@@ -80,7 +81,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x1c9b",
 			"plural_name": "0x1522",
@@ -132,7 +134,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xbbf4",
 			"plural_name": "0x7084",
@@ -184,7 +187,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xc8d3",
 			"plural_name": "0x10c9",
@@ -221,7 +225,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x5ea2",
 			"plural_name": "0x5a91",
@@ -274,7 +279,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x524f",
 			"plural_name": "0x3184",
@@ -317,7 +323,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xc2d8",
 			"plural_name": "0x5053",
@@ -357,7 +364,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x93dc",
 			"plural_name": "0x51d9",
@@ -397,7 +405,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x282f",
 			"plural_name": "0x4340",
@@ -437,7 +446,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "N"
 			},
 			"singular_name": "0xf830",
 			"plural_name": "0xe8a8",
@@ -477,7 +487,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x66ad",
 			"plural_name": "0x43a4",
@@ -515,7 +526,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x49c1",
 			"plural_name": "0x5d61",
@@ -555,7 +567,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x8f0d",
 			"plural_name": "0xc3d2",
@@ -583,7 +596,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x53d5"
 		},
@@ -607,7 +621,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xd9e7"
 		},
@@ -635,7 +650,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xf243"
 		},
@@ -662,7 +678,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xb9f3"
 		},
@@ -687,7 +704,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x6cdf"
 		},
@@ -711,7 +729,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x155f"
 		},
@@ -736,7 +755,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xa325"
 		},
@@ -760,7 +780,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x3fd7"
 		},
@@ -785,7 +806,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xa22e",
 			"plural_name": "0x02e7",
@@ -822,7 +844,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xbe71",
 			"plural_name": "0xb393",
@@ -862,7 +885,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xbc7b",
 			"plural_name": "0xc323",
@@ -915,7 +939,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xeebb",
 			"plural_name": "0x27ca",
@@ -969,7 +994,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xca88",
 			"plural_name": "0x43e4",
@@ -1019,7 +1045,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			}
 		},
 		"AIRPLT": {
@@ -1047,7 +1074,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x751e",
 			"plural_name": "0x331b",
@@ -1098,7 +1126,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "N"
 			},
 			"singular_name": "0x97e9",
 			"plural_name": "0xc2e2",
@@ -1142,7 +1171,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xe531",
 			"plural_name": "0xe103",
@@ -1194,7 +1224,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x5972",
 			"plural_name": "0x4b34",
@@ -1243,7 +1274,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x79b5",
 			"plural_name": "0x6006"
@@ -1272,7 +1304,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x30c9",
 			"plural_name": "0xaaad",
@@ -1323,7 +1356,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x9a30",
 			"plural_name": "0xcbf4",
@@ -1366,7 +1400,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xe1c0",
 			"plural_name": "0x5cd9",
@@ -1414,7 +1449,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4cb4",
 			"plural_name": "0x3764",
@@ -1461,7 +1497,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x6689",
 			"plural_name": "0x64b7",
@@ -1509,7 +1546,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xf5c8",
 			"plural_name": "0x24cb",
@@ -1551,7 +1589,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x65a8",
 			"plural_name": "0x703f",
@@ -1590,7 +1629,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x3892",
 			"plural_name": "0xd982",
@@ -1630,7 +1670,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x72a5",
 			"plural_name": "0xb41b",
@@ -1682,7 +1723,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xa2c3",
 			"plural_name": "0xee79",
@@ -1717,7 +1759,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xa309",
 			"plural_name": "0xe7f8",
@@ -1750,7 +1793,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4e33"
 		},
@@ -1775,7 +1819,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4e33"
 		},
@@ -1800,7 +1845,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4e33"
 		},
@@ -1825,7 +1871,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4e33"
 		},
@@ -1850,7 +1897,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4e33",
 			"sound_effects": {
@@ -1886,7 +1934,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x4ef8",
 			"plural_name": "0x603b",
@@ -1945,7 +1994,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x7a39",
 			"plural_name": "0x3b10",
@@ -2017,7 +2067,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x8a1d",
 			"plural_name": "0x95a3",
@@ -2087,7 +2138,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xc0b2",
 			"plural_name": "0xca60",
@@ -2144,7 +2196,8 @@
 				"en-US": "M",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "N"
 			},
 			"singular_name": "0xbaf1",
 			"plural_name": "0x301e",
@@ -2201,7 +2254,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xdcf4",
 			"plural_name": "0xa685",
@@ -2258,7 +2312,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x3fa5",
 			"plural_name": "0xc263",
@@ -2315,7 +2370,8 @@
 				"en-US": "M",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xb6ef",
 			"plural_name": "0xa3da",
@@ -2370,7 +2426,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xc838",
 			"plural_name": "0xd26f",
@@ -2432,7 +2489,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x5bc4",
 			"plural_name": "0x8def",
@@ -2497,7 +2555,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x71d4",
 			"plural_name": "0xe812",
@@ -2548,7 +2607,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x9dff",
 			"plural_name": "0xc597",
@@ -2603,7 +2663,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xe4c1",
 			"plural_name": "0x23bb",
@@ -2662,7 +2723,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xd933",
 			"plural_name": "0x373a",
@@ -2730,7 +2792,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xfac3",
 			"plural_name": "0x5be1",
@@ -2785,7 +2848,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xf152",
 			"plural_name": "0x156b",
@@ -2840,7 +2904,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x3753",
 			"plural_name": "0x7dd4",
@@ -2898,7 +2963,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x66e9",
 			"plural_name": "0x93e1",
@@ -2962,7 +3028,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x38df",
 			"plural_name": "0x6b15",
@@ -3010,7 +3077,8 @@
 				"en-US": "M",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xad96",
 			"plural_name": "0x461c",
@@ -3059,7 +3127,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4cc2",
 			"plural_name": "0x363b",
@@ -3116,7 +3185,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x0f0c",
 			"plural_name": "0xeb92",
@@ -3173,7 +3243,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "F",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4ae7",
 			"plural_name": "0x9cbf",
@@ -3229,7 +3300,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x5662",
 			"plural_name": "0x358f",
@@ -3285,7 +3357,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x2b1a",
 			"plural_name": "0xfb02",
@@ -3338,7 +3411,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xee2f",
 			"plural_name": "0x76ab",
@@ -3393,7 +3467,8 @@
 				"en-US": "N",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xefbe",
 			"plural_name": "0xf511",
@@ -3453,7 +3528,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xa04b",
 			"plural_name": "0x48bb",
@@ -3513,7 +3589,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xfe5b",
 			"plural_name": "0xc8fd",
@@ -3581,7 +3658,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x62eb",
 			"plural_name": "0xa8d9",
@@ -3647,7 +3725,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x4195",
 			"plural_name": "0x883c",
@@ -3718,7 +3797,8 @@
 				"en-US": "N",
 				"de-DE": "F",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xd91c",
 			"plural_name": "0x4044",
@@ -3783,7 +3863,8 @@
 				"en-US": "M",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "F"
+				"it-IT": "F",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x1801",
 			"plural_name": "0x48c0",
@@ -3841,7 +3922,8 @@
 				"en-US": "M",
 				"de-DE": "M",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xb952",
 			"plural_name": "0x1cff",
@@ -3898,7 +3980,8 @@
 				"en-US": "M",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "N"
 			},
 			"singular_name": "0x0ca9",
 			"plural_name": "0xbde7",
@@ -3958,7 +4041,8 @@
 				"en-US": "M",
 				"de-DE": "N",
 				"fr-FR": "M",
-				"it-IT": "M"
+				"it-IT": "M",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x1d38",
 			"plural_name": "0xa44c",
@@ -4017,7 +4101,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x3fa1"
 		},
@@ -4041,7 +4126,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0x6e71"
 		},
@@ -4064,7 +4150,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "F"
 			},
 			"singular_name": "0xa415"
 		},
@@ -4087,7 +4174,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x5e53"
 		},
@@ -4110,7 +4198,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xb88e"
 		},
@@ -4135,7 +4224,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xcd46"
 		},
@@ -4161,7 +4251,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xc498"
 		},
@@ -4184,7 +4275,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0x154f"
 		},
@@ -4208,7 +4300,8 @@
 				"en-US": "N",
 				"de-DE": "N",
 				"fr-FR": "N",
-				"it-IT": "N"
+				"it-IT": "N",
+				"ru-RU": "M"
 			},
 			"singular_name": "0xf2b2"
 		}

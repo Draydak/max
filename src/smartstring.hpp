@@ -25,9 +25,13 @@
 #include <SDL3/SDL.h>
 
 #include <cctype>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <new>
+#include <string>
+
+#include "utf8.hpp"
 
 class SmartString {
     class StringObject {
@@ -47,13 +51,13 @@ class SmartString {
         StringObject(const char* const cstring) noexcept
             : reference_count(1), size(std::strlen(cstring)), length(size) {
             buffer = new (std::nothrow) char[size + 1];
-            (void)SDL_utf8strlcpy(buffer, cstring, size + 1);
+            (void)std::strcpy(buffer, cstring);
         }
 
         StringObject(const StringObject& other) noexcept
             : reference_count(1), size(other.GetSize()), length(other.GetLength()) {
             buffer = new (std::nothrow) char[size + 1];
-            (void)SDL_utf8strlcpy(buffer, other.GetCStr(), size + 1);
+            (void)std::strcpy(buffer, other.GetCStr());
         }
 
         ~StringObject() noexcept {
@@ -68,7 +72,7 @@ class SmartString {
                     char* new_buffer = new (std::nothrow) char[new_size + 1];
 
                     if (new_size >= this->length) {
-                        (void)SDL_utf8strlcpy(new_buffer, this->buffer, new_size + 1);
+                        (void)std::strcpy(new_buffer, this->buffer);
 
                     } else {
                         this->length = SDL_utf8strlcpy(new_buffer, this->buffer, new_size);
@@ -190,8 +194,7 @@ public:
             Resize(CalcOptimalCapacity(length));
         }
 
-        (void)SDL_utf8strlcpy(&GetCStr()[object_pointer->GetLength()], other.GetCStr(),
-                              object_pointer->GetSize() - object_pointer->GetLength() + 1);
+        (void)strcpy(&GetCStr()[object_pointer->GetLength()], other.GetCStr());
 
         object_pointer->SetLength(length);
 
@@ -207,8 +210,7 @@ public:
             Resize(CalcOptimalCapacity(length));
         }
 
-        (void)SDL_utf8strlcpy(&GetCStr()[object_pointer->GetLength()], cstring,
-                              object_pointer->GetSize() - object_pointer->GetLength() + 1);
+        (void)strcpy(&GetCStr()[object_pointer->GetLength()], cstring);
 
         object_pointer->SetLength(length);
 
@@ -274,23 +276,31 @@ public:
         return *this;
     }
 
+    /* Formats the text and cuts it to at most size - 1 bytes, between two user-perceived characters.
+     */
     inline SmartString& VSprintf(const size_t size, const char* const format, va_list args) noexcept {
-        char* const buffer = new (std::nothrow) char[size + 1];
+        va_list measure_args;
 
-        buffer[size] = '\0';
+        va_copy(measure_args, args);
 
-        const auto result = vsnprintf(buffer, size, format, args);
+        const auto length = vsnprintf(nullptr, 0, format, measure_args);
 
-        if (result > 0) {
+        va_end(measure_args);
+
+        if (length > 0 && size > 0) {
+            std::string text(static_cast<size_t>(length), '\0');
+
+            (void)vsnprintf(text.data(), text.size() + 1, format, args);
+
+            utf8_truncate(text, size - 1);
+
             Decrement();
 
-            object_pointer = new (std::nothrow) StringObject(buffer);
+            object_pointer = new (std::nothrow) StringObject(text.c_str());
 
         } else {
             Clear();
         }
-
-        delete[] buffer;
 
         return *this;
     }

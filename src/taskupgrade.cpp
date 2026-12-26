@@ -90,12 +90,12 @@ void TaskUpgrade::IssueOrder() {
         is_upgrade_affordable = materials.raw >= target_unit->GetUpgradeCost();
     }
 
-    if (is_upgrade_affordable) {
-        operator_unit->SetParent(target_unit.Get());
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_UPGRADE, ORDER_STATE_INIT);
+    if (is_upgrade_affordable && UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_UPGRADE)) {
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_INIT,
+                                 {.parent = target_unit.Get()});
 
-    } else if (target_unit->ammo < target_unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO)) {
-        operator_unit->SetParent(target_unit.Get());
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+    } else if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT,
+                                 {.parent = target_unit.Get()});
     }
 }

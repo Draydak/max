@@ -15,8 +15,8 @@
 			"de-DE": "Der König muß sterben",
 			"it-IT": "Il Re deve Morire",
 			"es-ES": "El Rey debe morir",
-			"ru-RU": "Король умрет !",
-			"hu-HU": "Az Uralkodónak Pusztulnia Kell"
+			"ru-RU": "Король должен умереть",
+			"hu-HU": "A királynak meg kell halnia"
 		}
 	},
 	"description": {
@@ -26,8 +26,8 @@
 			"de-DE": "Ziel: Nach 20 Runden das höchste Ökosphärenergebnis zu haben.\n\nPlanet: Engpaß\nClan: Musashi\n\nAnmerkungen: Die Sieben Ritter sind schon länger auf diesem Planeten. Sie haben viele feste \nVerteidigungen und eine kleine mobile Armee. Sie haben eine viel größere mobile Armee. Sie müssen die \nfeindliche Sphäre zerstören, um den Planeten zu dominieren.\n\n",
 			"it-IT": "Obiettivo: Raggiungere il più alto punteggio ecosfera entro la fine del 20  turno \n\nPianeta: Grave Ostacolo \nClan: I Sette Cavalieri\n\nNote: Il Clan dei Sette Cavalieri si è stabilito da più tempo di te sul pianeta. Il clan dispone di molte difese\nfisse e di una piccola forza mobile. La tua forza mobile è molto più ampia. Ora devi distruggere l'ecosfera \ndel nemico per stabilire la tua supremazia sul pianeta.\n\n",
 			"es-ES": "Objetivo: Tener la máxima puntuación en ecosferas al final del turno 20\n\nPlaneta: Cuello de botella\n\nClan: Musashi\n\nNotas: Hace ya tiempo que los Siete Caballeros están establecidos en el planeta. Tiene muchas defensas fijas y una pequeña fuerza móvil. Tu fuerza móvil es mucho mayor. Deberás destruir la ecosfera enemiga para poder dominar el planeta.\n\n",
-			"ru-RU": "Цель: Получить после 20 ходов лучшую экосферу \n\nПланета: Горлышко \nКлан : Мусачи\n\nПримечания: Семь Рыцарей появились здесь раньше чем вы. Он здесьзакрепились и понаделали себе техники . У вас все равно больше техники . Вы должны уничтожить Экосферу противника.\n\n",
-			"hu-HU": "Cél: Legyen a tiéd a legmagasabb ökoszféra-érték a 20. kör végére\n\nBolygó: Szűk Átkelő\nKlán: Muszasi\n\nMegjegyzés: A Hét Lovag régóta berendezkedett ezen a bolygón. Sok állandó védelmi létesítménye van, valamint egy kisebb mozgó egységekből álló hadereje. A te sereged jóval nagyobb, de kizárólag mozgó egységekből áll. Meg kell semmisítened az ellenség ökoszféráját, hogy átvehesd a bolygó feletti uralmat.\n\n"
+			"ru-RU": "Задача: к концу 20-го тура иметь самый высокий экорейтинг.\n\nПланета: Бутылочное Горлышко\nКлан: Мусаси\n\nПримечание: Семь Рыцарей обосновались на этой планете раньше вас. У них много стационарных оборонительных сооружений и небольшое мобильное соединение. Ваше мобильное соединение гораздо больше. Вы должны уничтожить вражескую экосферу, чтобы установить господство над планетой.\n\n",
+			"hu-HU": "Cél: A 20. kör végére a tiéd legyen a legmagasabb ökoszféra-érték\n\nBolygó: Szűk Átkelő\nKlán: Muszasi\n\nMegjegyzés: A Hét Lovag régebb óta van jelen a bolygón. Sok rögzített védműve és egy kis mozgó hadereje van. A te mozgó haderőd sokkal nagyobb. Meg kell semmisítened az ellenség ökoszféráját, hogy megszerezhesd az uralmat a bolygó felett.\n\n"
 		}
 	}
 }

@@ -49,6 +49,7 @@ void Svga_BlitRGBA(uint32_t* srcBuf, uint32_t srcW, uint32_t srcH, uint32_t subX
                    uint32_t finalizeW, uint32_t finalizeH);
 void Svga_BlitFinalize(uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t height);
 void Svga_BackgroundProcess(void);
+bool Svga_RestoreRenderer(bool device_lost);
 int32_t Svga_WarpMouse(int32_t window_x, int32_t window_y);
 void Svga_SetPaletteColor(int32_t index, SDL_Color* color);
 void Svga_SetPalette(SDL_Palette* palette);

@@ -109,12 +109,12 @@ bool Access_SetUnitDestination(int32_t grid_x, int32_t grid_y, int32_t target_gr
         }
     }
 
-    if (unit != nullptr) {
+    if (unit != nullptr && !unit->IsBridgeHeightFixed()) {
         if (unit->GetOrder() == ORDER_AWAIT) {
             if (mode) {
-                UnitsManager_SetNewOrderInt(&*unit, ORDER_MOVE, ORDER_STATE_LOWER);
+                UnitsManager_SetNewOrderInt(&*unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_LOWER);
             } else {
-                UnitsManager_SetNewOrderInt(&*unit, ORDER_MOVE, ORDER_STATE_ELEVATE);
+                UnitsManager_SetNewOrderInt(&*unit, ORDER_REQUEST_PARTNER, ORDER_MOVE, ORDER_STATE_ELEVATE);
             }
         }
 
@@ -138,7 +138,7 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
             uint8_t surface_type = Access_GetModifiedSurfaceType(grid_x, grid_y);
 
             if ((surface_type & SURFACE_TYPE_WATER) && (unit_flags & MOBILE_LAND_UNIT) && unit_type != SURVEYOR) {
-                result = 4 + 8;
+                result = Access_LandUnitWaterCost;
             }
 
             const auto units = Hash_MapHash[Point(grid_x, grid_y)];
@@ -171,7 +171,7 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
                                     }
                                 }
 
-                                if ((unit_flags & STATIONARY) && unit_type != CNCT_4W &&
+                                if ((unit_flags & STATIONARY) && !Access_IsBuiltOverObstacles(unit_type) &&
                                     (((*it).GetUnitType() == BRIDGE) ||
                                      ((*it).GetUnitType() >= LRGRUBLE && (*it).GetUnitType() <= SMLCONES) ||
                                      (*it).GetUnitType() == LANDMINE || (*it).GetUnitType() == SEAMINE)) {
@@ -194,13 +194,15 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
                                         } break;
 
                                         case BRIDGE: {
+                                            const bool is_height_binding = (flags & AccessModifier_MovesUnderBridge) ||
+                                                                           (*it).IsBridgeHeightFixed();
+
                                             result = 4;
 
                                             if (unit_flags & MOBILE_LAND_UNIT) {
                                                 result = 2;
 
-                                                if ((*it).IsBridgeElevated() &&
-                                                    (flags & AccessModifier_MovesUnderBridge)) {
+                                                if ((*it).IsBridgeElevated() && is_height_binding) {
                                                     surface_type = SURFACE_TYPE_WATER;
 
                                                 } else {
@@ -208,8 +210,7 @@ uint32_t Access_IsAccessible(ResourceID unit_type, uint16_t team, int32_t grid_x
                                                 }
 
                                             } else {
-                                                if (!(*it).IsBridgeElevated() &&
-                                                    (flags & AccessModifier_MovesUnderBridge)) {
+                                                if (!(*it).IsBridgeElevated() && is_height_binding) {
                                                     surface_type = SURFACE_TYPE_LAND;
 
                                                 } else {
@@ -500,7 +501,7 @@ bool Access_FindReachableSpot(ResourceID unit_type, UnitInfo* unit, int16_t* gri
 uint32_t Access_GetAttackTargetGroup(UnitInfo* unit) {
     uint32_t result{TARGET_CLASS_NONE};
 
-    if (unit->GetBaseValues()->GetAttribute(ATTRIB_ATTACK) == 0 || unit->GetOrder() == ORDER_DISABLE) {
+    if (unit->GetBaseValues()->GetAttribute(ATTRIB_ATTACK) == 0 || unit->IsDisabled()) {
         result = TARGET_CLASS_NONE;
 
     } else {
@@ -892,7 +893,7 @@ void Access_HaltOnEnemySight(UnitInfo* unit) {
 }
 
 void Access_UpdateMapStatus(UnitInfo* unit, bool mode) {
-    if (unit->GetOrder() != ORDER_DISABLE) {
+    if (!unit->IsDisabled()) {
         if ((unit->GetUnitType() == SURVEYOR || unit->GetUnitType() == MINELAYR || unit->GetUnitType() == SEAMNLYR ||
              unit->GetUnitType() == COMMANDO) &&
             mode) {
@@ -921,7 +922,7 @@ void Access_UpdateMapStatus(UnitInfo* unit, bool mode) {
                 int32_t scan = unit->GetBaseValues()->GetAttribute(ATTRIB_SCAN);
                 Rect zone;
 
-                if (unit->GetOrder() == ORDER_DISABLE) {
+                if (unit->IsDisabled()) {
                     scan = 0;
                 }
 
@@ -1033,6 +1034,8 @@ void Access_UpdateMinimapFogOfWar(uint16_t team, bool all_visible, bool ignore_t
     }
 }
 
+/* Counts what the living buildings of the complex hold and produce.
+ */
 void Access_UpdateResourcesTotal(Complex* complex) {
     Cargo inventory;
 
@@ -1044,7 +1047,7 @@ void Access_UpdateResourcesTotal(Complex* complex) {
 
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == complex) {
+        if ((*it).GetComplex() == complex && UnitsManager_IsLiving(it->Get())) {
             inventory = Cargo_GetNetProduction(it->Get(), false);
             inventory += Cargo_GetInventory(it->Get());
 
@@ -1411,9 +1414,9 @@ void Access_RenewAttackOrders(SmartList<UnitInfo>& units, uint16_t team) {
             }
 
         } else {
-            if ((*it).HasMoveOrder() && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER) {
+            if ((*it).HasMoveOrder() && (*it).GetOrderState() == ORDER_STATE_EXECUTING_ORDER && !(*it).IsDisabled()) {
                 if ((*it).team == team && (*it).speed > 0 && (*it).engine == 2) {
-                    UnitsManager_SetNewOrder(it->Get(), (*it).GetOrder(), ORDER_STATE_INIT);
+                    UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, (*it).GetOrder(), ORDER_STATE_INIT);
                 }
             }
         }
@@ -1459,55 +1462,41 @@ void Access_GroupAttackOrder(UnitInfo* unit, bool mode) {
         for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
             friendly = it->Get();
 
-            if ((mode || (friendly->group_speed - 1) != 0) &&
+            if ((mode || (friendly->group_speed - 1) != 0) && !friendly->IsDisabled() &&
                 (friendly->GetOrder() == ORDER_MOVE || friendly->GetOrder() == ORDER_MOVE_TO_ATTACK ||
                  friendly->GetOrder() == ORDER_AWAIT)) {
                 if (unit->GetOrder() == ORDER_MOVE_TO_ATTACK) {
                     if (friendly->GetBaseValues()->GetAttribute(ATTRIB_ATTACK) &&
                         Access_IsValidAttackTarget(friendly, enemy)) {
                         friendly->group_speed = 0;
-                        friendly->move_to_grid_x = unit->move_to_grid_x;
-                        friendly->move_to_grid_y = unit->move_to_grid_y;
-                        friendly->SetEnemy(enemy);
 
                         SDL_assert(friendly->GetBaseValues()->GetAttribute(ATTRIB_SPEED) > 0);
 
-                        UnitsManager_SetNewOrder(friendly, ORDER_MOVE_TO_ATTACK, ORDER_STATE_NEW_ORDER);
+                        UnitsManager_SetNewOrder(
+                            friendly, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_ATTACK, ORDER_STATE_NEW_ORDER,
+                            {.enemy = enemy, .move_to = Point(unit->move_to_grid_x, unit->move_to_grid_y)});
                         Paths_RequestPath(friendly, AccessModifier_SameClassBlocks);
                     }
 
                 } else {
-                    friendly->move_to_grid_x = friendly->attack_site.x - unit->attack_site.x + unit->move_to_grid_x;
-                    friendly->move_to_grid_y = friendly->attack_site.y - unit->attack_site.y + unit->move_to_grid_y;
+                    Point destination(friendly->attack_site.x - unit->attack_site.x + unit->move_to_grid_x,
+                                      friendly->attack_site.y - unit->attack_site.y + unit->move_to_grid_y);
 
-                    if (friendly->move_to_grid_x < 0) {
-                        friendly->move_to_grid_x = 0;
+                    destination.x = std::clamp<int32_t>(destination.x, 0, ResourceManager_MapSize.x - 1);
+                    destination.y = std::clamp<int32_t>(destination.y, 0, ResourceManager_MapSize.y - 1);
 
-                    } else if (friendly->move_to_grid_x >= ResourceManager_MapSize.x) {
-                        friendly->move_to_grid_x = ResourceManager_MapSize.x - 1;
-                    }
-
-                    if (friendly->move_to_grid_y < 0) {
-                        friendly->move_to_grid_y = 0;
-
-                    } else if (friendly->move_to_grid_y >= ResourceManager_MapSize.y) {
-                        friendly->move_to_grid_y = ResourceManager_MapSize.y - 1;
-                    }
-
-                    if (friendly->grid_x != friendly->move_to_grid_x || friendly->grid_y != friendly->move_to_grid_y) {
+                    if (friendly->grid_x != destination.x || friendly->grid_y != destination.y) {
                         friendly->path = nullptr;
 
-                        if (friendly->GetOrder() == ORDER_MOVE_TO_ATTACK) {
-                            friendly->SetOrder(ORDER_AWAIT);
-                            friendly->SetOrderState(ORDER_STATE_EXECUTING_ORDER);
-                        }
+                        // the move takes the place of a chase, and asks for its path once it is the friendly's order
+                        UnitsManager_SetNewOrder(friendly, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_NEW_ORDER,
+                                                 {.enemy = nullptr, .move_to = destination});
 
                         if (friendly->flags & MOBILE_AIR_UNIT) {
-                            UnitsManager_SetNewOrder(friendly, ORDER_MOVE, ORDER_STATE_NEW_ORDER);
                             UnitsManager_PendingAirGroupLeader = friendly;
 
-                        } else if (Paths_RequestPath(friendly, AccessModifier_EnemySameClassBlocks)) {
-                            UnitsManager_SetNewOrder(friendly, ORDER_MOVE, ORDER_STATE_NEW_ORDER);
+                        } else {
+                            Paths_RequestPath(friendly, AccessModifier_EnemySameClassBlocks);
                         }
                     }
                 }
@@ -1608,7 +1597,7 @@ bool Access_IsValidNextUnit(UnitInfo* unit) {
     int16_t grid_y = unit->grid_y;
     bool result;
 
-    if (unit->GetOrder() == ORDER_SENTRY || unit->GetOrder() == ORDER_IDLE || unit->GetOrder() == ORDER_DISABLE ||
+    if (unit->IsOnSentry() || unit->GetOrder() == ORDER_IDLE || unit->IsDisabled() ||
         unit->GetOrder() == ORDER_EXPLODE || unit->GetOrderState() == ORDER_STATE_DESTROY ||
         unit->GetOrderState() == ORDER_STATE_READY_TO_EXECUTE_ORDER ||
         (unit->GetOrder() == ORDER_BUILD && unit->GetOrderState() != ORDER_STATE_UNIT_READY)) {
@@ -1854,7 +1843,9 @@ void Access_DestroyUtilities(int32_t grid_x, int32_t grid_y, bool remove_slabs, 
     }
 }
 
-void Access_DestroyGroundCovers(UnitInfo* unit) {
+/* Destroys the roads, landing pads, water platforms and bridges in the cells of a destroyed unit.
+ */
+void Access_DestroySurfaces(UnitInfo* unit) {
     const int16_t unit_grid_x = unit->grid_x;
     const int16_t unit_grid_y = unit->grid_y;
     Point positions[4];
@@ -1880,7 +1871,7 @@ void Access_DestroyGroundCovers(UnitInfo* unit) {
         if (units) {
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-                // an exploding ground cover is cleared by its own explosion
+                // a road, landing pad, water platform or bridge that explodes is cleared by its own explosion
                 if (unit != it->Get() && (*it).GetOrderState() != ORDER_STATE_DESTROY) {
                     switch ((*it).GetUnitType()) {
                         case ROAD:
@@ -1925,7 +1916,7 @@ void Access_FindUnitsOnInvalidTerrain(int32_t grid_x, int32_t grid_y, const Unit
                 continue;
             }
 
-            // Skip terrain-modifying ground cover units (but not mines)
+            // Skip the roads, bridges, water platforms and landing pads that units stand on (but not mines)
             const ResourceID unit_type = unit->GetUnitType();
             if (unit_type == ROAD || unit_type == BRIDGE || unit_type == WTRPLTFM || unit_type == LANDPAD) {
                 continue;
@@ -2228,6 +2219,12 @@ bool Access_IsValidAttackTarget(UnitInfo* attacker, UnitInfo* target) {
 }
 
 UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y, bool mode) {
+    return Access_GetAttackTarget(unit, unit->team, grid_x, grid_y, mode);
+}
+
+/* The enemy of the team on the cell that the unit's shot hits.
+ */
+UnitInfo* Access_GetAttackTarget(UnitInfo* unit, uint16_t team, int32_t grid_x, int32_t grid_y, bool mode) {
     UnitInfo* result{nullptr};
     bool normal_unit{false};
 
@@ -2237,7 +2234,7 @@ UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y,
         if (units) {
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-                if ((*it).team == unit->team) {
+                if ((*it).team == team) {
                     if (!((*it).flags & MISSILE_UNIT)) {
                         normal_unit = true;
                     }
@@ -2246,10 +2243,10 @@ UnitInfo* Access_GetAttackTarget(UnitInfo* unit, int32_t grid_x, int32_t grid_y,
                            (*it).GetOrderState() != ORDER_STATE_DESTROY && (*it).GetOrder() != ORDER_IDLE &&
                            Access_IsValidAttackTarget(unit, it->Get(), Point(grid_x, grid_y))) {
                     if (mode) {
-                        (*it).SpotByTeam(unit->team);
+                        (*it).SpotByTeam(team);
                     }
 
-                    if ((*it).IsVisibleToTeam(unit->team)) {
+                    if ((*it).IsVisibleToTeam(team)) {
                         result = it->Get();
                         break;
                     }
@@ -2282,7 +2279,7 @@ UnitInfo* Access_GetEnemyMineOnSentry(uint16_t team, int32_t grid_x, int32_t gri
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
                 if (((*it).GetUnitType() == LANDMINE || (*it).GetUnitType() == SEAMINE) && (*it).team != team &&
-                    (*it).GetOrder() == ORDER_SENTRY) {
+                    (*it).IsOnSentry()) {
                     unit = it->Get();
                     break;
                 }
@@ -2305,7 +2302,7 @@ void Access_TriggerEnemyMine(uint16_t team, int32_t grid_x, int32_t grid_y) {
     }
 }
 
-UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, int32_t grid_x, int32_t grid_y) {
+UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, uint16_t team, int32_t grid_x, int32_t grid_y) {
     UnitInfo* result;
 
     result = nullptr;
@@ -2316,7 +2313,7 @@ UnitInfo* Access_GetAttackTarget2(UnitInfo* unit, int32_t grid_x, int32_t grid_y
         if (units) {
             // the end node must be cached in case Hash_MapHash.Remove() deletes the list
             for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-                if ((*it).team != unit->team && !(*it).IsVisibleToTeam(unit->team) && (*it).GetOrder() != ORDER_IDLE &&
+                if ((*it).team != team && !(*it).IsVisibleToTeam(team) && (*it).GetOrder() != ORDER_IDLE &&
                     Access_IsValidAttackTarget(unit, it->Get())) {
                     result = it->Get();
                     break;
@@ -2421,8 +2418,7 @@ void Access_MultiSelect(UnitInfo* unit, Rect* bounds) {
             (unit->flags & (MOBILE_AIR_UNIT | MOBILE_SEA_UNIT | MOBILE_LAND_UNIT)) &&
             unit->GetOrderState() == ORDER_STATE_EXECUTING_ORDER && unit->grid_x >= selection.ulx &&
             unit->grid_x <= selection.lrx && unit->grid_y >= selection.uly && unit->grid_y <= selection.lry &&
-            !(unit->GetOrder() == ORDER_DISABLE ||
-              (unit->GetOrder() == ORDER_IDLE && unit->GetPriorOrder() == ORDER_DISABLE))) {
+            !unit->IsDisabled()) {
             parent = unit;
             unit->ClearUnitList();
             unit->AllocateUnitList();
@@ -2446,8 +2442,7 @@ void Access_MultiSelect(UnitInfo* unit, Rect* bounds) {
             if (unit2 &&
                 (unit2->GetOrderState() == ORDER_STATE_EXECUTING_ORDER ||
                  unit2->GetOrderState() == ORDER_STATE_READY_TO_EXECUTE_ORDER) &&
-                !(unit2->GetOrder() == ORDER_DISABLE ||
-                  (unit2->GetOrder() == ORDER_IDLE && unit2->GetPriorOrder() == ORDER_DISABLE))) {
+                !unit2->IsDisabled()) {
                 unit2->ClearUnitList();
 
                 if (!parent) {
@@ -2501,14 +2496,7 @@ void Access_ProcessGroupAirPath(UnitInfo* unit) {
 bool Access_AreTaskEventsPending() {
     for (int32_t i = std::size(Access_UnitsLists) - 1; i >= 0; --i) {
         for (auto it = Access_UnitsLists[i]->Begin(), it_end = Access_UnitsLists[i]->End(); it != it_end; ++it) {
-            if ((*it).GetOrder() == ORDER_FIRE || (*it).GetOrder() == ORDER_EXPLODE ||
-                (*it).GetOrder() == ORDER_ACTIVATE || (*it).GetOrder() == ORDER_AWAIT_TAPE_POSITIONING ||
-                (*it).GetOrder() == ORDER_AWAIT_DISABLE_UNIT || (*it).GetOrder() == ORDER_AWAIT_STEAL_UNIT ||
-                (*it).GetOrder() == ORDER_AWAIT_SCALING || (*it).GetOrderState() == ORDER_STATE_DESTROY ||
-                ((*it).GetOrder() == ORDER_MOVE && (*it).GetOrderState() != ORDER_STATE_EXECUTING_ORDER) ||
-                ((*it).GetOrder() == ORDER_MOVE_TO_UNIT && (*it).GetOrderState() != ORDER_STATE_EXECUTING_ORDER) ||
-                ((*it).GetOrder() == ORDER_MOVE_TO_ATTACK && (*it).GetOrderState() != ORDER_STATE_EXECUTING_ORDER) ||
-                (*it).GetOrderState() == ORDER_STATE_INIT) {
+            if ((*it).IsBlockingEndTurn()) {
                 if ((*it).GetOrderState() == ORDER_STATE_NEW_ORDER && (*it).team == GameManager_PlayerTeam &&
                     !ResourceManager_GetPathsManager().HasRequest(it->Get())) {
                     if ((*it).path != nullptr) {
@@ -2598,6 +2586,9 @@ bool Access_ProcessNewGroupOrder(UnitInfo* unit) {
     return result;
 }
 
+/* The units of the group take their places in its formation where they stand. A move or a chase ends with the
+ * player's stop, which a unit on its way takes at its next cell, and the other orders stay.
+ */
 void Access_UpdateMultiSelection(UnitInfo* unit) {
     SmartList<UnitInfo>* units;
 
@@ -2605,12 +2596,12 @@ void Access_UpdateMultiSelection(UnitInfo* unit) {
     units = unit->GetUnitList();
 
     for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
-        (*it).SetOrder(ORDER_AWAIT);
-        (*it).move_to_grid_x = (*it).grid_x;
-        (*it).move_to_grid_y = (*it).grid_y;
+        if ((*it).HasMoveOrder()) {
+            UnitsManager_SetNewOrder(it->Get(), ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_CLEAR_PATH);
+        }
+
         (*it).attack_site.x = (*it).grid_x;
         (*it).attack_site.y = (*it).grid_y;
-        (*it).path = nullptr;
 
         if (Remote_IsNetworkGame) {
             Remote_SendNetPacket_38(it->Get());

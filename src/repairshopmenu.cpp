@@ -59,6 +59,7 @@ static void RepairShopMenu_OnClick_DownArrow(ButtonID bid, intptr_t value);
 static void RepairShopMenu_OnClick_Help(ButtonID bid, intptr_t value);
 
 static void RepairShopMenu_ProcessOrders(UnitInfo* unit, uint8_t order, bool process_tick);
+static bool RepairShopMenu_IsShopUsable(const UnitInfo* shop);
 
 class RepairShopMenu;
 
@@ -641,7 +642,8 @@ void RepairShopMenu::Run() {
 
         GameManager_ProcessState(false);
 
-        if (GameManager_RequestMenuExit || key == GNW_KB_KEY_ESCAPE || key == GNW_KB_KEY_KP_ENTER) {
+        if (GameManager_RequestMenuExit || !RepairShopMenu_IsShopUsable(&*repairshop) || key == GNW_KB_KEY_ESCAPE ||
+            key == GNW_KB_KEY_KP_ENTER) {
             RepairShopMenu_OnClick_Done(0, reinterpret_cast<intptr_t>(this));
         }
     }
@@ -650,7 +652,7 @@ void RepairShopMenu::Run() {
 bool RepairShopMenu::IsReloadViable(UnitInfo* target_unit) {
     bool result;
 
-    if (target_unit->ammo < target_unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO)) {
+    if (UnitsManager_IsValidPartner(&*repairshop, target_unit, ORDER_RELOAD)) {
         Cargo materials;
         Cargo capacity;
 
@@ -668,7 +670,7 @@ bool RepairShopMenu::IsReloadViable(UnitInfo* target_unit) {
 bool RepairShopMenu::IsRepairViable(UnitInfo* target_unit) {
     bool result;
 
-    if (target_unit->hits < target_unit->GetBaseValues()->GetAttribute(ATTRIB_HITS)) {
+    if (UnitsManager_IsValidPartner(&*repairshop, target_unit, ORDER_REPAIR)) {
         Cargo materials;
         Cargo capacity;
 
@@ -684,7 +686,8 @@ bool RepairShopMenu::IsRepairViable(UnitInfo* target_unit) {
 }
 
 bool RepairShopMenu::IsUpgradeViable(UnitInfo* target_unit) {
-    if ((target_unit->flags & REGENERATING_UNIT) || !target_unit->HasUpgradeableAttributes()) {
+    if ((target_unit->flags & REGENERATING_UNIT) ||
+        !UnitsManager_IsValidPartner(&*repairshop, target_unit, ORDER_UPGRADE)) {
         return false;
     }
 
@@ -696,9 +699,7 @@ bool RepairShopMenu::IsUpgradeViable(UnitInfo* target_unit) {
     return materials.raw >= target_unit->GetUpgradeCost();
 }
 
-bool RepairShopMenu::IsActivateViable(UnitInfo* target_unit) {
-    return (!(target_unit->flags & MOBILE_AIR_UNIT) || target_unit->speed > 0);
-}
+bool RepairShopMenu::IsActivateViable(UnitInfo* target_unit) { return UnitsManager_IsReadyToLeave(target_unit); }
 
 void RepairShopMenu::Activate(UnitInfo* target_unit) {
     Deinit();
@@ -706,8 +707,8 @@ void RepairShopMenu::Activate(UnitInfo* target_unit) {
     if (repairshop->GetUnitType() == AIRTRANS) {
         if (Access_IsAccessible(target_unit->GetUnitType(), target_unit->team, repairshop->grid_x, repairshop->grid_y,
                                 AccessModifier_SameClassBlocks)) {
-            repairshop->SetParent(target_unit);
-            UnitsManager_SetNewOrder(&*repairshop, ORDER_UNLOAD, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_UNLOAD, ORDER_STATE_INIT,
+                                     {.parent = target_unit});
             GameManager_EnableMainMenu(&*repairshop);
 
         } else {
@@ -734,8 +735,8 @@ void RepairShopMenu::Activate(UnitInfo* target_unit) {
 
 void RepairShopMenu::Reload(UnitInfo* target_unit) {
     if (IsReloadViable(target_unit)) {
-        repairshop->SetParent(target_unit);
-        UnitsManager_SetNewOrder(&*repairshop, ORDER_RELOAD, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT,
+                                 {.parent = target_unit});
 
         if (Remote_IsNetworkGame) {
             RepairShopMenu_ProcessOrders(&*repairshop, ORDER_RELOAD, false);
@@ -748,8 +749,8 @@ void RepairShopMenu::Reload(UnitInfo* target_unit) {
 
 void RepairShopMenu::Repair(UnitInfo* target_unit) {
     if (IsRepairViable(target_unit)) {
-        repairshop->SetParent(target_unit);
-        UnitsManager_SetNewOrder(&*repairshop, ORDER_REPAIR, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT,
+                                 {.parent = target_unit});
 
         if (Remote_IsNetworkGame) {
             RepairShopMenu_ProcessOrders(&*repairshop, ORDER_REPAIR, false);
@@ -762,8 +763,8 @@ void RepairShopMenu::Repair(UnitInfo* target_unit) {
 
 void RepairShopMenu::Upgrade(UnitInfo* target_unit) {
     if (IsUpgradeViable(target_unit)) {
-        repairshop->SetParent(target_unit);
-        UnitsManager_SetNewOrder(&*repairshop, ORDER_UPGRADE, ORDER_STATE_INIT);
+        UnitsManager_SetNewOrder(&*repairshop, ORDER_REQUEST_COMMAND, ORDER_UPGRADE, ORDER_STATE_INIT,
+                                 {.parent = target_unit});
 
         if (Remote_IsNetworkGame) {
             RepairShopMenu_ProcessOrders(&*repairshop, ORDER_UPGRADE, false);
@@ -781,7 +782,7 @@ void RepairShopSlot_OnClick_Activate(ButtonID bid, intptr_t value) {
 
     slot = reinterpret_cast<RepairShopSlot*>(value);
 
-    if (slot->client != nullptr) {
+    if (slot->client != nullptr && slot->menu->IsActivateViable(&*slot->client)) {
         slot->menu->Activate(&*slot->client);
     }
 }
@@ -850,13 +851,15 @@ void RepairShopMenu_OnClick_ActivateAll(ButtonID bid, intptr_t value) {
     }
 
     for (auto it = shop->units.Begin(), it_end = shop->units.End(); it != it_end; ++it) {
-        units.PushBack(*it);
+        if (shop->IsActivateViable(it->Get())) {
+            units.PushBack(*it);
+        }
     }
 
     shop->Deinit();
 
-    for (int32_t i = 0; i < 8 && units.GetCount() > 0; i += 2) {
-        for (int32_t j = 0; j < limit && units.GetCount() > 0; ++j) {
+    for (int32_t i = 0; i < 8 && units.GetCount() > 0 && RepairShopMenu_IsShopUsable(&*unit); i += 2) {
+        for (int32_t j = 0; j < limit && units.GetCount() > 0 && RepairShopMenu_IsShopUsable(&*unit); ++j) {
             point += DIRECTION_OFFSETS[i];
 
             if (Access_IsInsideBounds(&bounds, &point)) {
@@ -868,17 +871,14 @@ void RepairShopMenu_OnClick_ActivateAll(ButtonID bid, intptr_t value) {
                 }
 
                 if (it != it_end) {
-                    unit->SetParent(it->Get());
-                    unit->move_to_grid_x = point.x;
-                    unit->move_to_grid_y = point.y;
-
-                    UnitsManager_SetNewOrder(&*unit, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER);
+                    UnitsManager_SetNewOrder(&*unit, ORDER_REQUEST_COMMAND, ORDER_ACTIVATE, ORDER_STATE_EXECUTING_ORDER,
+                                             {.parent = it->Get(), .move_to = point});
 
                     if (Remote_IsNetworkGame) {
                         RepairShopMenu_ProcessOrders(&*unit, ORDER_ACTIVATE, true);
 
                     } else {
-                        while (unit->GetOrder() == ORDER_ACTIVATE) {
+                        while (unit->GetOrder() == ORDER_ACTIVATE && !unit->IsHeldByDisable()) {
                             UnitsManager_ProcessOrders();
                             GameManager_ProcessState(true);
                         }
@@ -1011,8 +1011,16 @@ void RepairShopMenu_OnClick_Help(ButtonID bid, intptr_t value) {
     }
 }
 
+/* Whether the shop still serves the player, which it does not once it is disabled or changes teams.
+ */
+bool RepairShopMenu_IsShopUsable(const UnitInfo* shop) {
+    return !shop->IsDisabled() && shop->team == GameManager_PlayerTeam;
+}
+
+/* Runs the game until the shop has carried out the order, or until a disable holds it.
+ */
 void RepairShopMenu_ProcessOrders(UnitInfo* unit, uint8_t order, bool process_tick) {
-    while (unit->GetOrder() == order) {
+    while (unit->GetOrder() == order && !unit->IsHeldByDisable()) {
         GameManager_ProcessState(process_tick);
     }
 

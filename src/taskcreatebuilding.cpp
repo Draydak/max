@@ -21,11 +21,13 @@
 
 #include "taskcreatebuilding.hpp"
 
+#include <algorithm>
 #include <format>
 
 #include "access.hpp"
 #include "accessmap.hpp"
 #include "ai.hpp"
+#include "aiattack.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "builder.hpp"
@@ -50,7 +52,7 @@
 enum {
     CREATE_BUILDING_STATE_INITIALIZING,
     CREATE_BUILDING_STATE_WAITING_FOR_PLATFORM,
-    CREATE_BUILDING_STATE_REMOVING_MINE,
+    CREATE_BUILDING_STATE_WAITING_FOR_REMOVAL,
     CREATE_BUILDING_STATE_GETTING_BUILDER,
     CREATE_BUILDING_STATE_GETTING_MATERIALS,
     CREATE_BUILDING_STATE_EVALUTING_SITE,
@@ -73,11 +75,12 @@ TaskCreateBuilding::TaskCreateBuilding(Task* task, uint16_t priority_, ResourceI
     : TaskCreate(task, priority_, unit_type_) {
     site = site_;
     manager = manager_;
+    builder_type = Builder_GetBuilderType(m_team, unit_type);
     needs_water_platforms = false;
-    boardwalk = false;
-    rubble_wait_site = Point(-1, -1);
-    rubble_wait_turn = 0;
-    move_blocked_turn = -1;
+    needs_bridges = false;
+    clearing_wait_site = Point(-1, -1);
+    clearing_wait_turn = 0;
+    site_lost_turn = -1;
     op_state = CREATE_BUILDING_STATE_INITIALIZING;
 
     AILOG(log, "Task Create Building: {}", WriteStatusLog());
@@ -90,15 +93,19 @@ TaskCreateBuilding::TaskCreateBuilding(UnitInfo* unit_, TaskManageBuildings* man
     if (unit_->GetOrderState() == ORDER_STATE_UNIT_READY) {
         op_state = CREATE_BUILDING_STATE_MOVING_OFF_SITE;
 
+        // a constructor that came back from a failed way off stands in another cell of the site
+        site = Point(unit_->GetParent()->grid_x, unit_->GetParent()->grid_y);
+
     } else {
         op_state = CREATE_BUILDING_STATE_BUILDING;
     }
 
+    builder_type = Builder_GetBuilderType(m_team, unit_type);
     needs_water_platforms = false;
-    boardwalk = false;
-    rubble_wait_site = Point(-1, -1);
-    rubble_wait_turn = 0;
-    move_blocked_turn = -1;
+    needs_bridges = false;
+    clearing_wait_site = Point(-1, -1);
+    clearing_wait_turn = 0;
+    site_lost_turn = -1;
     manager = manager_;
 }
 
@@ -120,8 +127,6 @@ int32_t TaskCreateBuilding::EstimateBuildTime() {
 void TaskCreateBuilding::RequestBuilder() {
     AILOG(log, "Task Create Building: Request Builder");
 
-    const auto builder_type = Builder_GetBuilderType(m_team, unit_type);
-
     op_state = CREATE_BUILDING_STATE_GETTING_BUILDER;
 
     if (builder_type != INVALID_ID) {
@@ -139,12 +144,10 @@ void TaskCreateBuilding::RequestBuilder() {
 void TaskCreateBuilding::AbandonSite() {
     if (GameManager_PlayMode != PLAY_MODE_UNKNOWN) {
         if (GameManager_IsActiveTurn(builder->team)) {
-            builder->move_to_grid_x = builder->grid_x;
-            builder->move_to_grid_y = builder->grid_y;
-
             op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
 
-            UnitsManager_SetNewOrder(&*builder, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL);
+            UnitsManager_SetNewOrder(&*builder, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_BUILD_CANCEL,
+                                     {.move_to = Point(builder->grid_x, builder->grid_y)});
         }
     }
 }
@@ -154,10 +157,9 @@ bool TaskCreateBuilding::BuildRoad() {
 
     if (builder->GetUnitType() == ENGINEER && Task_IsReadyToTakeOrders(&*builder) && builder->speed == 0 &&
         (builder->grid_x != site.x || builder->grid_y != site.y)) {
-        if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= MASTER || builder->storage >= 26) {
+        if (builder->storage >= 26) {
             if (GameManager_IsActiveTurn(m_team)) {
-                if (builder->storage >= 2 &&
-                    UnitsManager_IsBuildSiteAccessible(&*builder, ROAD, builder->grid_x, builder->grid_y,
+                if (UnitsManager_IsBuildSiteAccessible(&*builder, ROAD, builder->grid_x, builder->grid_y,
                                                        AccessModifier_SameClassBlocks)) {
                     SmartObjectArray<ResourceID> build_list = builder->GetBuildList();
                     ResourceID unit_type_ = ROAD;
@@ -167,16 +169,13 @@ bool TaskCreateBuilding::BuildRoad() {
 
                     builder->SetBuildRate(1);
 
-                    builder->move_to_grid_x = builder->grid_x;
-                    builder->move_to_grid_y = builder->grid_y;
-
                     builder->path = nullptr;
 
                     if (Remote_IsNetworkGame) {
                         Remote_SendNetPacket_38(&*builder);
                     }
 
-                    builder->BuildOrder();
+                    builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(builder->grid_x, builder->grid_y)});
 
                     result = true;
 
@@ -211,10 +210,13 @@ void TaskCreateBuilding::ClearSite() {
     AiPlayer_Teams[m_team].ClearZone(&*zone);
 }
 
+/* Starts the build on the site. The team's mines and the rubble there are removed before the site is judged, so that
+ * what came after the planning does not end the order.
+ */
 void TaskCreateBuilding::BeginBuilding() {
     SmartObjectArray<ResourceID> build_list = builder->GetBuildList();
 
-    if (!tasks.GetCount()) {
+    if (!GetSitePreparation()) {
         const bool is_site_cleared = op_state == CREATE_BUILDING_STATE_CLEARING_SITE;
 
         AILOG(log, "Task Create Building: Begin Building");
@@ -223,37 +225,32 @@ void TaskCreateBuilding::BeginBuilding() {
 
         if (Task_EstimateTurnsTillMissionEnd() >=
             UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], unit_type)->GetAttribute(ATTRIB_TURNS)) {
-            if (Access_IsAccessible(unit_type, m_team, site.x, site.y, AccessModifier_EnemySameClassBlocks)) {
-                if (IsWantedByParent()) {
-                    if (builder->GetTask() == this) {
-                        if (!RequestWaterPlatform()) {
-                            if (!RequestMineRemoval()) {
-                                if (!RequestRubbleRemoval()) {
+            if (IsWantedByParent()) {
+                if (builder->GetTask() == this) {
+                    if (!RequestMineRemoval()) {
+                        if (!RequestRubbleRemoval()) {
+                            if (Access_IsAccessible(unit_type, m_team, site.x, site.y,
+                                                    AccessModifier_EnemySameClassBlocks)) {
+                                if (!RequestWaterPlatform()) {
                                     if (!Ai_IsDangerousLocation(&*builder, site, CAUTION_LEVEL_AVOID_NEXT_TURNS_FIRE)) {
                                         if (CheckMaterials()) {
                                             if (GameManager_IsActiveTurn(m_team)) {
                                                 if (UnitsManager_IsBuildSiteAccessible(
                                                         &*builder, unit_type, site.x, site.y,
                                                         AccessModifier_SameClassBlocks)) {
+                                                    int32_t build_rate = TaskManager.GetBuildRate(*this, *builder);
+
+                                                    if (unit_type == MININGST &&
+                                                        ResourceManager_GetSettings()->GetNumericValue("opponent") >=
+                                                            OPPONENT_TYPE_AVERAGE) {
+                                                        build_rate = std::max(build_rate, 2);
+                                                    }
+
                                                     build_list.Clear();
 
                                                     build_list.PushBack(&unit_type);
 
-                                                    if (ResourceManager_GetSettings()->GetNumericValue("opponent") >=
-                                                            OPPONENT_TYPE_AVERAGE &&
-                                                        (unit_type == MININGST ||
-                                                         ((builder->storage >=
-                                                           builder->GetBaseValues()->GetAttribute(ATTRIB_STORAGE) -
-                                                               2) &&
-                                                          !TaskManager_NeedToReserveRawMaterials(m_team)))) {
-                                                        builder->SetBuildRate(2);
-
-                                                    } else {
-                                                        builder->SetBuildRate(1);
-                                                    }
-
-                                                    builder->move_to_grid_x = site.x;
-                                                    builder->move_to_grid_y = site.y;
+                                                    builder->SetBuildRate(build_rate);
 
                                                     builder->path = nullptr;
 
@@ -261,7 +258,7 @@ void TaskCreateBuilding::BeginBuilding() {
                                                         Remote_SendNetPacket_38(&*builder);
                                                     }
 
-                                                    builder->BuildOrder();
+                                                    builder->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = site});
 
                                                     RemindTurnStart(true);
 
@@ -295,31 +292,31 @@ void TaskCreateBuilding::BeginBuilding() {
                                     }
 
                                 } else {
-                                    AILOG_LOG(log, "Location has rubble.");
+                                    AILOG_LOG(log, "Location needs a water platform.");
                                 }
 
                             } else {
-                                AILOG_LOG(log, "Location has a minefield.");
+                                AILOG_LOG(log, "Site blocked.");
+
+                                Abort();
                             }
 
                         } else {
-                            AILOG_LOG(log, "Location needs a water platform.");
+                            AILOG_LOG(log, "Location has rubble.");
                         }
 
                     } else {
-                        AILOG_LOG(log, "Builder currently under another tasks's control.");
-
-                        op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
+                        AILOG_LOG(log, "Location has a minefield.");
                     }
 
                 } else {
-                    AILOG_LOG(log, "Parent doesn't need units.");
+                    AILOG_LOG(log, "Builder currently under another tasks's control.");
 
-                    Abort();
+                    op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
                 }
 
             } else {
-                AILOG_LOG(log, "Site blocked.");
+                AILOG_LOG(log, "Parent doesn't need units.");
 
                 Abort();
             }
@@ -350,6 +347,12 @@ void TaskCreateBuilding::Abort() {
 
     m_parent = nullptr;
     manager = nullptr;
+
+    // no unit keeps an aborted task, which has no unit type any more
+    if (building) {
+        building->RemoveTask(this);
+    }
+
     building = nullptr;
 
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
@@ -411,10 +414,34 @@ void TaskCreateBuilding::Finish() {
     TaskManager.RemoveTask(*this);
 }
 
-bool TaskCreateBuilding::RequestMineRemoval() {
-    bool result;
+/* Keeps the builder for a turn when rubble or a mine on the site cannot be cleared now. After a turn of waiting the
+ * task looks for another site, and the search leaves such rubble and mines out.
+ */
+void TaskCreateBuilding::WaitForClearing(const UnitInfo& obstacle) {
+    if (clearing_wait_site != site) {
+        clearing_wait_site = site;
+        clearing_wait_turn = GameManager_TurnCounter;
+    }
 
-    if (!tasks.GetCount()) {
+    const bool is_wait_over = GameManager_TurnCounter > clearing_wait_turn;
+
+    AILOG(log, "{} at [{},{}] {}.", ResourceManager_GetUnit(obstacle.GetUnitType()).GetSingularName().data(),
+          obstacle.grid_x + 1, obstacle.grid_y + 1,
+          is_wait_over ? "still cannot be cleared, looking for another site"
+                       : "cannot be cleared now, waiting for the next turn");
+
+    op_state = is_wait_over ? CREATE_BUILDING_STATE_SITE_BLOCKED : CREATE_BUILDING_STATE_WAITING_FOR_SITE;
+}
+
+/* Asks for the removal of the team's mines on the site, unless the type is built over them. True while the site waits
+ * for the removal or for a mine that cannot be lifted now.
+ */
+bool TaskCreateBuilding::RequestMineRemoval() {
+    bool result = false;
+
+    if (!GetSitePreparation() && !Access_IsBuiltOverObstacles(unit_type)) {
+        std::vector<UnitInfo*> mines;
+        UnitInfo* blocked_mine = nullptr;
         Rect bounds;
 
         GetBounds(&bounds);
@@ -436,25 +463,43 @@ bool TaskCreateBuilding::RequestMineRemoval() {
                 }
 
                 if (unit) {
-                    SmartPointer<Task> remove_mines_task(new (std::nothrow) TaskRemoveMines(this, unit.Get()));
+                    mines.push_back(unit.Get());
 
-                    tasks.PushBack(*remove_mines_task);
-                    TaskManager.AppendTask(*remove_mines_task);
+                    if (AiPlayer_Teams[m_team].IsClearingBlocked(Point(x, y))) {
+                        blocked_mine = unit.Get();
+                    }
                 }
             }
         }
 
-        return tasks.GetCount() > 0;
+        result = !mines.empty();
 
-    } else {
-        result = false;
+        if (blocked_mine) {
+            WaitForClearing(*blocked_mine);
+
+        } else if (result) {
+            for (UnitInfo* const mine : mines) {
+                SmartPointer<Task> remove_mines_task(new (std::nothrow) TaskRemoveMines(this, mine));
+
+                tasks.PushBack(*remove_mines_task);
+                TaskManager.AppendTask(*remove_mines_task);
+            }
+
+            op_state = CREATE_BUILDING_STATE_WAITING_FOR_REMOVAL;
+
+            ReleaseBuilder();
+        }
     }
 
     return result;
 }
 
+/* Asks for the removal of the rubble on the site, unless the type is built over it. Rubble has one task that clears
+ * it: the site takes over the one of the scavenging and waits for the one of another site. True while the site waits
+ * for the removal or for rubble that cannot be cleared now.
+ */
 bool TaskCreateBuilding::RequestRubbleRemoval() {
-    if (!tasks.GetCount()) {
+    if (!GetSitePreparation() && !Access_IsBuiltOverObstacles(unit_type)) {
         Rect bounds;
 
         GetBounds(&bounds);
@@ -475,37 +520,42 @@ bool TaskCreateBuilding::RequestRubbleRemoval() {
                 }
 
                 if (unit) {
+                    SmartPointer<Task> remove_rubble_task(TaskRemoveRubble::FindTask(*unit, m_team));
                     SmartPointer<UnitInfo> bulldozer(new (std::nothrow) UnitInfo(BULLDOZR, m_team, UnitInfo::NO_ID));
 
-                    // a bulldozer gives up at once on rubble it cannot clear now, and the request would only repeat
-                    if (!TaskRemoveRubble::IsClearable(*bulldozer, *unit)) {
-                        if (rubble_wait_site != site) {
-                            rubble_wait_site = site;
-                            rubble_wait_turn = GameManager_TurnCounter;
-                        }
+                    if (remove_rubble_task && remove_rubble_task->GetParent() &&
+                        remove_rubble_task->GetParent()->GetType() == TaskType_TaskScavenge) {
+                        AILOG(log, "Rubble at [{},{}] is being scavenged, waiting for that.", x + 1, y + 1);
 
-                        // after a turn of waiting the site search leaves such rubble out
-                        if (GameManager_TurnCounter > rubble_wait_turn) {
-                            AILOG(log, "Rubble at [{},{}] still cannot be cleared, looking for another site.", x + 1,
-                                  y + 1);
+                        remove_rubble_task->SetParent(this);
+                        remove_rubble_task->SetPriority(TASK_PRIORITY_REMOVE_RUBBLE);
 
-                            op_state = CREATE_BUILDING_STATE_SITE_BLOCKED;
+                    } else if (remove_rubble_task) {
+                        AILOG(log, "Rubble at [{},{}] is being cleared for another site, waiting for the next turn.",
+                              x + 1, y + 1);
 
-                        } else {
-                            AILOG(log, "Rubble at [{},{}] cannot be cleared now, waiting for the next turn.", x + 1,
-                                  y + 1);
+                        op_state = CREATE_BUILDING_STATE_WAITING_FOR_SITE;
 
-                            op_state = CREATE_BUILDING_STATE_WAITING_FOR_SITE;
-                        }
+                        return true;
+
+                    } else if (TaskRemoveRubble::IsClearable(*bulldozer, *unit)) {
+                        remove_rubble_task =
+                            new (std::nothrow) TaskRemoveRubble(this, unit.Get(), TASK_PRIORITY_REMOVE_RUBBLE);
+
+                        TaskManager.AppendTask(*remove_rubble_task);
+
+                    } else {
+                        // a bulldozer gives up at once on rubble it cannot clear now, and the request would only repeat
+                        WaitForClearing(*unit);
 
                         return true;
                     }
 
-                    SmartPointer<Task> remove_rubble_task(
-                        new (std::nothrow) TaskRemoveRubble(this, unit.Get(), TASK_PRIORITY_REMOVE_RUBBLE));
-
                     tasks.PushBack(*remove_rubble_task);
-                    TaskManager.AppendTask(*remove_rubble_task);
+
+                    op_state = CREATE_BUILDING_STATE_WAITING_FOR_REMOVAL;
+
+                    ReleaseBuilder();
 
                     return true;
                 }
@@ -531,8 +581,8 @@ std::string TaskCreateBuilding::WriteStatusLog() const {
                 result += ": waiting for platform";
             } break;
 
-            case CREATE_BUILDING_STATE_REMOVING_MINE: {
-                result += ": removing mines";
+            case CREATE_BUILDING_STATE_WAITING_FOR_REMOVAL: {
+                result += ": waiting for mine or rubble removal";
             } break;
 
             case CREATE_BUILDING_STATE_GETTING_BUILDER: {
@@ -581,7 +631,7 @@ std::string TaskCreateBuilding::WriteStatusLog() const {
         }
 
         if (builder && builder->GetBuildRate() > 1) {
-            result += " at x2 rate";
+            result += std::format(" at x{} rate", builder->GetBuildRate());
         }
 
         return result;
@@ -613,30 +663,19 @@ uint8_t TaskCreateBuilding::GetType() const { return TaskType_TaskCreateBuilding
 
 bool TaskCreateBuilding::IsNeeded() { return op_state < CREATE_BUILDING_STATE_BUILDING && IsWantedByParent(); }
 
-// a boardwalk stays wanted after its building is begun or finished, until the building is given up or moves away;
-// other tasks are wanted while their parent needs them
+// a turret is urgent while a threat reaches what it would cover, any other building only for an urgent parent
+bool TaskCreateBuilding::IsUrgent() { return AiAttack_IsTurretUrgent(unit_type, m_team, site) || Task::IsUrgent(); }
+
+// a bridge of the building manager's own is a boardwalk, wanted while a building beside it gets boardwalks; other tasks
+// are wanted while their parent needs them
 bool TaskCreateBuilding::IsWantedByParent() {
     bool result;
 
     if (!m_parent) {
         result = true;
 
-    } else if (boardwalk) {
-        TaskCreateBuilding* building_task = dynamic_cast<TaskCreateBuilding*>(m_parent.Get());
-
-        if (building_task->unit_type != INVALID_ID) {
-            Rect bounds;
-            Rect ring;
-
-            building_task->GetBounds(&bounds);
-
-            rect_init(&ring, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1);
-
-            result = Access_IsInsideBounds(&ring, &site);
-
-        } else {
-            result = false;
-        }
+    } else if (unit_type == BRIDGE && m_parent.Get() == manager.Get()) {
+        result = manager->IsBoardwalkWanted(site);
 
     } else {
         result = m_parent->IsNeeded();
@@ -650,8 +689,13 @@ void TaskCreateBuilding::AddUnit(UnitInfo& unit) {
         AILOG(log, "Build {} at [{},{}]: Add {}", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
               site.x + 1, site.y + 1, ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data());
 
-        if (unit.GetUnitType() == unit_type && unit.grid_x == site.x && unit.grid_y == site.y &&
-            unit.GetOrder() != ORDER_IDLE) {
+        const bool is_building = unit.GetUnitType() == unit_type && unit.grid_x == site.x && unit.grid_y == site.y;
+
+        if (is_building && unit.GetOrder() == ORDER_IDLE) {
+            // the finished building waits until its builder leaves the site
+            building = unit;
+
+        } else if (is_building) {
             SmartPointer<Task> create_building_task(this);
 
             op_state = CREATE_BUILDING_STATE_FINISHED;
@@ -681,7 +725,7 @@ void TaskCreateBuilding::AddUnit(UnitInfo& unit) {
                 TaskCreateBuilding* create_building = dynamic_cast<TaskCreateBuilding*>(m_parent.Get());
 
                 if (create_building->op_state == CREATE_BUILDING_STATE_WAITING_FOR_PLATFORM &&
-                    Builder_GetBuilderType(m_team, create_building->GetUnitType()) == builder->GetUnitType()) {
+                    !create_building->GetSitePreparation() && create_building->builder_type == builder->GetUnitType()) {
                     SmartPointer<UnitInfo> backup(builder);
 
                     backup->RemoveTasks();
@@ -698,7 +742,7 @@ void TaskCreateBuilding::AddUnit(UnitInfo& unit) {
 
             Finish();
 
-        } else if (unit.GetUnitType() == Builder_GetBuilderType(m_team, unit_type)) {
+        } else if (unit.GetUnitType() == builder_type) {
             if (!builder) {
                 if (op_state < CREATE_BUILDING_STATE_BUILDING) {
                     op_state = CREATE_BUILDING_STATE_GETTING_MATERIALS;
@@ -744,7 +788,20 @@ void TaskCreateBuilding::BeginTurn() {
     if (op_state < CREATE_BUILDING_STATE_BUILDING && !IsWantedByParent()) {
         Abort();
 
+    } else if (op_state < CREATE_BUILDING_STATE_BUILDING && !builder && !GetSitePreparation() && IsSiteTaken()) {
+        AILOG(log, "Create {} at [{},{}]: the site is taken.",
+              ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1);
+
+        Abort();
+
+    } else if (op_state < CREATE_BUILDING_STATE_BUILDING && !builder && IsSiteLost()) {
+        GiveUpSite();
+
     } else {
+        if (op_state < CREATE_BUILDING_STATE_BUILDING && needs_bridges) {
+            needs_bridges = !BuildBridges();
+        }
+
         EndTurn();
     }
 }
@@ -762,7 +819,7 @@ void TaskCreateBuilding::EndTurn() {
             } break;
 
             case CREATE_BUILDING_STATE_SITE_BLOCKED: {
-                if (IsProcessingNeeded() && move_blocked_turn != GameManager_TurnCounter) {
+                if (IsProcessingNeeded() && site_lost_turn != GameManager_TurnCounter) {
                     AILOG(log, "Task Create {} at [{},{}]: site blocked",
                           ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1);
 
@@ -808,21 +865,31 @@ void TaskCreateBuilding::EndTurn() {
         }
 
     } else if (unit_type != INVALID_ID && op_state != CREATE_BUILDING_STATE_GETTING_BUILDER &&
-               op_state < CREATE_BUILDING_STATE_BUILDING && !tasks.GetCount()) {
-        RequestBuilder();
+               op_state < CREATE_BUILDING_STATE_BUILDING && !GetSitePreparation()) {
+        if (IsBuilderRequestReady()) {
+            RequestBuilder();
+        }
 
-    } else if (op_state == CREATE_BUILDING_STATE_BUILDING) {
-        // the construction is lost with its builder
+    } else if (IsConstructionLost()) {
         Abort();
     }
+}
+
+/* Whether the construction is lost with its builder. A finished building stands without it, and the task waits until
+ * a builder that was disabled or stolen has left the site.
+ */
+bool TaskCreateBuilding::IsConstructionLost() {
+    return !builder &&
+           (op_state == CREATE_BUILDING_STATE_BUILDING || op_state == CREATE_BUILDING_STATE_MOVING_OFF_SITE) &&
+           (!building || building->hits == 0);
 }
 
 // without a builder the end turn only asks for one, unless it is already getting one, or ends a lost construction
 bool TaskCreateBuilding::IsEndTurnNeeded() {
     return builder ||
            (unit_type != INVALID_ID && op_state != CREATE_BUILDING_STATE_GETTING_BUILDER &&
-            op_state < CREATE_BUILDING_STATE_BUILDING && !tasks.GetCount()) ||
-           op_state == CREATE_BUILDING_STATE_BUILDING;
+            op_state < CREATE_BUILDING_STATE_BUILDING && !GetSitePreparation() && IsBuilderRequestReady()) ||
+           IsConstructionLost();
 }
 
 bool TaskCreateBuilding::ExchangeOperator(UnitInfo& unit_) {
@@ -830,7 +897,8 @@ bool TaskCreateBuilding::ExchangeOperator(UnitInfo& unit_) {
 
     if (builder && builder->GetUnitType() == unit_.GetUnitType()) {
         if (op_state < CREATE_BUILDING_STATE_BUILDING) {
-            if (Access_GetSquaredDistance(&*builder, site) > Access_GetSquaredDistance(&unit_, site)) {
+            if (Access_GetSquaredDistance(&*builder, site) > Access_GetSquaredDistance(&unit_, site) &&
+                IsBuilderTaken(unit_)) {
                 AILOG(log, "Task Create Building: Exchange unit.");
 
                 TaskManager.ClearUnitTasksAndRemindAvailable(&*builder);
@@ -894,21 +962,8 @@ bool TaskCreateBuilding::Execute(UnitInfo& unit) {
                             }
 
                         } else {
-                            int32_t minimum_distance;
+                            const int32_t minimum_distance = GetSitePreparation() ? 8 : 0;
                             Point line_distance;
-
-                            if (tasks.GetCount()) {
-                                // do we wait for rubble removal even though we want to build a connector?
-                                if (tasks[0].GetType() == TaskType_TaskRemoveRubble && unit_type == CNCT_4W) {
-                                    minimum_distance = 0;
-
-                                } else {
-                                    minimum_distance = 8;
-                                }
-
-                            } else {
-                                minimum_distance = 0;
-                            }
 
                             op_state = CREATE_BUILDING_STATE_MOVING_TO_SITE;
 
@@ -1056,7 +1111,10 @@ void TaskCreateBuilding::FindBuildSite() {
 
             if (manager->ChangeSite(this, new_site)) {
                 if (unit_type != INVALID_ID) {
-                    site = new_site;
+                    if (site != new_site) {
+                        site = new_site;
+                        site_lost_turn = -1;
+                    }
 
                     AILOG_LOG(log, "New site for {} is [{}, {}].",
                               ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1);
@@ -1099,7 +1157,7 @@ void TaskCreateBuilding::FindBuildSite() {
 bool TaskCreateBuilding::RequestWaterPlatform() {
     bool result;
 
-    if (!tasks.GetCount() && TaskCreateBuilding_DetermineMapSurfaceRequirements(unit_type, site) == 2) {
+    if (!GetSitePreparation() && TaskCreateBuilding_DetermineMapSurfaceRequirements(unit_type, site) == 2) {
         Rect bounds;
         Point position;
 
@@ -1113,14 +1171,13 @@ bool TaskCreateBuilding::RequestWaterPlatform() {
 
         if (builder) {
             op_state = CREATE_BUILDING_STATE_WAITING_FOR_PLATFORM;
-            builder->RemoveTasks();
+
+            ReleaseBuilder();
         }
 
         if (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) {
             BuildBridges();
         }
-
-        BuildBoardwalks();
 
         for (position.x = bounds.ulx; position.x < bounds.lrx; ++position.x) {
             for (position.y = bounds.uly; position.y < bounds.lry; ++position.y) {
@@ -1139,8 +1196,6 @@ bool TaskCreateBuilding::RequestWaterPlatform() {
         result = true;
 
     } else {
-        BuildBoardwalks();
-
         result = false;
     }
 
@@ -1210,84 +1265,188 @@ void TaskCreateBuilding::MoveFinishedCallback(Task* task, UnitInfo* unit, char r
         Task_RemindMoveFinished(unit);
 
     } else if (result == TASKMOVE_RESULT_BLOCKED && search_task->unit_type != INVALID_ID) {
-        AILOG(log, "Create {} at [{},{}]: no path to the site, waiting for the next turn.",
+        const bool is_lost_again = search_task->site_lost_turn == GameManager_TurnCounter - 1;
+
+        AILOG(log, "Create {} at [{},{}]: no path to the site{}.",
               ResourceManager_GetUnit(search_task->unit_type).GetSingularName().data(), search_task->site.x + 1,
-              search_task->site.y + 1);
+              search_task->site.y + 1, is_lost_again ? " again" : ", waiting for the next turn");
 
         search_task->op_state = CREATE_BUILDING_STATE_SITE_BLOCKED;
-        search_task->move_blocked_turn = GameManager_TurnCounter;
+        search_task->site_lost_turn = GameManager_TurnCounter;
 
         for (auto it = search_task->tasks.Begin(), it_end = search_task->tasks.End(); it != it_end; ++it) {
             (*it).RemoveSelf();
         }
 
         search_task->tasks.Clear();
-    }
-}
 
-void TaskCreateBuilding::BuildBoardwalks() {
-    if (unit_type != WTRPLTFM && unit_type != BRIDGE && unit_type != CNCT_4W && unit_type != SHIPYARD &&
-        unit_type != DOCK && (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING)) {
-        Point position;
-        const World* world = ResourceManager_GetActiveWorld();
-        AccessMap map(world);
-        Rect bounds;
-        int32_t range_limit;
+        if (search_task->builder == unit && unit->GetTask() == search_task) {
+            search_task->ReleaseBuilder();
+        }
 
-        AILOG(log, "Create boardwalks around unit.");
-
-        MarkBridgeAreas(map);
-
-        PopulateMap(map);
-
-        GetBounds(&bounds);
-
-        position.x = bounds.ulx - 1;
-        position.y = bounds.lry;
-
-        range_limit = bounds.lrx - bounds.ulx;
-
-        for (int32_t direction = 0; direction < 8; direction += 2) {
-            for (int32_t range = 0; range < range_limit; ++range) {
-                position += DIRECTION_OFFSETS[direction];
-
-                if (position.x >= 0 && position.x < ResourceManager_MapSize.x && position.y >= 0 &&
-                    position.y < ResourceManager_MapSize.y) {
-                    if (map(position.x, position.y) == 1) {
-                        AILOG_LOG(log, "Create boardwalk at [{},{}].", position.x + 1, position.y + 1);
-
-                        SmartPointer<TaskCreateBuilding> create_building_task = new (std::nothrow)
-                            TaskCreateBuilding(this, TASK_PRIORITY_BRIDGE_BASE | TASK_PRIORITY_OFFSET_HALF_TIER, BRIDGE,
-                                               position, &*manager);
-
-                        create_building_task->boardwalk = true;
-
-                        if (manager) {
-                            manager->AddCreateOrder(&*create_building_task);
-
-                        } else {
-                            AILOG_LOG(log, "No building manager!");
-
-                            TaskManager.AppendTask(*create_building_task);
-                        }
-                    }
-                }
-            }
-
-            position += DIRECTION_OFFSETS[direction];
+        if (is_lost_again) {
+            search_task->GiveUpSite();
         }
     }
 }
 
-void TaskCreateBuilding::BuildBridges() {
+/* Whether the task without a builder may ask for one: not in a turn in which the builders did not get to the site, and
+ * for a site that can no longer change only while they get there.
+ */
+bool TaskCreateBuilding::IsBuilderRequestReady() {
+    return site_lost_turn != GameManager_TurnCounter && (!HasCommittedToSite() || IsSiteReached());
+}
+
+/* Whether one of the team's builders gets to the site.
+ */
+bool TaskCreateBuilding::IsSiteReached() {
+    return builder_type == INVALID_ID || AiPlayer_Teams[m_team].GetReachMap(builder_type).IsReached(site);
+}
+
+/* Whether no builder gets to a site that the task can no longer change in a second turn in a row, asked at the turn
+ * start.
+ */
+bool TaskCreateBuilding::IsSiteLost() {
+    bool result = false;
+
+    if (HasCommittedToSite() && !IsSiteReached()) {
+        result = site_lost_turn == GameManager_TurnCounter - 1;
+
+        if (!result) {
+            AILOG(log, "Create {} at [{},{}]: out of the builders' reach, waiting for the next turn.",
+                  ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1);
+
+            site_lost_turn = GameManager_TurnCounter;
+        }
+    }
+
+    return result;
+}
+
+/* Ends a task whose site stays out of the builders' reach, whose need plans it again. A building ends with a water
+ * platform that it waits for, and looks for another way to it when a bridge ends.
+ */
+void TaskCreateBuilding::GiveUpSite() {
+    SmartPointer<Task> create_building_task(this);
+    SmartPointer<Task> parent(m_parent);
+    TaskCreateBuilding* const building_task = dynamic_cast<TaskCreateBuilding*>(parent.Get());
+
+    AILOG(log, "Create {} at [{},{}]: the site stays out of the builders' reach.",
+          ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1);
+
+    if (building_task && unit_type == BRIDGE) {
+        building_task->needs_bridges = true;
+    }
+
+    if (building_task && unit_type == WTRPLTFM) {
+        building_task->Abort();
+    }
+
+    // the building's end takes its water platforms along
+    if (op_state != CREATE_BUILDING_STATE_FINISHED) {
+        Abort();
+    }
+}
+
+bool TaskCreateBuilding::IsBuilderTaken(UnitInfo& unit) {
+    return AiPlayer_Teams[m_team].GetReachMap(builder_type).IsReached(unit, site) ||
+           (!HasCommittedToSite() && !IsSiteReached());
+}
+
+/* Whether a stationary unit the team knows keeps builders off a site the task can no longer change, so that the task
+ * waits for nothing.
+ */
+bool TaskCreateBuilding::IsSiteTaken() {
+    bool result = false;
+
+    if (HasCommittedToSite()) {
+        Rect bounds;
+
+        GetBounds(&bounds);
+
+        for (int32_t x = bounds.ulx; x < bounds.lrx && !result; ++x) {
+            for (int32_t y = bounds.uly; y < bounds.lry && !result; ++y) {
+                const auto units = Hash_MapHash[Point(x, y)];
+
+                if (units) {
+                    for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
+                        if (((*it).flags & STATIONARY) &&
+                            ((*it).team == m_team || (*it).IsVisibleToTeam(m_team) || (*it).IsDetectedByTeam(m_team)) &&
+                            Access_IsBlockingStationaryUnit(*it, m_team)) {
+                            result = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Hands the builder back to the task manager while the task waits.
+ */
+void TaskCreateBuilding::ReleaseBuilder() {
+    if (builder) {
+        AILOG(log, "Create {} at [{},{}]: release the builder.",
+              ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1);
+
+        TaskManager.ClearUnitTasksAndRemindAvailable(&*builder);
+    }
+}
+
+/* Gives the task and its pending requests for a builder the priority, as a request keeps the priority it was made with,
+ * and its water platforms the priority half a tier ahead, as they were planned with.
+ */
+void TaskCreateBuilding::Prioritize(uint16_t priority) {
+    SetPriority(priority);
+
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetType() == TaskType_TaskObtainUnits && (*it).GetParent() == this) {
+            (*it).SetPriority(priority);
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        TaskCreateBuilding* const create_building_task = dynamic_cast<TaskCreateBuilding*>(it->Get());
+
+        if (create_building_task && create_building_task->GetUnitType() == WTRPLTFM) {
+            create_building_task->Prioritize(priority - TASK_PRIORITY_OFFSET_HALF_TIER);
+        }
+    }
+}
+
+/* The first child task the site waits for: a water platform, a mine removal or a rubble removal. Bridges are not
+ * waited for, the builders cross water.
+ */
+Task* TaskCreateBuilding::GetSitePreparation() {
+    Task* result = nullptr;
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && !result; ++it) {
+        TaskCreateBuilding* create_building_task = dynamic_cast<TaskCreateBuilding*>(it->Get());
+
+        if (!create_building_task || create_building_task->GetUnitType() != BRIDGE) {
+            result = it->Get();
+        }
+    }
+
+    return result;
+}
+
+/* Plans the bridges that join the building to the land beside a mining station, or else to another building. False if
+ * there is no way.
+ */
+bool TaskCreateBuilding::BuildBridges() {
     const World* world = ResourceManager_GetActiveWorld();
     AccessMap map(world);
     bool spot_found;
     Point position;
+    bool result;
 
     AILOG(log, "Building bridges.");
 
-    MarkBridgeAreas(map);
+    MarkBridgeAreas(map, m_team);
 
     spot_found = false;
 
@@ -1316,20 +1475,22 @@ void TaskCreateBuilding::BuildBridges() {
     }
 
     if (spot_found) {
-        PopulateMap(map);
+        PopulateMap(map, m_team);
 
         SmartPointer<Continent> continent(new (std::nothrow) Continent(map, 3, position, 0));
 
-        if (!FindBridgePath(map, 3)) {
-            FindBridgePath(map, 4);
-        }
+        result = FindBridgePath(map, 3) || FindBridgePath(map, 4);
 
     } else {
         AILOG_LOG(log, "No starting point found.");
+
+        result = false;
     }
+
+    return result;
 }
 
-void TaskCreateBuilding::MarkBridgeAreas(AccessMap& map) {
+void TaskCreateBuilding::MarkBridgeAreas(AccessMap& map, uint16_t team) {
     int16_t** damage_potential_map;
 
     AILOG(log, "Marking bridge areas.");
@@ -1370,7 +1531,7 @@ void TaskCreateBuilding::MarkBridgeAreas(AccessMap& map) {
         }
     }
 
-    damage_potential_map = AiPlayer_Teams[m_team].GetDamagePotentialMap(ENGINEER, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
+    damage_potential_map = AiPlayer_Teams[team].GetDamagePotentialMap(ENGINEER, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
 
     for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
         for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
@@ -1381,7 +1542,7 @@ void TaskCreateBuilding::MarkBridgeAreas(AccessMap& map) {
     }
 
     for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
-        if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskCreateBuilding) {
+        if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateBuilding) {
             Rect bounds;
             TaskCreateBuilding* create_building_task = dynamic_cast<TaskCreateBuilding*>(it->Get());
 
@@ -1399,13 +1560,16 @@ void TaskCreateBuilding::MarkBridgeAreas(AccessMap& map) {
     }
 }
 
-void TaskCreateBuilding::PopulateMap(AccessMap& map) {
+void TaskCreateBuilding::PopulateMap(AccessMap& map, uint16_t team) {
+    const ResourceID bridge_builder_type = Builder_GetBuilderType(team, BRIDGE);
+    std::vector<uint8_t> cells(ResourceManager_MapSize.x * ResourceManager_MapSize.y, 1);
+
     for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetUnitType() == BRIDGE && (*it).IsVisibleToTeam(m_team)) {
+        if ((*it).GetUnitType() == BRIDGE && (*it).IsVisibleToTeam(team)) {
             map((*it).grid_x, (*it).grid_y) = 2;
 
-        } else if ((*it).GetUnitType() == WTRPLTFM && (*it).IsVisibleToTeam(m_team) &&
+        } else if ((*it).GetUnitType() == WTRPLTFM && (*it).IsVisibleToTeam(team) &&
                    map((*it).grid_x, (*it).grid_y) == 1) {
             // a water platform is crossed like a bridge and takes no bridge
             map((*it).grid_x, (*it).grid_y) = 2;
@@ -1413,7 +1577,7 @@ void TaskCreateBuilding::PopulateMap(AccessMap& map) {
     }
 
     for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
-        if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskCreateBuilding) {
+        if ((*it).GetTeam() == team && (*it).GetType() == TaskType_TaskCreateBuilding) {
             Rect bounds;
             TaskCreateBuilding* create_building_task = dynamic_cast<TaskCreateBuilding*>(it->Get());
 
@@ -1427,9 +1591,15 @@ void TaskCreateBuilding::PopulateMap(AccessMap& map) {
         }
     }
 
+    if (bridge_builder_type != INVALID_ID) {
+        AiPlayer_Teams[team].GetReachMap(bridge_builder_type).ClearUnreachedCells(cells, nullptr);
+    }
+
     for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
         for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
-            if ((ResourceManager_CargoMap[y * ResourceManager_MapSize.x + x] & 0x1F) >= 8) {
+            const int32_t cell = y * ResourceManager_MapSize.x + x;
+
+            if ((ResourceManager_CargoMap[cell] & 0x1F) >= 8 || !cells[cell]) {
                 if (map(x, y) == 1) {
                     map(x, y) = 0;
                 }

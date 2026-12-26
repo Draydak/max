@@ -41,33 +41,37 @@ TeamUnits::TeamUnits() : gold(0), hash_team_id(0), color_index_table(nullptr) {}
 TeamUnits::~TeamUnits() {}
 
 void TeamUnits::Init() {
+    for (int32_t id = 0; id < UNIT_END; ++id) {
+        SmartPointer<UnitValues> unitvalues(TeamUnits_CreateStockValues(static_cast<ResourceID>(id)));
+
+        SetBaseUnitValues(id, *unitvalues);
+    }
+}
+
+SmartPointer<UnitValues> TeamUnits_CreateStockValues(ResourceID unit_type) {
+    SmartPointer<UnitValues> unitvalues = new (std::nothrow) UnitValues();
     UnitAttributes attribs;
 
-    for (int32_t id = 0; id < UNIT_END; ++id) {
-        SmartPointer<UnitValues> unitvalues = new (std::nothrow) UnitValues();
+    if (ResourceManager_GetUnitAttributes(unit_type, &attribs)) {
+        unitvalues->SetAttribute(ATTRIB_TURNS, attribs.turns_to_build);
+        unitvalues->SetAttribute(ATTRIB_HITS, std::min(attribs.hit_points, static_cast<uint32_t>(UINT16_MAX)));
+        unitvalues->SetAttribute(ATTRIB_ARMOR, attribs.armor_rating);
+        unitvalues->SetAttribute(ATTRIB_ATTACK, attribs.attack_rating);
+        unitvalues->SetAttribute(ATTRIB_MOVE_AND_FIRE, attribs.move_and_fire);
+        unitvalues->SetAttribute(ATTRIB_SPEED, std::min(attribs.movement_points, static_cast<uint32_t>(UINT16_MAX)));
+        unitvalues->SetAttribute(ATTRIB_FUEL, 0uL);
+        unitvalues->SetAttribute(ATTRIB_RANGE, attribs.attack_range);
+        unitvalues->SetAttribute(ATTRIB_ROUNDS, attribs.shots_per_turn);
+        unitvalues->SetAttribute(ATTRIB_SCAN, attribs.scan_range);
+        unitvalues->SetAttribute(ATTRIB_STORAGE, attribs.storage_capacity);
+        unitvalues->SetAttribute(ATTRIB_AMMO, attribs.ammunition);
+        unitvalues->SetAttribute(ATTRIB_ATTACK_RADIUS, attribs.blast_radius);
 
-        if (ResourceManager_GetUnitAttributes(id, &attribs)) {
-            unitvalues->SetAttribute(ATTRIB_TURNS, attribs.turns_to_build);
-            unitvalues->SetAttribute(ATTRIB_HITS, std::min(attribs.hit_points, static_cast<uint32_t>(UINT16_MAX)));
-            unitvalues->SetAttribute(ATTRIB_ARMOR, attribs.armor_rating);
-            unitvalues->SetAttribute(ATTRIB_ATTACK, attribs.attack_rating);
-            unitvalues->SetAttribute(ATTRIB_MOVE_AND_FIRE, attribs.move_and_fire);
-            unitvalues->SetAttribute(ATTRIB_SPEED,
-                                     std::min(attribs.movement_points, static_cast<uint32_t>(UINT16_MAX)));
-            unitvalues->SetAttribute(ATTRIB_FUEL, 0uL);
-            unitvalues->SetAttribute(ATTRIB_RANGE, attribs.attack_range);
-            unitvalues->SetAttribute(ATTRIB_ROUNDS, attribs.shots_per_turn);
-            unitvalues->SetAttribute(ATTRIB_SCAN, attribs.scan_range);
-            unitvalues->SetAttribute(ATTRIB_STORAGE, attribs.storage_capacity);
-            unitvalues->SetAttribute(ATTRIB_AMMO, attribs.ammunition);
-            unitvalues->SetAttribute(ATTRIB_ATTACK_RADIUS, attribs.blast_radius);
-
-            SetBaseUnitValues(id, *unitvalues);
-
-        } else {
-            SDL_assert(0);
-        }
+    } else {
+        SDL_assert(0);
     }
+
+    return unitvalues;
 }
 
 void TeamUnits::FileLoad(SmartFileReader& file) {

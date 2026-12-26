@@ -25,6 +25,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/unitinfogroup.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/registerarray.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/units_manager.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/order_gate.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/teamunits.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/window_manager.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/gamesetup.cpp
@@ -48,6 +49,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/cargo.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/text.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/textedit.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/textwrap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/drawloadbar.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/drawmap.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/assertmenu.cpp
@@ -86,6 +88,7 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/builder.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/message_manager.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/defense_manager.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/combat_force.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/task.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskabstractsearch.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskactivate.cpp
@@ -128,6 +131,8 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/taskretreat.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskscavenge.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasksearchdestination.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/taskstealthmanager.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/taskstealthoperation.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasksupportattack.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasksurvey.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/tasktransport.cpp
@@ -173,6 +178,10 @@ set(LOCAL_GAME_SOURCES
 	${CMAKE_CURRENT_SOURCE_DIR}/circumferencewalker.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/zonewalker.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/threatmodel.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/killzonemap.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/reachmap.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/strikeplanner.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/turnreach.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/terraindistancefield.cpp	
 	${CMAKE_CURRENT_SOURCE_DIR}/pathrequest.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/taskpathrequest.cpp

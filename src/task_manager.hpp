@@ -22,9 +22,13 @@
 #ifndef TASK_MANAGER_HPP
 #define TASK_MANAGER_HPP
 
+#include <vector>
+
 #include "reminders.hpp"
 #include "taskobtainunits.hpp"
 #include "unitinfo.hpp"
+
+class TaskCreate;
 
 /**
  * \class TaskManager
@@ -60,13 +64,19 @@ class TaskManager {
     SmartList<TaskObtainUnits> unit_requests;
     SmartList<Reminder> normal_reminders;
     SmartList<Reminder> priority_reminders;
-    // reminders that wait for the next ExecuteReminders() call
+    // reminders that wait for the next round of unit orders
     SmartList<Reminder> deferred_reminders;
     // units whose reaction check waits until they can act
     SmartList<UnitInfo> units_awaiting_reaction;
     uint32_t reminder_counter;
+    // per team and factory or builder type, the orders served by urgency since the last one served by its wait
+    uint8_t urgent_takes[PLAYER_TEAM_MAX][UNIT_END];
+    // per team, whether the materials did not pay for an order since the team's last turn start
+    bool is_production_limited[PLAYER_TEAM_MAX];
 
     bool IsUnitNeeded(ResourceID unit_type, uint16_t team, uint16_t task_priority);
+    SmartPointer<TaskObtainUnits> SelectRequest(UnitInfo& unit);
+    void UpdatePlan(uint16_t team);
 
 public:
     /**
@@ -136,6 +146,41 @@ public:
      */
     void CreateUnit(ResourceID unit_type, uint16_t team, Point site, Task* task);
 
+    /* Whether the team has a factory of one of the types.
+     */
+    bool HasFactory(uint16_t team, const std::vector<ResourceID>& factory_types);
+
+    /* The orders of the unit type at the priority that the team's materials pay for: the raw materials of the
+     * complexes with a factory that can start them, of the type that builds the unit type unless factory types are
+     * given, or of all its complexes while the team has no such factory, less what the unit orders ranked before hold,
+     * over the price of one at the team's build turns and 1x. Builds of the same priority rank before, and orders of
+     * the same priority that wait do when ties are held. An order holds its cost once it is a build or a free factory
+     * can start it, before that only against orders for the same factories.
+     */
+    int32_t CountPaidOrders(ResourceID unit_type, uint16_t team, uint16_t priority, bool is_tie_held);
+    int32_t CountPaidOrders(ResourceID unit_type, const std::vector<ResourceID>& factory_types, uint16_t team,
+                            uint16_t priority, bool is_tie_held);
+
+    /* Whether the materials pay for one more order of the unit type at the priority. While the team has no factory
+     * that can start it, only one order waits, which asks for the factory. When the materials do not pay, the
+     * production of the team is limited until its next turn start.
+     */
+    bool IsOrderPaid(ResourceID unit_type, uint16_t team, uint16_t priority);
+    bool IsOrderPaid(ResourceID unit_type, const std::vector<ResourceID>& factory_types, uint16_t team,
+                     uint16_t priority);
+
+    /* Whether the materials of the team did not pay for an order since its last turn start.
+     */
+    bool IsProductionLimited(uint16_t team) const;
+
+    /* The rate at which the factory or builder of a computer team starts the order's build. From an average opponent on
+     * an urgent order gets the fastest rate at which the materials pay for the whole build, and a master or tougher one
+     * builds any other order as fast as its type allows when they pay for that. Everything else builds at 1x. The
+     * materials are what the factory's complex holds beyond the reserve for the team's other orders. A builder needs
+     * the whole build in its own store, and for an order that is not urgent in the team's complexes as well.
+     */
+    int32_t GetBuildRate(TaskCreate& order, UnitInfo& builder);
+
     /**
      * \brief Adds a task to the active task list.
      *
@@ -155,9 +200,14 @@ public:
      */
     void AppendReminder(Reminder* reminder, bool priority = false);
 
-    /* Schedules a reminder for the next ExecuteReminders() call, for a task that waits for units to move.
+    /* Schedules a reminder for after the next round of unit orders, for a task that waits for units to move.
      */
     void AppendDeferredReminder(Reminder* reminder);
+
+    /* Queues the reminders that waited for a round of unit orders. An open window runs reminders but no unit
+     * orders, so they wait until it closes.
+     */
+    void ReleaseDeferredReminders();
 
     /**
      * \brief Executes pending task callbacks (reminders) in priority order.

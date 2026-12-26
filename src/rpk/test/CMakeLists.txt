@@ -25,6 +25,7 @@ add_subdirectory("${RPK_GTEST_SOURCE_DIR}" googletest EXCLUDE_FROM_ALL)
 
 add_executable(rpk_tests
 	rpk_encoding_test.cpp
+	rpk_icudata_test.cpp
 	rpk_lua_test.cpp
 	rpk_meta_test.cpp
 	rpk_pack_test.cpp

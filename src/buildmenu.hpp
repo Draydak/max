@@ -28,4 +28,10 @@ bool BuildMenu_Menu(UnitInfo* unit);
 int32_t BuildMenu_GetTurnsToBuild(ResourceID unit_type, uint16_t team);
 int32_t BuildMenu_GetMaxPossibleBuildRate(ResourceID unit_type, int32_t build_time, int32_t storage);
 
+/* The raw materials that a builder of the type spends on a build of the turns at the rate, as the rate drops for the
+ * last turns, and the turns that the build takes.
+ */
+int32_t BuildMenu_GetBuildCost(ResourceID builder_type, int32_t build_time, int32_t build_rate, int32_t storage,
+                               int32_t* turns_to_build);
+
 #endif /* BUILDMENU_HPP */

@@ -58,7 +58,7 @@ bool PathRequest::TryUseCachedPath() { return false; }
 
 void PathRequest::Cancel() {
     if (client->hits && client->HasMoveOrder() && client->GetOrderState() == ORDER_STATE_NEW_ORDER) {
-        UnitsManager_SetNewOrder(&*client, client->GetOrder(), ORDER_STATE_PATH_REQUEST_CANCEL);
+        UnitsManager_SetNewOrder(&*client, ORDER_REQUEST_STEP, client->GetOrder(), ORDER_STATE_PATH_REQUEST_CANCEL);
     }
 
     Access_ProcessNewGroupOrder(&*client);
@@ -181,7 +181,8 @@ void PathRequest::Finish(GroundPath* path) {
 
                 if (Access_GetSquaredDistance(&*client, Point(client->move_to_grid_x, client->move_to_grid_y)) <=
                     range) {
-                    UnitsManager_SetNewOrder(&*client, ORDER_MOVE_TO_ATTACK, ORDER_STATE_EXECUTING_ORDER);
+                    UnitsManager_SetNewOrder(&*client, ORDER_REQUEST_STEP, ORDER_MOVE_TO_ATTACK,
+                                             ORDER_STATE_EXECUTING_ORDER);
                     client->RefreshScreen();
                     Access_ProcessNewGroupOrder(&*client);
 

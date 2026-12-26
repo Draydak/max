@@ -22,14 +22,26 @@
 #ifndef TASKPLACEMINES_HPP
 #define TASKPLACEMINES_HPP
 
+#include <vector>
+
 #include "task.hpp"
 
 class TaskPlaceMines : public Task {
+    struct LayerSite {
+        uint32_t unit_id;
+        Point site;
+    };
+
     SmartList<UnitInfo> units;
+    std::vector<LayerSite> layer_sites;
     uint16_t mine_layer_count;
     uint16_t sea_mine_layer_count;
 
     static void MoveFinishedCallback(Task* task, UnitInfo* unit, char result);
+    void MoveFinished(UnitInfo& unit, char result);
+    void SetSite(UnitInfo& unit, Point site);
+    bool TakeSite(UnitInfo& unit, Point& site);
+    bool FindSite(UnitInfo& unit, uint8_t** info_map, Point& site);
 
 public:
     TaskPlaceMines(uint16_t team);

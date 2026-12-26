@@ -36,6 +36,7 @@
 #include "taskattack.hpp"
 #include "taskfrontalattack.hpp"
 #include "taskmove.hpp"
+#include "taskstealthoperation.hpp"
 #include "tasktransport.hpp"
 #include "taskwaittoattack.hpp"
 #include "transportermap.hpp"
@@ -43,15 +44,22 @@
 #include "units_manager.hpp"
 #include "zonewalker.hpp"
 
+/* The least chance at which an infiltrator without experience disables a target, the step for each point of
+ * experience, and the highest chance there is.
+ */
+static constexpr int32_t AiAttack_MinimumStealthChance{75};
+static constexpr int32_t AiAttack_StealthChanceStep{5};
+static constexpr int32_t AiAttack_HighestStealthChance{90};
+
 int32_t AiAttack_GetTargetValue(UnitInfo* unit) {
     int32_t result;
 
     int32_t attack_range = unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE);
-    int32_t turns_to_build = unit->GetBaseValues()->GetAttribute(ATTRIB_TURNS);
+    int32_t turns_to_build = Ai_GetDefinitionTurns(unit->GetUnitType());
 
     if (turns_to_build > 4) {
         if (attack_range >= 10 || unit->GetUnitType() == COMMANDO || unit->GetUnitType() == SUBMARNE ||
-            unit->GetBaseValues()->GetAttribute(ATTRIB_TURNS) < 8) {
+            turns_to_build < 8) {
             result = attack_range;
 
         } else {
@@ -336,17 +344,95 @@ bool AiAttack_IsWithinReach(const SpottedUnit& target, uint16_t team) {
     return result;
 }
 
+bool AiAttack_IsTurretUrgent(ResourceID turret_type, uint16_t team, Point site) {
+    const int32_t range =
+        UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[team], turret_type)->GetAttribute(ATTRIB_RANGE);
+    SmartList<SpottedUnit>& records = AiPlayer_Teams[team].GetSpottedUnits();
+    std::vector<UnitInfo*> buildings;
+    bool result = false;
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == team && Access_GetSquaredDistance(it->Get(), site) <= range * range) {
+            buildings.push_back(it->Get());
+        }
+    }
+
+    for (auto it = records.Begin(), it_end = records.End(); it != it_end && !result; ++it) {
+        if ((*it).GetUnitTeam() != PLAYER_TEAM_ALIEN &&
+            Access_IsValidAttackTargetType(turret_type, (*it).GetUnitType())) {
+            const Point position = (*it).GetLastPosition();
+            const int32_t reach = AiAttack_GetReach((*it).GetValues());
+
+            for (size_t i = 0; i < buildings.size() && !result; ++i) {
+                result = Access_GetSquaredDistance(buildings[i], position) <= reach * reach;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Whether a unit of the type and team finds the unit: a unit that is not stealthy, one that the team has found, and one
+ * whose stealth the type detects.
+ */
+static bool AiAttack_IsFoundBy(UnitInfo& unit, ResourceID unit_type, uint16_t team) {
+    return !unit.IsStealthy() || unit.IsDetectedByTeam(team) ||
+           (Access_IsStealthSeaDetector(unit_type) && UnitsManager_IsUnitUnderWater(&unit)) ||
+           (Access_IsStealthLandDetector(unit_type) && unit.GetUnitType() == COMMANDO);
+}
+
+int32_t AiAttack_GetDanger(const SpottedUnit& target, uint16_t team) {
+    SmartList<UnitInfo>* const lists[] = {&UnitsManager_MobileLandSeaUnits, &UnitsManager_MobileAirUnits,
+                                          &UnitsManager_StationaryUnits};
+    UnitValues* const values = target.GetValues();
+    const ResourceID target_type = target.GetUnitType();
+    const uint16_t target_team = target.GetUnitTeam();
+    int32_t result = 0;
+
+    if (target_team != PLAYER_TEAM_ALIEN && values->GetAttribute(ATTRIB_ATTACK) > 0) {
+        const uint32_t flags = target.GetUnitFlags();
+        const uint32_t attack_flags = (flags & MOBILE_AIR_UNIT) ? (flags | HOVERING) : flags;
+        const int32_t reach = values->GetAttribute(ATTRIB_SPEED) + values->GetAttribute(ATTRIB_RANGE);
+        const int32_t rounds = values->GetAttribute(ATTRIB_ROUNDS);
+        const Point position = target.GetLastPosition();
+
+        for (auto units : lists) {
+            for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
+                UnitInfo& unit = *it;
+
+                if (unit.team == team && unit.hits > 0 && unit.GetOrder() != ORDER_IDLE &&
+                    Access_GetSquaredDistance(&unit, position) <= reach * reach &&
+                    Access_IsValidAttackTarget(target_type, attack_flags, unit.GetUnitType(), unit.flags,
+                                               Point(unit.grid_x, unit.grid_y)) &&
+                    AiAttack_IsFoundBy(unit, target_type, target_team)) {
+                    const int32_t damage =
+                        UnitsManager_GetAttackDamage(target_type, values, unit.GetUnitType(), unit.GetBaseValues(), 0);
+
+                    result += std::min(rounds * damage, static_cast<int32_t>(unit.hits));
+                }
+            }
+        }
+    }
+
+    return result;
+}
+
 bool AiAttack_IsValidSabotageTarget(UnitInfo* unit, const SpottedUnit& target) {
     const uint32_t target_flags = target.GetUnitFlags();
     bool result;
 
     // as for a player, an infiltrator sabotages only what it could target, which leaves submarines out
-    if (unit->GetUnitType() == COMMANDO && (target_flags & ELECTRONIC_UNIT) && !(target_flags & HOVERING) &&
-        (!target.IsDisabled() || !(target_flags & STATIONARY)) && AiAttack_IsValidAttackTarget(unit, target)) {
+    if (unit->GetUnitType() != COMMANDO || !(target_flags & ELECTRONIC_UNIT) || (target_flags & HOVERING) ||
+        !AiAttack_IsValidAttackTarget(unit, target)) {
+        result = false;
+
+    } else if (!target.IsDisabled()) {
         result = true;
 
     } else {
-        result = false;
+        // only a steal is left against a disabled unit, and what the unit holds shows while the team sees it
+        result = target.IsVisible() ? target.GetVisibleUnit()->IsStealable() : !(target_flags & STATIONARY);
     }
 
     return result;
@@ -383,17 +469,13 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
                 return false;
             }
 
-            attacker->move_to_grid_x = target->grid_x;
-            attacker->move_to_grid_y = target->grid_y;
+            const Point target_cell(target->grid_x, target->grid_y);
 
             if (attacker->shots > 0 || attacker->GetUnitType() != COMMANDO) {
                 if (attacker->GetUnitType() == COMMANDO && attack_range == 1) {
                     UnitOrderType order;
 
-                    if (target->GetOrder() == ORDER_DISABLE ||
-                        (!(target->flags & STATIONARY) &&
-                         UnitsManager_GetStealthChancePercentage(attacker, target, ORDER_AWAIT_STEAL_UNIT) >=
-                             ResourceManager_GetSettings()->GetNumericValue("max_percent"))) {
+                    if (target->IsDisabled()) {
                         order = ORDER_AWAIT_STEAL_UNIT;
 
                     } else {
@@ -409,10 +491,10 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
                     if (UnitsManager_IsValidStealthTarget(attacker, target, order)) {
                         Ai_SetReactionState(AI_REACTION_STATE_ANIMATIONS_ACTIVE);
 
-                        attacker->SetParent(target);
                         attacker->stealth_dice_roll = Randomizer_Generate(101);
 
-                        UnitsManager_SetNewOrder(attacker, order, ORDER_STATE_INIT);
+                        UnitsManager_SetNewOrder(attacker, ORDER_REQUEST_COMMAND, order, ORDER_STATE_INIT,
+                                                 {.parent = target, .move_to = target_cell});
 
                         result = true;
 
@@ -425,9 +507,8 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
                         Ai_SetReactionState(AI_REACTION_STATE_ANIMATIONS_ACTIVE);
                     }
 
-                    attacker->SetEnemy(target);
-
-                    UnitsManager_SetNewOrder(attacker, ORDER_MOVE_TO_ATTACK, ORDER_STATE_EXECUTING_ORDER);
+                    UnitsManager_SetNewOrder(attacker, ORDER_REQUEST_COMMAND, ORDER_MOVE_TO_ATTACK,
+                                             ORDER_STATE_EXECUTING_ORDER, {.enemy = target, .move_to = target_cell});
 
                     result = true;
                 }
@@ -444,14 +525,47 @@ bool AiAttack_ProcessAttack(UnitInfo* attacker, const SpottedUnit& spotted_unit)
     return result;
 }
 
+int32_t AiAttack_GetStealthChance(UnitInfo* attacker, const SpottedUnit& target, int32_t order) {
+    int32_t result;
+
+    if (target.IsVisible()) {
+        result = UnitsManager_GetStealthChancePercentage(attacker, target.GetVisibleUnit(), order);
+
+    } else {
+        result = UnitsManager_GetStealthChancePercentage(attacker, target.GetValues(), order);
+    }
+
+    return result;
+}
+
+int32_t AiAttack_GetMinimumStealthChance(UnitInfo* infiltrator) {
+    return std::min(AiAttack_MinimumStealthChance + infiltrator->GetExperience() * AiAttack_StealthChanceStep,
+                    AiAttack_HighestStealthChance);
+}
+
+bool AiAttack_IsStealthActionWorthy(UnitInfo* infiltrator, const SpottedUnit& target) {
+    bool result;
+
+    if (!AiAttack_IsValidSabotageTarget(infiltrator, target)) {
+        result = false;
+
+    } else if (target.IsDisabled()) {
+        result = true;
+
+    } else {
+        result = AiAttack_GetStealthChance(infiltrator, target, ORDER_AWAIT_DISABLE_UNIT) >=
+                 AiAttack_GetMinimumStealthChance(infiltrator);
+    }
+
+    return result;
+}
+
 bool AiAttack_CanAttack(UnitInfo* attacker, const SpottedUnit& target) {
     const Point position = target.GetLastPosition();
 
     if (attacker->GetUnitType() == COMMANDO) {
-        if (AiAttack_IsValidSabotageTarget(attacker, target) &&
-            Task_IsAdjacent(target, attacker->grid_x, attacker->grid_y) &&
-            UnitsManager_GetStealthChancePercentage(attacker, target.GetUnitTeam(), target.GetUnitType(),
-                                                    ORDER_AWAIT_DISABLE_UNIT) > 85) {
+        if (Task_IsAdjacent(target, attacker->grid_x, attacker->grid_y) &&
+            AiAttack_IsStealthActionWorthy(attacker, target)) {
             return true;
         }
 
@@ -473,10 +587,11 @@ bool AiAttack_FindAttackSupport(const SpottedUnit& target, SmartList<UnitInfo>* 
     if (target.IsVisible() && GameManager_IsActiveTurn(team)) {
         for (auto it = units->Begin(), it_end = units->End(); it != it_end; ++it) {
             if ((*it).team == team && (*it).shots > 0 && Task_IsReadyToTakeOrders(it->Get()) &&
+                !TaskStealthOperation::HoldsFire(it->Get()) && !TaskAttack::HoldsFire(it->Get()) &&
                 AiAttack_CanAttack(it->Get(), target)) {
                 if ((target_type != LANDMINE && target_type != SEAMINE) ||
                     (*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK_RADIUS) > 0 ||
-                    (*it).GetBaseValues()->GetAttribute(ATTRIB_TURNS) < 6) {
+                    Ai_GetDefinitionTurns((*it).GetUnitType()) < 6) {
                     Point position((*it).grid_x, (*it).grid_y);
 
                     if (((*it).GetBaseValues()->GetAttribute(ATTRIB_MOVE_AND_FIRE) &&
@@ -617,10 +732,7 @@ SpottedUnit* AiAttack_SelectTargetToAttack(UnitInfo* unit, int32_t range, int32_
             if (distance <= range) {
                 if ((*it).IsVisible() || distance <= scan) {
                     if (unit->GetUnitType() == COMMANDO && !unit->IsVisibleToTeam((*it).GetUnitTeam())) {
-                        if (!AiAttack_IsValidSabotageTarget(unit, *it) ||
-                            (UnitsManager_GetStealthChancePercentage(unit, (*it).GetUnitTeam(), target_type,
-                                                                     ORDER_AWAIT_DISABLE_UNIT) <= 85 &&
-                             !(*it).IsDisabled())) {
+                        if (!AiAttack_IsStealthActionWorthy(unit, *it)) {
                             continue;
                         }
 
@@ -641,7 +753,7 @@ SpottedUnit* AiAttack_SelectTargetToAttack(UnitInfo* unit, int32_t range, int32_
 
                         if ((target_type != LANDMINE && target_type != SEAMINE) ||
                             base_values->GetAttribute(ATTRIB_ATTACK_RADIUS) > 0 ||
-                            base_values->GetAttribute(ATTRIB_TURNS) < 6) {
+                            Ai_GetDefinitionTurns(unit->GetUnitType()) < 6) {
                             if ((*it).IsVisible() ||
                                 AiPlayer_TerrainDistanceField->GetMinimumRange(unit_position, surface_type) <=
                                     static_cast<uint32_t>(unit_scan)) {
@@ -700,10 +812,7 @@ int32_t AiAttack_GetAttackPotential(UnitInfo* attacker, const SpottedUnit& targe
     int32_t result;
 
     if (AiAttack_IsValidSabotageTarget(attacker, target)) {
-        result = (UnitsManager_GetStealthChancePercentage(attacker, target.GetUnitTeam(), target.GetUnitType(),
-                                                          ORDER_AWAIT_DISABLE_UNIT) *
-                  target.GetHits()) /
-                 100;
+        result = (AiAttack_GetStealthChance(attacker, target, ORDER_AWAIT_DISABLE_UNIT) * target.GetHits()) / 100;
 
     } else {
         result = UnitsManager_GetAttackDamage(attacker, target.GetUnitType(), target.GetValues(), 0);
@@ -725,7 +834,7 @@ bool AiAttack_EvaluateAttack(UnitInfo* unit, bool mode) {
     bool consider_cooldown;
     bool result;
 
-    if (GameManager_PlayMode != PLAY_MODE_UNKNOWN) {
+    if (GameManager_PlayMode != PLAY_MODE_UNKNOWN && !TaskStealthOperation::HoldsFire(unit)) {
         if ((unit->ammo > 0) && GameManager_IsActiveTurn(unit->team)) {
             if (unit->shots > 0 || !unit->GetBaseValues()->GetAttribute(ATTRIB_MOVE_AND_FIRE)) {
                 if (unit->delayed_reaction || Ai_GetReactionState() == AI_REACTION_STATE_ANIMATIONS_ACTIVE) {
@@ -738,7 +847,7 @@ bool AiAttack_EvaluateAttack(UnitInfo* unit, bool mode) {
                 } else {
                     if (unit->GetOrder() == ORDER_MOVE_TO_ATTACK &&
                         !Access_GetAttackTarget(unit, unit->move_to_grid_x, unit->move_to_grid_y)) {
-                        UnitsManager_SetNewOrder(unit, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
+                        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_AWAIT, ORDER_STATE_EXECUTING_ORDER);
                     }
 
                     if (Task_IsReadyToTakeOrders(unit)) {
@@ -751,9 +860,20 @@ bool AiAttack_EvaluateAttack(UnitInfo* unit, bool mode) {
                             consider_cooldown = false;
                         }
 
-                        spotted_unit =
-                            AiAttack_SelectTargetToAttack(unit, unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE), 0,
-                                                          CAUTION_LEVEL_NONE, consider_cooldown);
+                        spotted_unit = TaskAttack::FindStrikeTarget(unit);
+
+                        if (spotted_unit && AiAttack_CanAttack(unit, *spotted_unit)) {
+                            // the strike has weighed its losses
+                            mode = false;
+
+                        } else if (TaskAttack::HoldsFire(unit)) {
+                            spotted_unit = nullptr;
+
+                        } else {
+                            spotted_unit =
+                                AiAttack_SelectTargetToAttack(unit, unit->GetBaseValues()->GetAttribute(ATTRIB_RANGE),
+                                                              0, CAUTION_LEVEL_NONE, consider_cooldown);
+                        }
 
                         if (spotted_unit) {
                             const ResourceID target_type = spotted_unit->GetUnitType();
@@ -873,7 +993,8 @@ bool AiAttack_EvaluateAssault(UnitInfo* unit, Task* task,
                               void (*result_callback)(Task* task, UnitInfo* unit, char result)) {
     bool result;
 
-    if (unit && unit->shots > 0 && unit->speed > 0 && unit->hits > 0) {
+    if (unit && unit->shots > 0 && unit->speed > 0 && unit->hits > 0 &&
+        !UnitInfo_IsStealthUnitType(unit->GetUnitType())) {
         if (Task_IsReadyToTakeOrders(unit)) {
             SmartPointer<SpottedUnit> spotted_unit;
             uint16_t unit_team = unit->team;
@@ -1054,6 +1175,12 @@ bool AiAttack_EvaluateAssault(UnitInfo* unit, Task* task,
                                     }
 
                                     if (attack_potential < spotted_unit->GetHits()) {
+                                        if (spotted_unit->IsRefusingFrontalAttacks()) {
+                                            AiAttack_SetAttackTargetCooldown(*spotted_unit);
+
+                                            return Task_RetreatIfNecessary(task, unit, Ai_DetermineCautionLevel(unit));
+                                        }
+
                                         SmartPointer<Task> frontal_attack_task(new (std::nothrow) TaskFrontalAttack(
                                             unit_team, &*spotted_unit, caution_level));
 
@@ -1105,8 +1232,16 @@ bool AiAttack_EvaluateAssault(UnitInfo* unit, Task* task,
     return result;
 }
 
+/* The attack that the unit serves, also on a move and while it waits to attack.
+ */
 TaskAttack* AiAttack_GetAttackTask(UnitInfo* unit) {
-    Task* task = unit->GetTask();
+    Task* task = nullptr;
+
+    for (auto it = unit->GetTasks().Begin(), it_end = unit->GetTasks().End(); it != it_end && !task; ++it) {
+        if ((*it).GetType() != TaskType_TaskWaitToAttack) {
+            task = it->Get();
+        }
+    }
 
     while (task) {
         int32_t task_type = task->GetType();
@@ -1293,9 +1428,7 @@ uint32_t AiAttack_GetTargetFlags(UnitInfo* attacker, const SpottedUnit& target) 
 
     if (attacker) {
         if (AiAttack_IsValidSabotageTarget(attacker, target)) {
-            result += UnitsManager_GetStealthChancePercentage(attacker, target.GetUnitTeam(), target_type,
-                                                              ORDER_AWAIT_DISABLE_UNIT) /
-                      13;
+            result += AiAttack_GetStealthChance(attacker, target, ORDER_AWAIT_DISABLE_UNIT) / 13;
 
             if (!(target.GetUnitFlags() & STATIONARY)) {
                 result += 0x40;
@@ -1328,7 +1461,7 @@ uint32_t AiAttack_GetTargetWorth(UnitInfo* attacker, const SpottedUnit& target) 
     if (AiAttack_IsValidAttackTarget(attacker, target) && target.GetHits() > 0) {
         int32_t value = (attacker->GetBaseValues()->GetAttribute(ATTRIB_ROUNDS) *
                          UnitsManager_GetAttackDamage(attacker, target.GetUnitType(), target_values, 0) *
-                         target_values->GetAttribute(ATTRIB_TURNS) * 7) /
+                         Ai_GetStrengthInTurns(target) * 7) /
                         (target.GetHits() * 12);
 
         if (value >= 1) {

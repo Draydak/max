@@ -101,6 +101,22 @@ TEST(RpkMeta, PatchesKeepTheirKind) {
     EXPECT_EQ(meta.Find("MISSING"), nullptr);
 }
 
+TEST(RpkMeta, ReadsPackedPatches) {
+    Rpk::Meta meta;
+    std::string error;
+
+    ASSERT_TRUE(Parse(R"({"patches": [{"name": "A", "packed": "a.dat"},
+                                      {"name": "B", "packed": "b.dat", "generated": true}]})",
+                      meta, error))
+        << error;
+
+    EXPECT_EQ(meta.Find("A")->kind, Rpk::ContentKind::Packed);
+    EXPECT_EQ(meta.Find("A")->source, "a.dat");
+    EXPECT_FALSE(meta.Find("A")->generated);
+    EXPECT_EQ(meta.Find("B")->kind, Rpk::ContentKind::Packed);
+    EXPECT_TRUE(meta.Find("B")->generated);
+}
+
 TEST(RpkMeta, ReadsAliasesRangesAndScriptFields) {
     Rpk::Meta meta;
     std::string error;
@@ -159,6 +175,8 @@ TEST(RpkMeta, RejectsMalformedPatches) {
     EXPECT_FALSE(ParseError(R"({"patches": [{"name": "A"}]})").empty());
     EXPECT_FALSE(ParseError(R"({"patches": [{"name": "A", "file": "a", "lua": "a.lua"}]})").empty());
     EXPECT_FALSE(ParseError(R"({"patches": [{"name": "A", "lua": "a.lua", "generated": true}]})").empty());
+    EXPECT_FALSE(ParseError(R"({"patches": [{"name": "A", "packed": "a", "file": "a"}]})").empty());
+    EXPECT_FALSE(ParseError(R"({"patches": [{"name": "A", "packed": 5}]})").empty());
     EXPECT_FALSE(ParseError(R"({"patches": [{"file": "a"}]})").empty());
     EXPECT_FALSE(ParseError(R"({"patches": [{"name": "A", "json": 5}]})").empty());
     EXPECT_FALSE(ParseError(R"({"patches": {}})").empty());

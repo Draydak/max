@@ -22,8 +22,10 @@
 #ifndef RPK_TABLE_HPP
 #define RPK_TABLE_HPP
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "rpk_meta.hpp"
 
@@ -38,6 +40,8 @@ struct TableText {
 [[nodiscard]] TableText GenerateTable(const Meta& meta, const std::string& header_name);
 
 /* Leaves the file and its time stamp alone when the content is the same. */
+[[nodiscard]] bool WriteIfChanged(const std::filesystem::path& path, const std::vector<uint8_t>& data,
+                                  std::string& error);
 [[nodiscard]] bool WriteIfChanged(const std::filesystem::path& path, const std::string& text, std::string& error);
 
 }  // namespace Rpk

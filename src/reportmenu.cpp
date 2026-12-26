@@ -1097,7 +1097,7 @@ int64_t ReportMenu::GetWorkingEcoSphereCount(uint16_t team) {
     if (UnitsManager_TeamInfo[team].team_type != TEAM_TYPE_ELIMINATED) {
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if ((*it).team == team && (*it).GetUnitType() == GREENHSE && (*it).GetOrder() == ORDER_POWER_ON) {
+            if ((*it).team == team && (*it).GetUnitType() == GREENHSE && (*it).IsSwitchedOn()) {
                 ++result;
             }
         }
@@ -1114,8 +1114,8 @@ void ReportMenu::UpdateSelectedUnitStatus(UnitInfo* unit, WindowInfo* window, in
 
     width -= 40;
 
-    if (unit->GetOrder() == ORDER_BUILD || unit->GetOrder() == ORDER_CLEAR || unit->GetOrder() == ORDER_HALT_BUILDING ||
-        unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+    if (unit->GetOrder() == ORDER_BUILD || unit->GetOrder() == ORDER_CLEAR || unit->GetOrder() == ORDER_CANCEL_BUILD ||
+        unit->IsBuildSuspended()) {
         if (unit->GetUnitType() == BULLDOZR) {
             string.Sprintf(80, _(138d), unit->build_time);
 
@@ -1127,7 +1127,7 @@ void ReportMenu::UpdateSelectedUnitStatus(UnitInfo* unit, WindowInfo* window, in
 
             SDL_assert(build_list.GetCount() > 0);
 
-            if (unit->GetOrder() == ORDER_HALT_BUILDING || unit->GetOrder() == ORDER_HALT_BUILDING_2) {
+            if (unit->GetOrder() == ORDER_CANCEL_BUILD || unit->IsBuildSuspended()) {
                 string.Sprintf(200, _(abea), ResourceManager_GetUnit(*build_list[0]).GetSingularName().data(),
                                unit->build_time);
 

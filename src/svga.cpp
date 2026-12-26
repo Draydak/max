@@ -46,6 +46,8 @@
 
 static Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds);
 static void Svga_CorrectAspectRatio(SDL_DisplayMode* display_mode);
+static bool Svga_CreateRenderer(void);
+static bool Svga_CreateTexture(void);
 static void Svga_RefreshSystemPalette(bool force);
 
 /* the frame code reads and writes 32 bit 0xAARRGGBB pixels */
@@ -368,6 +370,12 @@ Uint32 Svga_SetupDisplayMode(SDL_Rect* bounds) {
     }
 
     Svga_ScreenMode = settings->GetNumericValue("screen_mode");
+
+    // a game that starts in a full screen mode comes back to that mode from a window
+    if (Svga_ScreenMode == WINDOW_MODE_FULLSCREEN || Svga_ScreenMode == WINDOW_MODE_BORDERLESS) {
+        settings->SetNumericValue("fullscreen_mode", Svga_ScreenMode);
+    }
+
     Svga_ScaleQuality = settings->GetNumericValue("scale_quality");
     Svga_ScreenWidth = settings->GetNumericValue("window_width");
     Svga_ScreenHeight = settings->GetNumericValue("window_height");
@@ -427,18 +435,8 @@ void Svga_CorrectAspectRatio(SDL_DisplayMode* display_mode) {
     Svga_ScreenWidth = static_cast<double>(Svga_ScreenHeight) * user_aspect_ratio + .9;
 }
 
-int32_t Svga_Init(void) {
-    if (sdl_win_init_flag) {
-        return 0;
-    }
-
-    SDL_Rect bounds;
-    Uint32 flags = Svga_SetupDisplayMode(&bounds);
-
-    if ((sdlWindow = SDL_CreateWindow("M.A.X.: Mechanized Assault & Exploration", bounds.w, bounds.h, flags)) ==
-        nullptr) {
-        SDL_Log("SDL_CreateWindow failed: %s.", SDL_GetError());
-    }
+bool Svga_CreateRenderer(void) {
+    bool result;
 
     sdlGpuDevice = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXIL, false, nullptr);
     if (sdlGpuDevice) {
@@ -450,29 +448,37 @@ int32_t Svga_Init(void) {
     }
 
     if (!sdlRenderer) {
-        if ((sdlRenderer = SDL_CreateRenderer(sdlWindow, nullptr)) == nullptr) {
-            SDL_Log("SDL_CreateRenderer failed: %s.", SDL_GetError());
+        sdlRenderer = SDL_CreateRenderer(sdlWindow, nullptr);
+    }
+
+    if (sdlRenderer) {
+        // Disable VSync to prevent blocking the game loop.
+        if (!SDL_SetRenderVSync(sdlRenderer, 0)) {
+            SDL_Log("SDL_SetRenderVSync failed: %s.", SDL_GetError());
         }
+
+        if (!SDL_SetRenderLogicalPresentation(sdlRenderer, Svga_ScreenWidth, Svga_ScreenHeight,
+                                              SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
+            SDL_Log("SDL_SetRenderLogicalPresentation failed: %s.", SDL_GetError());
+        }
+
+        if (!SDL_SetRenderDrawColor(sdlRenderer, 0, 0, 0, SDL_ALPHA_OPAQUE)) {
+            SDL_Log("SDL_SetRenderDrawColor failed: %s.", SDL_GetError());
+        }
+
+        result = true;
+
+    } else {
+        SDL_Log("SDL_CreateRenderer failed: %s.", SDL_GetError());
+
+        result = false;
     }
 
-    // Disable VSync to prevent blocking the game loop.
-    if (!SDL_SetRenderVSync(sdlRenderer, 0)) {
-        SDL_Log("SDL_SetRenderVSync failed: %s.", SDL_GetError());
-    }
+    return result;
+}
 
-    if (!SDL_SetRenderLogicalPresentation(sdlRenderer, Svga_ScreenWidth, Svga_ScreenHeight,
-                                          SDL_LOGICAL_PRESENTATION_LETTERBOX)) {
-        SDL_Log("SDL_SetRenderLogicalPresentation failed: %s.", SDL_GetError());
-    }
-
-    sdlWindowSurface = SDL_CreateSurface(Svga_ScreenWidth, Svga_ScreenHeight, SVGA_FRAME_PIXEL_FORMAT);
-    sdlPaletteSurface = SDL_CreateSurface(Svga_ScreenWidth, Svga_ScreenHeight, SDL_PIXELFORMAT_INDEX8);
-
-    SDL_Palette* palette = SDL_CreatePalette(PALETTE_SIZE);
-    if (palette) {
-        SDL_SetSurfacePalette(sdlPaletteSurface, palette);
-        SDL_DestroyPalette(palette);
-    }
+bool Svga_CreateTexture(void) {
+    bool result = false;
 
     Svga_GpuPaletteEnabled = false;
     Svga_GpuPaletteActive = false;
@@ -549,6 +555,7 @@ int32_t Svga_Init(void) {
             Svga_GpuPaletteUniformDirty = true;
             std::memset(Svga_GpuPaletteUniform, 0, sizeof(Svga_GpuPaletteUniform));
             SDL_Log("Svga: GPU palette fragment shader enabled (%s).", SDL_GetGPUDeviceDriver(sdlGpuDevice));
+            result = true;
         } else {
             SDL_Log("Svga: GPU palette shader init failed (%s), falling back to CPU conversion.", SDL_GetError());
             if (sdlAlphaSampler) {
@@ -559,14 +566,7 @@ int32_t Svga_Init(void) {
                 SDL_ReleaseGPUShader(sdlGpuDevice, sdlPaletteShader);
                 sdlPaletteShader = nullptr;
             }
-            for (auto& ov : Svga_TextOverlays) {
-            if (ov.texture) {
-                SDL_DestroyTexture(ov.texture);
-            }
-        }
-        Svga_TextOverlays.clear();
-
-        if (sdlAlphaMaskTexture) {
+            if (sdlAlphaMaskTexture) {
                 SDL_DestroyTexture(sdlAlphaMaskTexture);
                 sdlAlphaMaskTexture = nullptr;
             }
@@ -584,8 +584,40 @@ int32_t Svga_Init(void) {
         if (sdlTexture) {
             SDL_SetTextureBlendMode(sdlTexture, SDL_BLENDMODE_BLEND);
             SDL_SetTextureScaleMode(sdlTexture, Svga_ScaleQualityToMode(Svga_ScaleQuality));
+            result = true;
+        } else {
+            SDL_Log("SDL_CreateTexture failed: %s.", SDL_GetError());
         }
     }
+
+    return result;
+}
+
+int32_t Svga_Init(void) {
+    if (sdl_win_init_flag) {
+        return 0;
+    }
+
+    SDL_Rect bounds;
+    Uint32 flags = Svga_SetupDisplayMode(&bounds);
+
+    if ((sdlWindow = SDL_CreateWindow("M.A.X.: Mechanized Assault & Exploration", bounds.w, bounds.h, flags)) ==
+        nullptr) {
+        SDL_Log("SDL_CreateWindow failed: %s.", SDL_GetError());
+    }
+
+    Svga_CreateRenderer();
+
+    sdlWindowSurface = SDL_CreateSurface(Svga_ScreenWidth, Svga_ScreenHeight, SVGA_FRAME_PIXEL_FORMAT);
+    sdlPaletteSurface = SDL_CreateSurface(Svga_ScreenWidth, Svga_ScreenHeight, SDL_PIXELFORMAT_INDEX8);
+
+    SDL_Palette* palette = SDL_CreatePalette(PALETTE_SIZE);
+    if (palette) {
+        SDL_SetSurfacePalette(sdlPaletteSurface, palette);
+        SDL_DestroyPalette(palette);
+    }
+
+    Svga_CreateTexture();
 
     scr_blit = &Svga_Blit;
 
@@ -1163,6 +1195,63 @@ void Svga_BlitFinalize(uint32_t dstX, uint32_t dstY, uint32_t width, uint32_t he
 
     svga_stage_rgb_to_texture(&bounds);
     svga_stage_render();
+}
+
+/* A reset of the render device frees the texture, and a loss frees the renderer as well. Both are made again, and the
+ * new texture gets the whole picture, which the window surface still holds.
+ */
+bool Svga_RestoreRenderer(bool device_lost) {
+    bool result;
+
+    if (sdlGpuPaletteState && sdlRenderer) {
+        SDL_DestroyGPURenderState(sdlGpuPaletteState);
+        sdlGpuPaletteState = nullptr;
+    }
+    if (sdlAlphaSampler && sdlGpuDevice) {
+        SDL_ReleaseGPUSampler(sdlGpuDevice, sdlAlphaSampler);
+        sdlAlphaSampler = nullptr;
+    }
+    if (sdlPaletteShader && sdlGpuDevice) {
+        SDL_ReleaseGPUShader(sdlGpuDevice, sdlPaletteShader);
+        sdlPaletteShader = nullptr;
+    }
+    if (sdlAlphaMaskTexture) {
+        SDL_DestroyTexture(sdlAlphaMaskTexture);
+        sdlAlphaMaskTexture = nullptr;
+    }
+    if (sdlTexture) {
+        SDL_DestroyTexture(sdlTexture);
+        sdlTexture = nullptr;
+    }
+
+    if (device_lost) {
+        if (sdlRenderer) {
+            SDL_DestroyRenderer(sdlRenderer);
+            sdlRenderer = nullptr;
+        }
+        if (sdlGpuDevice) {
+            SDL_DestroyGPUDevice(sdlGpuDevice);
+            sdlGpuDevice = nullptr;
+        }
+
+        result = Svga_CreateRenderer();
+
+    } else {
+        result = true;
+    }
+
+    if (result) {
+        result = Svga_CreateTexture();
+    }
+
+    if (result) {
+        SDL_Rect bounds = {0, 0, sdlWindowSurface->w, sdlWindowSurface->h};
+
+        svga_stage_rgb_to_texture(&bounds);
+        svga_stage_render();
+    }
+
+    return result;
 }
 
 static void svga_render_button_overlay(const SvgaButtonOverlay& ov, float origin_x, float origin_y, float off_x,
@@ -2020,17 +2109,20 @@ bool Svga_GetPaletteSurfaceData(uint8_t* buffer, int32_t buffer_size, uint8_t* p
     return true;
 }
 
+/* Switches between a window and the full screen mode of the settings. The next start opens in the new mode, and the
+ * full screen mode stays the one to come back to.
+ */
 void Svga_ToggleFullscreen(void) {
     if (sdlWindow) {
-        const int32_t initial_mode = ResourceManager_GetSettings()->GetNumericValue("screen_mode");
+        auto settings = ResourceManager_GetSettings();
         int32_t new_mode;
         SDL_Rect bounds;
 
-        if (initial_mode == WINDOW_MODE_FULLSCREEN) {
-            new_mode = (Svga_ScreenMode == WINDOW_MODE_FULLSCREEN) ? WINDOW_MODE_WINDOWED : WINDOW_MODE_FULLSCREEN;
+        if (Svga_ScreenMode == WINDOW_MODE_WINDOWED) {
+            new_mode = settings->GetNumericValue("fullscreen_mode");
 
         } else {
-            new_mode = (Svga_ScreenMode == WINDOW_MODE_WINDOWED) ? WINDOW_MODE_BORDERLESS : WINDOW_MODE_WINDOWED;
+            new_mode = WINDOW_MODE_WINDOWED;
         }
 
         if (!SDL_GetDisplayBounds(Svga_DisplayID, &bounds)) {
@@ -2095,6 +2187,7 @@ void Svga_ToggleFullscreen(void) {
         }
 
         Svga_ScreenMode = new_mode;
+        settings->SetNumericValue("screen_mode", new_mode);
 
         // Update mouse mode for fullscreen state
         mouse_set_fullscreen_mode(new_mode != WINDOW_MODE_WINDOWED);

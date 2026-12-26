@@ -29,11 +29,6 @@ set(CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 include(setup)
 
-# Ensure crash reporter works on 32 bit targets.
-if(CMAKE_SIZEOF_VOID_P EQUAL 4)
-	add_compile_options(-fasynchronous-unwind-tables)
-endif()
-
 # Debug builds run long unattended AI games, -Og keeps them debuggable at a fraction of the -O0 cost.
 add_compile_options($<$<CONFIG:Debug>:-Og> $<$<CONFIG:Debug>:-ggdb>)
 
@@ -83,7 +78,7 @@ else()
 endif()
 
 if(NOT BUILD_SHARED_LIBS)
-	set(${PROJECT_NAME}_deps SDL3::SDL3-static utf8proc::utf8proc Miniaudio::Miniaudio Sha2::Sha2 nlohmann_json::nlohmann_json nlohmann_json_schema_validator::validator lua::static Xoshiro::Xoshiro Enet::Enet Freetype::Freetype Libbacktrace::Libbacktrace)
+	set(${PROJECT_NAME}_deps SDL3::SDL3-static Miniaudio::Miniaudio Sha2::Sha2 nlohmann_json::nlohmann_json nlohmann_json_schema_validator::validator lua::static lz4::static ICU::i18n ICU::uc ICU::data Xoshiro::Xoshiro Enet::Enet Freetype::Freetype Libbacktrace::Libbacktrace)
 
 	if(MAX_ENABLE_UPNP)
 		list(APPEND ${PROJECT_NAME}_deps miniupnpc::miniupnpc)
@@ -92,7 +87,7 @@ if(NOT BUILD_SHARED_LIBS)
 	target_link_options(${PROJECT_NAME} PUBLIC ${MAX_STATIC_LINK_OPTIONS})
 	target_link_libraries(${PROJECT_NAME} PRIVATE ${${PROJECT_NAME}_deps})
 else()
-	set(${PROJECT_NAME}_deps SDL3::SDL3-shared utf8proc::utf8proc Miniaudio::Miniaudio Sha2::Sha2 nlohmann_json::nlohmann_json nlohmann_json_schema_validator::validator lua::shared Xoshiro::Xoshiro Enet::Enet Freetype::Freetype Libbacktrace::Libbacktrace)
+	set(${PROJECT_NAME}_deps SDL3::SDL3-shared Miniaudio::Miniaudio Sha2::Sha2 nlohmann_json::nlohmann_json nlohmann_json_schema_validator::validator lua::shared lz4::static ICU::i18n ICU::uc ICU::data Xoshiro::Xoshiro Enet::Enet Freetype::Freetype Libbacktrace::Libbacktrace)
 
 	if(MAX_ENABLE_UPNP)
 		list(APPEND ${PROJECT_NAME}_deps miniupnpc::miniupnpc)
@@ -115,13 +110,14 @@ endif()
 
 include(sdl3)
 include(libbacktrace)
-include(utf8proc)
 include(freetype)
 include(miniaudio)
 include(sha2)
 include(json)
 include(jsonschema)
 include(lua)
+include(lz4)
+include(icu)
 include(xoshiro)
 
 set(ENET_RELEASE ON)
@@ -166,7 +162,7 @@ set(CPACK_PACKAGE_CONTACT "M.A.X. Port Team")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/assets/LICENSE")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "M.A.X. Port v${GAME_VERSION_STRING}")
 set(CPACK_PACKAGE_DESCRIPTION "M.A.X. Port is an SDL library based runtime executable for the 1996 MS-DOS\n" "game M.A.X.: Mechanized Assault & Exploration developed and published by\n" "Interplay Productions.")
-set(CPACK_SOURCE_IGNORE_FILES "/\.git/;/\.github/;/\.settings/;/\.vscode/;\.gitignore;.\.launch;\.project;\.cproject;\.clang-format;\.gdbinit;README.md;/doc/;/build/;${CMAKE_BINARY_DIR};Debug;Release;RelWithDebInfo;MinSizeRel;/dependencies/.*\.tar\.gz")
+set(CPACK_SOURCE_IGNORE_FILES "/\.git/;/\.github/;/\.settings/;/\.vscode/;\.gitignore;.\.launch;\.project;\.cproject;\.clang-format;\.gdbinit;README.md;/doc/;/build/;${CMAKE_BINARY_DIR};Debug;Release;RelWithDebInfo;MinSizeRel;/dependencies/.*\.tar\.gz;/dependencies/.*\.tgz")
 
 if(APPLE)
 	set(CPACK_SOURCE_GENERATOR "TGZ")

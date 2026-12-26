@@ -41,6 +41,8 @@ static constexpr uint32_t Reminders_TaskTurnLimit = 10000;
 static std::unordered_map<uint64_t, uint32_t> Reminders_TaskCounts;
 static int32_t Reminders_CountedTurn = -1;
 
+void Reminders_ClearTaskCounts() { Reminders_TaskCounts.clear(); }
+
 /* a busy loop of reminders takes the AI's time in every tick, so a debug run stops at the first one; move finished
  * reminders count per unit, as every end turn sweep reminds each unit of a task with hundreds of units once */
 static void Reminders_CountTaskReminder(Task& task, uint32_t unit_id) {

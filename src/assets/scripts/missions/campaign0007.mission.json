@@ -16,8 +16,8 @@
 			"de-DE": "Bastion der Rebellion",
 			"it-IT": "Il Bastione della Rivolta",
 			"es-ES": "Bastión de rebelión",
-			"ru-RU": "Бастион восстания",
-			"hu-HU": "A Lázadás Védőbástyája"
+			"ru-RU": "Мятежный бастион",
+			"hu-HU": "A lázadás bástyája"
 		}
 	},
 	"description": {
@@ -27,8 +27,8 @@
 			"de-DE": "Ziel: Den Planet vor einer Invasion verteidigen. Nach 100 Runden das höchste \nÖkosphäre-Ergebnis haben.\n\nPlanet: Neu Luzon\nClan: Crimson Weg\n\nAnmerkungen: Die Anzahl unserer Von Griffen Landsmänner wurde beim Verteidigen \ndes Planets vor dem Clan Ayers Hand brutal reduziert. Wir müssen bei der Verteidigung \nNeu Luzons vor der Auserwähten übernehmen. Seien Sie äußerst vorsichtig, wir glauben, \nsie haben Waffen der Concord Klasse erhalten.\n\n",
 			"it-IT": "Obiettivo:  La difesa del pianeta contro invasione estensiva.  Fate in modo di avere la piu alta quotazione arrivando al centesimo turno.\n\nPianeta:  Nuova Luzon\nClan:     Sentierno Scarlatto\n \nNota:  I nostri compatrioti di Von Griffin sono stati selvaggiamente ridotti difendendo il pianeta contro la Mano di Ayer.  Noi dobbiamo sostituirli e difendere \"New Lurzon\" contro I provenienti scelti \"clansmen\".\n\nState attenti pensiamo che a loro sono state date armi di livello Concord da usare.\n\n",
 			"es-ES": "Objetivo: Defender el planeta de una invasión a gran escala. Tener la mayor calificación en ecosferas en el turno 100.\nPlaneta: Nueva Luzon\n\nClan: Sendero Carmesí\n\nNotas: Nuestros compatriotas Von Griffin fueron reducidos al defender el planeta contra la Mano de Aye. Debemos derrocarlos y defender Nueva Luzon del clan de Los Elegidos, que está en camino. Ten mucho cuidado; creemos que están equipados con armamento de la Concordia.\n\n",
-			"ru-RU": "Цель: Защитите планету от вторжения . Вам дается на это 100 ходов .\n\nПланета: Новый Лазон\nКлан: Путь Кримсона\n\nПримечания: Наши союзники Ван Грифы стойко боролись против Руки Акса . Мы должны победить их и защитить  Новый Лазон от Избранных . Будьте осторожны  - ваши противники хорошо вооружены.\n\n",
-			"hu-HU": "Cél: A bolygó védelme a kiterjedt invázió ellen. Rendelkezz a legmagasabb ökoszféra-értékkel a 100. kör végére.\n\nBolygó: Új-Luzon\nKlán: Fényes Ösvény\n\nMegjegyzés: A bolygót védő Griff Vérvonalbeli bajtársainkat brutálisan megverte az Ayer Keze. Nekünk kell átvennünk tőlük a helyőrséget, és megvédenünk Új-Luzont a közeledő Kiválasztottak Klán harcosaitól. Légy nagyon óvatos, úgy véljük, hogy Konkord szintű fegyvereket kaptak szponzoraiktól.\n\n"
+			"ru-RU": "Задача: защитить планету от массированного вторжения. К 100-му туру иметь самый высокий экорейтинг.\n\nПланета: Новый Лусон\nКлан: Алый Путь\n\nПримечание: Наши соратники из клана Фон Гриффин понесли жестокие потери, защищая планету от клана Рука Айера. Мы должны сменить их и отстоять Новый Лусон от надвигающихся войск Избранных. Будьте очень осторожны: похоже, им дали оружие, каким пользуется сам Конкорд.\n\n",
+			"hu-HU": "Cél: A bolygó védelme a nagyszabású invázió ellen. A 100. körre a tiéd legyen a legmagasabb ökoszféra-érték.\n\nBolygó: Új-Luzon\nKlán: Fényes Ösvény\n\nMegjegyzés: Társaink a Griff Vérvonal klánból súlyos veszteségeket szenvedtek, amikor a bolygót az Ayer Keze ellen védték. Át kell vennünk a helyüket, és meg kell védenünk Új-Luzont a Kiválasztottak közeledő harcosaitól. Légy nagyon óvatos: úgy véljük, a Konkord színvonalán álló fegyvereket kaptak.\n\n"
 		}
 	}
 }

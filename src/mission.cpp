@@ -460,6 +460,9 @@ Mission::Mission() : m_language(ResourceManager_GetSystemLocale()), m_mission(st
 
 Mission::Mission(std::string& language) : m_language(language), m_mission(std::make_unique<MissionObject>()) {}
 
+Mission::Mission(const Mission& other)
+    : m_language(other.m_language), m_mission(std::make_unique<MissionObject>(*other.m_mission)) {}
+
 Mission::~Mission() {}
 
 void Mission::SetLanguage(const std::string& language) { m_language = language; }

@@ -21,19 +21,26 @@
 
 #include "taskmanagebuildings.hpp"
 
+#include <algorithm>
+
 #include "access.hpp"
 #include "accessmap.hpp"
 #include "ailog.hpp"
 #include "aiplayer.hpp"
 #include "builder.hpp"
 #include "buildmenu.hpp"
+#include "complex.hpp"
+#include "game_manager.hpp"
+#include "hash.hpp"
 #include "missionmanager.hpp"
 #include "mouseevent.hpp"
+#include "reachmap.hpp"
 #include "resource_manager.hpp"
 #include "settings.hpp"
 #include "sitemarker.hpp"
 #include "survey.hpp"
 #include "task_manager.hpp"
+#include "taskactivate.hpp"
 #include "taskconnectionassistant.hpp"
 #include "taskcreatebuilding.hpp"
 #include "taskcreateunit.hpp"
@@ -60,6 +67,21 @@ enum AreaMapMarkers {
     AREA_BUILT_IN = 0x9,
 };
 
+/* How a site ranks for a building that needs land access. Every land site ranks above every water site, and a repair
+ * shop's land site ranks higher inside its base margin and higher still at its spacing too. A water site, and any site
+ * of a building without the land rule, has to keep the base margin and the spacing. A site with a way out, of a
+ * building that keeps one, ranks SITE_RANK_WAY_OUT above the same site without one.
+ */
+enum SiteRanks {
+    SITE_RANK_NONE = -1,
+    SITE_RANK_ANY,
+    SITE_RANK_LAND,
+    SITE_RANK_LAND_SPACED,
+    SITE_RANK_LAND_NEAR_BASE,
+    SITE_RANK_LAND_BEST,
+    SITE_RANK_WAY_OUT,
+};
+
 enum ConnectionMapMarkers {
     MARKER_EMPTY_SQUARE,
     MARKER_PLANNED_SQUARE,
@@ -67,6 +89,7 @@ enum ConnectionMapMarkers {
     MARKER_CONNECTED_SQUARE,
     MARKER_CONSTRUCTION_SQUARE,
     MARKER_CONNECTED_CONSTRUCTION,
+    MARKER_UNREACHED_SQUARE,
 };
 
 /* Units enter and leave a repair shop on every side, and supply trucks and repair units drive up to the aircraft on a
@@ -85,16 +108,128 @@ static constexpr int32_t TaskManageBuildings_ShopSpacing{6};
  */
 static constexpr int32_t TaskManageBuildings_ShopBaseMargin{3};
 
+/* The most a mining station mines in a turn, of all cargo types together.
+ */
+static constexpr int32_t TaskManageBuildings_StationCapacity{16};
+
+/* A sea is a water region of the terrain that holds at least this part of the map's cells, a 64th; a smaller one is a
+ * pond. A building whose units cannot pass land opens on a sea.
+ */
+static constexpr int32_t TaskManageBuildings_SeaShare{64};
+
+static bool TaskManageBuildings_IsMining(UnitInfo& unit, Complex* complex);
+static uint8_t* TaskManageBuildings_GetMining(UnitInfo& station, int32_t cargo_type);
+static int32_t TaskManageBuildings_GetMiningMax(UnitInfo& station, int32_t cargo_type);
+static int32_t TaskManageBuildings_GetStepYield(int32_t mining, int32_t factor);
+static int16_t* TaskManageBuildings_GetCargo(Cargo& cargo, int32_t cargo_type);
 static bool TaskManageBuildings_IsSiteValuable(Point site, uint16_t team);
 static bool TaskManageBuildings_IsUnitAvailable(uint16_t team, SmartList<UnitInfo>* units, ResourceID unit_type);
 static bool TaskManageBuildings_IsRepairShop(ResourceID unit_type);
+static bool TaskManageBuildings_NeedsLandAccess(ResourceID unit_type, uint16_t task_priority);
+static bool TaskManageBuildings_IsLandExit(uint16_t** construction_map, int32_t grid_x, int32_t grid_y);
+static bool TaskManageBuildings_IsLandSite(uint16_t** construction_map, ResourceID unit_type, Point site,
+                                           int32_t unit_size);
+static bool TaskManageBuildings_NeedsDefense(ResourceID unit_type);
+static bool TaskManageBuildings_IsInRange(Point position, int32_t range, const Rect& bounds);
 static Rect TaskManageBuildings_GetShopRing(const Rect& bounds);
-static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds);
+static void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds, uint8_t value = 1);
+static uint8_t TaskManageBuildings_GetWaySurfaces(uint16_t team, ResourceID unit_type);
+static void TaskManageBuildings_FindOpenSteps(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                              const std::vector<BaseCircle>& bases, std::vector<uint16_t>& steps);
+static void TaskManageBuildings_FindSeas(uint8_t way_surfaces, std::vector<uint8_t>& seas);
+static bool TaskManageBuildings_IsReached(const std::vector<uint8_t>& reached, Point site, int32_t range);
+static bool TaskManageBuildings_MarkWay(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                        const std::vector<uint16_t>& steps, const Rect& bounds,
+                                        std::vector<uint8_t>& ways);
 static int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base);
+static int32_t TaskManageBuildings_GetZoneDistance(Point site, const std::vector<Point>& zones);
+static void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks,
+                                                     const Rect& bounds, uint16_t task_priority);
+static bool TaskManageBuildings_IsShut(UnitInfo& building);
+static bool TaskManageBuildings_HasBoardwalks(ResourceID unit_type);
+static bool TaskManageBuildings_IsBeside(Point site, const Rect& bounds);
 
-static const char* TaskManageBuildings_ConnectionStrings[] = {"empty square",        "planned square",
-                                                              "built square",        "connected square",
-                                                              "construction square", "connected construction"};
+static const char* TaskManageBuildings_ConnectionStrings[] = {
+    "empty square",        "planned square",         "built square",    "connected square",
+    "construction square", "connected construction", "unreached square"};
+
+/* Whether the unit is a mining station of the complex whose mining counts this turn.
+ */
+bool TaskManageBuildings_IsMining(UnitInfo& unit, Complex* complex) {
+    return unit.GetComplex() == complex && unit.GetUnitType() == MININGST && unit.IsSwitchedOn();
+}
+
+/* What the station is set to mine of the cargo type.
+ */
+uint8_t* TaskManageBuildings_GetMining(UnitInfo& station, int32_t cargo_type) {
+    uint8_t* result;
+
+    switch (cargo_type) {
+        case CARGO_FUEL: {
+            result = &station.fuel_mining;
+        } break;
+
+        case CARGO_GOLD: {
+            result = &station.gold_mining;
+        } break;
+
+        default: {
+            result = &station.raw_mining;
+        } break;
+    }
+
+    return result;
+}
+
+/* The most the station can mine of the cargo type: its deposit, up to the station's capacity.
+ */
+int32_t TaskManageBuildings_GetMiningMax(UnitInfo& station, int32_t cargo_type) {
+    int32_t result;
+
+    switch (cargo_type) {
+        case CARGO_FUEL: {
+            result = station.fuel_mining_max;
+        } break;
+
+        case CARGO_GOLD: {
+            result = station.gold_mining_max;
+        } break;
+
+        default: {
+            result = station.raw_mining_max;
+        } break;
+    }
+
+    return std::min(result, TaskManageBuildings_StationCapacity);
+}
+
+/* The yield that the last unit of a station's mining adds, by the team's mining factor.
+ */
+int32_t TaskManageBuildings_GetStepYield(int32_t mining, int32_t factor) {
+    return (mining * factor) / 4 - ((mining - 1) * factor) / 4;
+}
+
+/* The amount of the cargo type in the cargo.
+ */
+int16_t* TaskManageBuildings_GetCargo(Cargo& cargo, int32_t cargo_type) {
+    int16_t* result;
+
+    switch (cargo_type) {
+        case CARGO_FUEL: {
+            result = &cargo.fuel;
+        } break;
+
+        case CARGO_GOLD: {
+            result = &cargo.gold;
+        } break;
+
+        default: {
+            result = &cargo.raw;
+        } break;
+    }
+
+    return result;
+}
 
 bool TaskManageBuildings_IsSiteValuable(Point site, uint16_t team) {
     uint16_t cargo_site;
@@ -129,6 +264,66 @@ bool TaskManageBuildings_IsRepairShop(ResourceID unit_type) {
            unit_type == LANDPAD;
 }
 
+/* The buildings whose units come and go over land: the land factories, the training hall and the repair shops of land
+ * units and of landed aircraft. A request at the land access threshold or more urgent takes any site, except for a
+ * further factory.
+ */
+bool TaskManageBuildings_NeedsLandAccess(ResourceID unit_type, uint16_t task_priority) {
+    return (task_priority > TASK_PRIORITY_LAND_ACCESS_THRESHOLD || task_priority == TASK_PRIORITY_BUILDING_FACTORY) &&
+           (unit_type == LIGHTPLT || unit_type == LANDPLT || unit_type == DEPOT || unit_type == TRAINHAL ||
+            unit_type == LANDPAD || unit_type == BARRACKS);
+}
+
+/* Whether the cell is a free cell that is not water.
+ */
+bool TaskManageBuildings_IsLandExit(uint16_t** construction_map, int32_t grid_x, int32_t grid_y) {
+    return grid_x >= 0 && grid_x < ResourceManager_MapSize.x && grid_y >= 0 && grid_y < ResourceManager_MapSize.y &&
+           Access_GetSurfaceType(grid_x, grid_y) != SURFACE_TYPE_WATER &&
+           construction_map[grid_x][grid_y] < AREA_DANGERZONE;
+}
+
+/* Whether the site stands on land with land beside it: the building stands on each of its cells without a water
+ * platform, so a water platform's cell is no land, and a free cell that is not water lies on one of its sides.
+ */
+bool TaskManageBuildings_IsLandSite(uint16_t** construction_map, ResourceID unit_type, Point site, int32_t unit_size) {
+    const int32_t land_type = ResourceManager_GetUnit(unit_type).GetLandType();
+    bool result = site.x + unit_size <= ResourceManager_MapSize.x && site.y + unit_size <= ResourceManager_MapSize.y;
+
+    for (int32_t x = site.x; x < site.x + unit_size && result; ++x) {
+        for (int32_t y = site.y; y < site.y + unit_size && result; ++y) {
+            result = (land_type & Access_GetSurfaceType(x, y)) != 0;
+        }
+    }
+
+    if (result) {
+        result = false;
+
+        for (int32_t i = 0; i < unit_size && !result; ++i) {
+            result = TaskManageBuildings_IsLandExit(construction_map, site.x + i, site.y - 1) ||
+                     TaskManageBuildings_IsLandExit(construction_map, site.x + i, site.y + unit_size) ||
+                     TaskManageBuildings_IsLandExit(construction_map, site.x - 1, site.y + i) ||
+                     TaskManageBuildings_IsLandExit(construction_map, site.x + unit_size, site.y + i);
+        }
+    }
+
+    return result;
+}
+
+/* The buildings whose rings are defense sites: every 2x2 building and the radar.
+ */
+bool TaskManageBuildings_NeedsDefense(ResourceID unit_type) {
+    return (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) || unit_type == RADAR;
+}
+
+/* Whether the range, in cells around the position, reaches a cell of the bounds.
+ */
+bool TaskManageBuildings_IsInRange(Point position, int32_t range, const Rect& bounds) {
+    const int32_t distance_x = std::max({bounds.ulx - position.x, position.x - (bounds.lrx - 1), 0});
+    const int32_t distance_y = std::max({bounds.uly - position.y, position.y - (bounds.lry - 1), 0});
+
+    return distance_x * distance_x + distance_y * distance_y <= range * range;
+}
+
 /* A shop's cells with its ring, cut at the map edge.
  */
 Rect TaskManageBuildings_GetShopRing(const Rect& bounds) {
@@ -149,7 +344,24 @@ int32_t TaskManageBuildings_GetEdgeDistance(Point site, const BaseCircle& base) 
     return Access_GetApproximateDistance(site, base.center) - 2 * base.radius;
 }
 
-void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds) {
+/* The distance from the site to the nearest of the kill zones' middle cells, in the units of
+ * Access_GetApproximateDistance(), -1 without a kill zone.
+ */
+int32_t TaskManageBuildings_GetZoneDistance(Point site, const std::vector<Point>& zones) {
+    int32_t result = -1;
+
+    for (const Point& zone : zones) {
+        const int32_t distance = Access_GetApproximateDistance(site, zone);
+
+        if (result < 0 || distance < result) {
+            result = distance;
+        }
+    }
+
+    return result;
+}
+
+void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& bounds, uint8_t value) {
     const int32_t ulx = std::max(0, bounds.ulx);
     const int32_t uly = std::max(0, bounds.uly);
     const int32_t lrx = std::min(static_cast<int32_t>(ResourceManager_MapSize.x), bounds.lrx);
@@ -157,9 +369,295 @@ void TaskManageBuildings_MarkCells(std::vector<uint8_t>& cells, const Rect& boun
 
     for (int32_t x = ulx; x < lrx; ++x) {
         for (int32_t y = uly; y < lry; ++y) {
-            cells[y * ResourceManager_MapSize.x + x] = 1;
+            cells[y * ResourceManager_MapSize.x + x] = value;
         }
     }
+}
+
+/* The surfaces that all units leaving or reaching the building over the ground pass: those of the units a factory
+ * makes, aircraft aside, or a repair shop's own, as land units come to the land shops, sea units to the dock and supply
+ * trucks and repair units to the landing pad. None for the hangar, which only aircraft reach, and for the other
+ * buildings.
+ */
+uint8_t TaskManageBuildings_GetWaySurfaces(uint16_t team, ResourceID unit_type) {
+    const auto& unit = ResourceManager_GetUnit(unit_type);
+    uint8_t result = SURFACE_TYPE_NONE;
+
+    if (TaskManageBuildings_IsRepairShop(unit_type)) {
+        if (unit_type != HANGAR) {
+            result = unit.GetLandType();
+        }
+
+    } else {
+        uint8_t surfaces = SURFACE_TYPE_LAND | SURFACE_TYPE_WATER | SURFACE_TYPE_COAST;
+        bool is_found = false;
+
+        for (const auto buildable_type : Builder_GetBuildableUnits(team, unit_type)) {
+            const auto& buildable = ResourceManager_GetUnit(buildable_type);
+
+            if (buildable.GetFlags() & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT)) {
+                surfaces &= buildable.GetLandType();
+                is_found = true;
+            }
+        }
+
+        if (is_found) {
+            result = surfaces ? surfaces : unit.GetLandType();
+        }
+    }
+
+    return result;
+}
+
+/* The steps from each cell to the nearest open cell for units that pass the way surfaces, UINT16_MAX where they reach
+ * none. A cell is open to them outside the base circles.
+ */
+void TaskManageBuildings_FindOpenSteps(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                       const std::vector<BaseCircle>& bases, std::vector<uint16_t>& steps) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    std::vector<int32_t> cells;
+
+    steps.assign(map_width * map_height, UINT16_MAX);
+
+    for (int32_t y = 0; y < map_height; ++y) {
+        for (int32_t x = 0; x < map_width; ++x) {
+            if (surfaces[y * map_width + x] & way_surfaces) {
+                bool is_open = true;
+
+                for (uint32_t i = 0; i < bases.size() && is_open; ++i) {
+                    const int32_t distance_x = x - bases[i].center.x;
+                    const int32_t distance_y = y - bases[i].center.y;
+
+                    is_open = distance_x * distance_x + distance_y * distance_y > bases[i].radius * bases[i].radius;
+                }
+
+                if (is_open) {
+                    steps[y * map_width + x] = 0;
+                    cells.push_back(y * map_width + x);
+                }
+            }
+        }
+    }
+
+    for (uint32_t i = 0; i < cells.size(); ++i) {
+        const int32_t x = cells[i] % map_width;
+        const int32_t y = cells[i] / map_width;
+
+        for (int32_t direction = 0; direction < 8; ++direction) {
+            const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+            const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+            if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                (surfaces[next_y * map_width + next_x] & way_surfaces) &&
+                steps[next_y * map_width + next_x] == UINT16_MAX) {
+                steps[next_y * map_width + next_x] = steps[cells[i]] + 1;
+                cells.push_back(next_y * map_width + next_x);
+            }
+        }
+    }
+}
+
+/* Marks the cells of the terrain's seas for units that pass the way surfaces.
+ */
+void TaskManageBuildings_FindSeas(uint8_t way_surfaces, std::vector<uint8_t>& seas) {
+    const World* world = ResourceManager_GetActiveWorld();
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    std::vector<uint8_t> is_visited(map_width * map_height, 0);
+    std::vector<int32_t> cells;
+
+    seas.assign(map_width * map_height, 0);
+
+    for (int32_t start = 0; start < map_width * map_height; ++start) {
+        if (!is_visited[start] && (world->GetSurfaceType(start % map_width, start / map_width) & way_surfaces)) {
+            is_visited[start] = 1;
+            cells.assign(1, start);
+
+            for (uint32_t i = 0; i < cells.size(); ++i) {
+                const int32_t x = cells[i] % map_width;
+                const int32_t y = cells[i] / map_width;
+
+                for (int32_t direction = 0; direction < 8; ++direction) {
+                    const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+                    const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+                    if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                        !is_visited[next_y * map_width + next_x] &&
+                        (world->GetSurfaceType(next_x, next_y) & way_surfaces)) {
+                        is_visited[next_y * map_width + next_x] = 1;
+                        cells.push_back(next_y * map_width + next_x);
+                    }
+                }
+            }
+
+            if (static_cast<int32_t>(cells.size()) * TaskManageBuildings_SeaShare >= map_width * map_height) {
+                for (const int32_t cell : cells) {
+                    seas[cell] = 1;
+                }
+            }
+        }
+    }
+}
+
+/* Whether a marked cell lies within the range of the site.
+ */
+bool TaskManageBuildings_IsReached(const std::vector<uint8_t>& reached, Point site, int32_t range) {
+    ZoneWalker walker(site, range);
+    bool result;
+
+    do {
+        result = reached[walker.GetGridY() * ResourceManager_MapSize.x + walker.GetGridX()] != 0;
+
+    } while (!result && walker.FindNext());
+
+    return result;
+}
+
+/* Marks the way out of the building in the bounds: from its ring cell with the fewest steps to an open cell, each step
+ * to a cell one step nearer. False if no ring cell leads to one; the first ring cell open to its units then stays its
+ * exit.
+ */
+bool TaskManageBuildings_MarkWay(const std::vector<uint8_t>& surfaces, uint8_t way_surfaces,
+                                 const std::vector<uint16_t>& steps, const Rect& bounds, std::vector<uint8_t>& ways) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    int32_t cell = -1;
+    int32_t exit = -1;
+
+    for (int32_t x = std::max(0, bounds.ulx - 1); x <= std::min(map_width - 1, bounds.lrx); ++x) {
+        for (int32_t y = std::max(0, bounds.uly - 1); y <= std::min(map_height - 1, bounds.lry); ++y) {
+            if (x < bounds.ulx || x >= bounds.lrx || y < bounds.uly || y >= bounds.lry) {
+                if (steps[y * map_width + x] != UINT16_MAX && (cell < 0 || steps[y * map_width + x] < steps[cell])) {
+                    cell = y * map_width + x;
+                }
+
+                if (exit < 0 && (surfaces[y * map_width + x] & way_surfaces)) {
+                    exit = y * map_width + x;
+                }
+            }
+        }
+    }
+
+    const bool result = cell >= 0;
+
+    if (!result && exit >= 0) {
+        ways[exit] = 1;
+    }
+
+    if (result) {
+        ways[cell] = 1;
+
+        while (steps[cell] > 0) {
+            const int32_t x = cell % map_width;
+            const int32_t y = cell / map_width;
+            int32_t next = -1;
+
+            for (int32_t direction = 0; direction < 8 && next < 0; ++direction) {
+                const int32_t next_x = x + DIRECTION_OFFSETS[direction].x;
+                const int32_t next_y = y + DIRECTION_OFFSETS[direction].y;
+
+                if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                    steps[next_y * map_width + next_x] == steps[cell] - 1) {
+                    next = next_y * map_width + next_x;
+                }
+            }
+
+#if !defined(NDEBUG)
+            SDL_assert(next >= 0);
+#endif /* !defined(NDEBUG) */
+
+            cell = next;
+            ways[cell] = 1;
+        }
+    }
+
+    return result;
+}
+
+/* Gives the building in the bounds and the planned connectors and unconnected built squares that join it the priority,
+ * unless they hold a more urgent one.
+ */
+void TaskManageBuildings_RankServedConnectors(AccessMap& access_map, std::vector<uint16_t>& ranks, const Rect& bounds,
+                                              uint16_t task_priority) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    std::vector<Point> cells;
+
+    for (int32_t x = bounds.ulx; x < bounds.lrx; ++x) {
+        for (int32_t y = bounds.uly; y < bounds.lry; ++y) {
+            if (ranks[y * map_width + x] > task_priority) {
+                ranks[y * map_width + x] = task_priority;
+                cells.push_back(Point(x, y));
+            }
+        }
+    }
+
+    while (!cells.empty()) {
+        const Point cell = cells.back();
+
+        cells.pop_back();
+
+        for (int32_t direction = 0; direction < 8; direction += 2) {
+            Point next = cell;
+
+            next += DIRECTION_OFFSETS[direction];
+
+            if (next.x >= 0 && next.x < map_width && next.y >= 0 && next.y < ResourceManager_MapSize.y &&
+                ranks[next.y * map_width + next.x] > task_priority &&
+                (access_map(next.x, next.y) == MARKER_PLANNED_SQUARE ||
+                 access_map(next.x, next.y) == MARKER_BUILT_SQUARE)) {
+                ranks[next.y * map_width + next.x] = task_priority;
+                cells.push_back(next);
+            }
+        }
+    }
+}
+
+/* Whether a unit type the building makes that moves on land, which a bridge would let out, has no cell around the
+ * building to be activated to. The team's own units are moved off such cells, so they do not block them.
+ */
+bool TaskManageBuildings_IsShut(UnitInfo& building) {
+    const std::vector<Point> cells = TaskActivate_GetExitCells(&building);
+
+    for (const auto unit_type : Builder_GetBuildableUnits(building.team, building.GetUnitType())) {
+        if (ResourceManager_GetUnit(unit_type).GetLandType() & SURFACE_TYPE_LAND) {
+            bool has_exit = false;
+
+            for (const Point& cell : cells) {
+                if (Access_IsAccessible(unit_type, building.team, cell.x, cell.y,
+                                        AccessModifier_EnemySameClassBlocks)) {
+                    has_exit = true;
+                    break;
+                }
+            }
+
+            if (!has_exit) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+/* Whether the type gets boardwalks: the large buildings but the shipyard and the dock, whose ships need the water
+ * beside them.
+ */
+bool TaskManageBuildings_HasBoardwalks(ResourceID unit_type) {
+    const uint32_t flags = ResourceManager_GetUnit(unit_type).GetFlags();
+
+    return (flags & STATIONARY) && (flags & BUILDING) && !(flags & GROUND_COVER) && unit_type != SHIPYARD &&
+           unit_type != DOCK;
+}
+
+/* Whether the cell touches a side of the bounds from outside.
+ */
+bool TaskManageBuildings_IsBeside(Point site, const Rect& bounds) {
+    const bool is_in_columns = site.x >= bounds.ulx && site.x < bounds.lrx;
+    const bool is_in_rows = site.y >= bounds.uly && site.y < bounds.lry;
+
+    return (is_in_columns && (site.y == bounds.uly - 1 || site.y == bounds.lry)) ||
+           (is_in_rows && (site.x == bounds.ulx - 1 || site.x == bounds.lrx));
 }
 
 TaskManageBuildings::TaskManageBuildings(uint16_t team, Point site)
@@ -180,10 +678,14 @@ void TaskManageBuildings::BuildBridge(Point site, Task* task) {
         }
     }
 
-    SmartPointer<TaskCreateBuilding> create_building_task(
-        new (std::nothrow) TaskCreateBuilding(task, task->GetPriority(), BRIDGE, site, this));
+    const ResourceID builder_type = Builder_GetBuilderType(m_team, BRIDGE);
 
-    AddCreateOrder(&*create_building_task);
+    if (builder_type != INVALID_ID && AiPlayer_Teams[m_team].GetReachMap(builder_type).IsReached(site)) {
+        SmartPointer<TaskCreateBuilding> create_building_task(
+            new (std::nothrow) TaskCreateBuilding(task, task->GetPriority(), BRIDGE, site, this));
+
+        AddCreateOrder(&*create_building_task);
+    }
 }
 
 void TaskManageBuildings::FillMap(uint16_t** construction_map, int32_t ulx, int32_t uly, int32_t lrx, int32_t lry,
@@ -319,8 +821,74 @@ void TaskManageBuildings::MarkBuildingAreas(uint16_t** construction_map, int32_t
     }
 }
 
-void TaskManageBuildings::ClearBuildingAreas(uint16_t** construction_map, TaskCreateBuilding* task) {
+/* Marks the cells where the team can make the type: those that its builders get to, for a task with a builder those
+ * that this one gets to, and where the type needs a water platform, only if the builders of the platforms get there
+ * too.
+ */
+void TaskManageBuildings::FindBuilderCells(std::vector<uint8_t>& cells, ResourceID unit_type,
+                                           TaskCreateBuilding* task) {
+    const ResourceID builder_type = Builder_GetBuilderType(m_team, unit_type);
+    const ResourceID platform_builder_type = Builder_GetBuilderType(m_team, WTRPLTFM);
+    const uint8_t land_type = ResourceManager_GetUnit(unit_type).GetLandType();
+    const int32_t map_width = ResourceManager_MapSize.x;
+
+    cells.assign(map_width * ResourceManager_MapSize.y, 1);
+
+    if (builder_type != INVALID_ID) {
+        AiPlayer_Teams[m_team]
+            .GetReachMap(builder_type)
+            .ClearUnreachedCells(cells, task ? task->GetBuilder() : nullptr);
+    }
+
+    if (platform_builder_type != INVALID_ID && platform_builder_type != builder_type) {
+        const ReachMap& reach_map = AiPlayer_Teams[m_team].GetReachMap(platform_builder_type);
+
+        for (int32_t cell = 0; cell < map_width * ResourceManager_MapSize.y; ++cell) {
+            const Point site(cell % map_width, cell / map_width);
+
+            if (cells[cell] && !reach_map.IsReached(site) &&
+                !(land_type & Access_GetModifiedSurfaceType(site.x, site.y))) {
+                cells[cell] = 0;
+            }
+        }
+    }
+}
+
+/* The cells that the builder of the task does not get to are no site for it, but stay a way out of the buildings beside
+ * them.
+ */
+void TaskManageBuildings::MarkUnreachedSites(uint16_t** construction_map, TaskCreateBuilding* task,
+                                             ResourceID unit_type) {
+    if (task && task->GetBuilder()) {
+        std::vector<uint8_t> builder_cells;
+
+        FindBuilderCells(builder_cells, unit_type, task);
+
+        for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+            for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+                if (!builder_cells[y * ResourceManager_MapSize.x + x] && construction_map[x][y] < AREA_OBSTRUCTED) {
+                    construction_map[x][y] = AREA_OBSTRUCTED;
+                }
+            }
+        }
+    }
+}
+
+void TaskManageBuildings::ClearBuildingAreas(uint16_t** construction_map, ResourceID unit_type) {
     AILOG(log, "Clear building areas.");
+
+    std::vector<uint8_t> builder_cells;
+
+    FindBuilderCells(builder_cells, unit_type, nullptr);
+
+    // a cell that no builder gets to is no site and no way out, like a dangerous one
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (!builder_cells[y * ResourceManager_MapSize.x + x]) {
+                construction_map[x][y] = AREA_DANGERZONE;
+            }
+        }
+    }
 
     int16_t** damage_potential_map =
         AiPlayer_Teams[m_team].GetDamagePotentialMap(ENGINEER, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
@@ -335,20 +903,21 @@ void TaskManageBuildings::ClearBuildingAreas(uint16_t** construction_map, TaskCr
         }
     }
 
-    if (!TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, MINELAYR)) {
-        for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End();
-             it != it_end; ++it) {
-            if ((*it).team == m_team && (*it).GetUnitType() == LANDMINE) {
-                construction_map[(*it).grid_x][(*it).grid_y] = AREA_OBSTRUCTED;
-            }
-        }
-    }
+    {
+        const bool has_minelayers =
+            TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, MINELAYR);
+        const bool has_sea_minelayers =
+            TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, SEAMNLYR);
 
-    if (!TaskManageBuildings_IsUnitAvailable(m_team, &UnitsManager_MobileLandSeaUnits, SEAMNLYR)) {
+        // a mine of the team that no minelayer can lift now is an obstacle
         for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End();
              it != it_end; ++it) {
-            if ((*it).team == m_team && (*it).GetUnitType() == SEAMINE) {
-                construction_map[(*it).grid_x][(*it).grid_y] = AREA_OBSTRUCTED;
+            if ((*it).team == m_team && ((*it).GetUnitType() == LANDMINE || (*it).GetUnitType() == SEAMINE)) {
+                const bool has_layers = (*it).GetUnitType() == LANDMINE ? has_minelayers : has_sea_minelayers;
+
+                if (!has_layers || AiPlayer_Teams[m_team].IsClearingBlocked(Point((*it).grid_x, (*it).grid_y))) {
+                    construction_map[(*it).grid_x][(*it).grid_y] = AREA_OBSTRUCTED;
+                }
             }
         }
     }
@@ -459,12 +1028,7 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
     }
 
     bool is_water = ResourceManager_GetUnit(unit_type).GetLandType() == SURFACE_TYPE_WATER;
-    bool needs_land_access = unit_type == LIGHTPLT || unit_type == LANDPLT || unit_type == DEPOT ||
-                             unit_type == TRAINHAL || unit_type == LANDPAD;
-
-    if (task_priority <= TASK_PRIORITY_LAND_ACCESS_THRESHOLD) {
-        needs_land_access = false;
-    }
+    const bool needs_land_access = TaskManageBuildings_NeedsLandAccess(unit_type, task_priority);
 
     auto world = ResourceManager_GetActiveWorld();
 
@@ -549,20 +1113,6 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
         }
     }
 
-    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
-         ++it) {
-        if ((*it).team == m_team &&
-            ((*it).GetUnitType() == BARRACKS || (*it).GetUnitType() == DEPOT || (*it).GetUnitType() == DOCK ||
-             (*it).GetUnitType() == TRAINHAL || (*it).GetUnitType() == LIGHTPLT || (*it).GetUnitType() == LANDPLT ||
-             (*it).GetUnitType() == SHIPYARD)) {
-            Rect bounds;
-
-            (*it).GetBounds(&bounds);
-
-            ClearPathways(construction_map, bounds, unit_size);
-        }
-    }
-
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
         if (it->Get() != task && (*it).GetUnitType() != CNCT_4W && (*it).GetUnitType() != BRIDGE &&
             (*it).GetUnitType() != WTRPLTFM && (*it).HasCommittedToSite()) {
@@ -575,24 +1125,228 @@ void TaskManageBuildings::ClearPlannedBuildings(uint16_t** construction_map, Tas
     }
 }
 
-/* The team's repair shops, built or planned, other than the task's own. A planned shop counts before its builder sets
- * out, as a ring could not be cleared once a building stands in it. Landing pads are ground cover.
+/* The surfaces that each cell offers the team's land and sea units by what the team knows: the terrain's, land on a
+ * water platform, land and water under a bridge, and none under a building, a build site or a mine of another team
+ * that the team has detected. With the plans, the planned water platforms and buildings other than the task's count
+ * too.
  */
-void TaskManageBuildings::FindShops(std::vector<Shop>& shops, TaskCreateBuilding* task) {
+void TaskManageBuildings::FindWaySurfaces(std::vector<uint8_t>& surfaces, TaskCreateBuilding* task, bool with_plans) {
+    const World* world = ResourceManager_GetActiveWorld();
+    const int32_t map_width = ResourceManager_MapSize.x;
     SmartList<UnitInfo>* const lists[] = {&UnitsManager_StationaryUnits, &UnitsManager_GroundCoverUnits};
 
-    shops.clear();
+    surfaces.resize(map_width * ResourceManager_MapSize.y);
+
+    for (int32_t x = 0; x < map_width; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            surfaces[y * map_width + x] = world->GetSurfaceType(x, y);
+        }
+    }
+
+    for (auto it = UnitsManager_GroundCoverUnits.Begin(), it_end = UnitsManager_GroundCoverUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == m_team || (*it).IsVisibleToTeam(m_team) || (*it).IsDetectedByTeam(m_team)) {
+            if ((*it).GetUnitType() == BRIDGE) {
+                surfaces[(*it).grid_y * map_width + (*it).grid_x] = SURFACE_TYPE_LAND | SURFACE_TYPE_WATER;
+
+            } else if ((*it).GetUnitType() == WTRPLTFM) {
+                surfaces[(*it).grid_y * map_width + (*it).grid_x] = SURFACE_TYPE_LAND;
+            }
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && with_plans; ++it) {
+        if (it->Get() != task && (*it).GetUnitType() == WTRPLTFM) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            TaskManageBuildings_MarkCells(surfaces, bounds, SURFACE_TYPE_LAND);
+        }
+    }
 
     for (SmartList<UnitInfo>* const list : lists) {
         for (auto it = list->Begin(), it_end = list->End(); it != it_end; ++it) {
-            if ((*it).team == m_team && TaskManageBuildings_IsRepairShop((*it).GetUnitType())) {
-                Shop shop;
+            if (((*it).team == m_team || (*it).IsVisibleToTeam(m_team) || (*it).IsDetectedByTeam(m_team)) &&
+                Access_IsBlockingStationaryUnit(*it, m_team)) {
+                Rect bounds;
 
-                shop.unit_type = (*it).GetUnitType();
-                (*it).GetBounds(&shop.bounds);
+                (*it).GetBounds(&bounds);
 
-                shops.push_back(shop);
+                TaskManageBuildings_MarkCells(surfaces, bounds, SURFACE_TYPE_NONE);
             }
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && with_plans; ++it) {
+        const ResourceID unit_type = (*it).GetUnitType();
+
+        if (it->Get() != task && unit_type != CNCT_4W && unit_type != BRIDGE && unit_type != WTRPLTFM) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            TaskManageBuildings_MarkCells(surfaces, bounds, SURFACE_TYPE_NONE);
+        }
+    }
+}
+
+/* Plans the ways out of the team's factories and repair shops, built or planned other than the task's: from the ring
+ * cell nearest to an open cell the shortest way there, which no site takes. A building of the unit type keeps its own
+ * way out if it is one of them; the map then holds the steps on its surfaces, and the seas where its units cannot pass
+ * land.
+ */
+void TaskManageBuildings::FindWays(WayMap& way_map, ResourceID unit_type, TaskCreateBuilding* task) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    std::vector<int16_t> type_surfaces(UNIT_END, -1);
+    std::vector<ResourceID> buildings;
+    std::vector<Rect> building_bounds;
+    std::vector<uint8_t> surfaces;
+    std::vector<uint8_t> way_classes;
+
+    AILOG(log, "Find ways out.");
+
+    FindWaySurfaces(surfaces, task, true);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == m_team) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            buildings.push_back((*it).GetUnitType());
+            building_bounds.push_back(bounds);
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if (it->Get() != task) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            buildings.push_back((*it).GetUnitType());
+            building_bounds.push_back(bounds);
+        }
+    }
+
+    buildings.push_back(unit_type);
+
+    for (const ResourceID building : buildings) {
+        if (type_surfaces[building] < 0) {
+            const uint8_t way_class = TaskManageBuildings_GetWaySurfaces(m_team, building);
+
+            type_surfaces[building] = way_class;
+
+            if (way_class != SURFACE_TYPE_NONE &&
+                std::find(way_classes.begin(), way_classes.end(), way_class) == way_classes.end()) {
+                way_classes.push_back(way_class);
+            }
+        }
+    }
+
+    buildings.pop_back();
+
+    way_map.ways.assign(map_width * ResourceManager_MapSize.y, 0);
+    way_map.surfaces = static_cast<uint8_t>(type_surfaces[unit_type]);
+    way_map.steps.clear();
+    way_map.seas.clear();
+
+    for (const uint8_t way_class : way_classes) {
+        std::vector<uint16_t> steps;
+
+        TaskManageBuildings_FindOpenSteps(surfaces, way_class, AiPlayer_Teams[m_team].GetOwnBases(), steps);
+
+        for (uint32_t i = 0; i < buildings.size(); ++i) {
+            if (type_surfaces[buildings[i]] == way_class &&
+                !TaskManageBuildings_MarkWay(surfaces, way_class, steps, building_bounds[i], way_map.ways)) {
+                AILOG_LOG(log, "{} at [{},{}] has no way out.",
+                          ResourceManager_GetUnit(buildings[i]).GetSingularName().data(), building_bounds[i].ulx + 1,
+                          building_bounds[i].uly + 1);
+            }
+        }
+
+        if (way_class == way_map.surfaces) {
+            way_map.steps = std::move(steps);
+        }
+    }
+
+    if (way_map.surfaces != SURFACE_TYPE_NONE && !(way_map.surfaces & SURFACE_TYPE_LAND)) {
+        TaskManageBuildings_FindSeas(way_map.surfaces, way_map.seas);
+    }
+}
+
+/* No site takes a cell of a way out, which stays passable ground for the exit checks.
+ */
+void TaskManageBuildings::MarkWays(uint16_t** construction_map, const WayMap& way_map) {
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (way_map.ways[y * ResourceManager_MapSize.x + x] && construction_map[x][y] < AREA_PATHWAY) {
+                construction_map[x][y] = AREA_PATHWAY;
+            }
+        }
+    }
+}
+
+/* Whether the building of the way map, of the size at the site, keeps a way out: a ring cell, by a sea if asked, from
+ * which the steps lead to an open cell without passing the site.
+ */
+bool TaskManageBuildings::HasWayOut(const WayMap& way_map, Point site, int32_t unit_size, bool needs_sea) {
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_height = ResourceManager_MapSize.y;
+    bool result = false;
+
+    for (int32_t x = std::max(0, site.x - 1); x <= std::min(map_width - 1, site.x + unit_size) && !result; ++x) {
+        for (int32_t y = std::max(0, site.y - 1); y <= std::min(map_height - 1, site.y + unit_size) && !result; ++y) {
+            int32_t cell = y * map_width + x;
+
+            if ((x < site.x || x >= site.x + unit_size || y < site.y || y >= site.y + unit_size) &&
+                way_map.steps[cell] != UINT16_MAX && (!needs_sea || way_map.seas[cell])) {
+                while (cell >= 0 && way_map.steps[cell] > 0) {
+                    const int32_t cell_x = cell % map_width;
+                    const int32_t cell_y = cell / map_width;
+                    int32_t next = -1;
+
+                    for (int32_t direction = 0; direction < 8 && next < 0; ++direction) {
+                        const int32_t next_x = cell_x + DIRECTION_OFFSETS[direction].x;
+                        const int32_t next_y = cell_y + DIRECTION_OFFSETS[direction].y;
+
+                        if (next_x >= 0 && next_x < map_width && next_y >= 0 && next_y < map_height &&
+                            (next_x < site.x || next_x >= site.x + unit_size || next_y < site.y ||
+                             next_y >= site.y + unit_size) &&
+                            way_map.steps[next_y * map_width + next_x] == way_map.steps[cell] - 1) {
+                            next = next_y * map_width + next_x;
+                        }
+                    }
+
+                    cell = next;
+                }
+
+                result = cell >= 0;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* The team's repair shops, built or planned, other than the task's own. A planned shop counts before its builder sets
+ * out, as a ring could not be cleared once a building stands in it. Landing pads are stationary units like the other
+ * shops.
+ */
+void TaskManageBuildings::FindShops(std::vector<Shop>& shops, TaskCreateBuilding* task) {
+    shops.clear();
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).team == m_team && TaskManageBuildings_IsRepairShop((*it).GetUnitType())) {
+            Shop shop;
+
+            shop.unit_type = (*it).GetUnitType();
+            (*it).GetBounds(&shop.bounds);
+
+            shops.push_back(shop);
         }
     }
 
@@ -763,6 +1517,20 @@ bool TaskManageBuildings::IsShopNearBase(Point site) {
     return result;
 }
 
+int32_t TaskManageBuildings_GetFrontDistance(uint16_t team, Point site, const std::vector<Point>& zones) {
+    int32_t result = TaskManageBuildings_GetZoneDistance(site, zones);
+
+    for (const BaseCircle& base : AiPlayer_Teams[team].GetEnemyBases()) {
+        const int32_t distance = std::max(0, TaskManageBuildings_GetEdgeDistance(site, base));
+
+        if (result < 0 || distance < result) {
+            result = distance;
+        }
+    }
+
+    return result;
+}
+
 bool TaskManageBuildings::FillBlockMap(int32_t ul1, int32_t lr1, int32_t ul2, int32_t lr2, int8_t* address_a,
                                        int8_t* address_b) {
     int32_t distance = ul1 - ul2;
@@ -867,7 +1635,11 @@ void TaskManageBuildings::LimitBlockSize(uint16_t** construction_map, int32_t un
     delete[] block_map;
 }
 
-int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type) {
+/* The value of a site. A repair shop is drawn toward the nearest enemy base and the kill zones only where the pull is
+ * on; without it the shop stays near the building site of the manager.
+ */
+int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Point site, ResourceID unit_type,
+                                               const SiteFront& front, bool is_pulled) {
     int32_t cargo_total;
 
     if (unit_type == MININGST) {
@@ -892,7 +1664,8 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
         }
 
     } else {
-        const int32_t front_base = TaskManageBuildings_IsRepairShop(unit_type) ? FindFrontBase(site) : -1;
+        const bool is_shop = TaskManageBuildings_IsRepairShop(unit_type);
+        const int32_t front_base = (is_shop && is_pulled) ? FindFrontBase(site) : -1;
         int32_t marker;
 
         if (front_base >= 0) {
@@ -902,6 +1675,23 @@ int32_t TaskManageBuildings::EvaluateSiteValue(uint16_t** construction_map, Poin
         } else {
             cargo_total = -Access_GetApproximateDistance(site, building_site);
         }
+
+        if (is_shop) {
+            const int32_t zone_distance = is_pulled ? TaskManageBuildings_GetZoneDistance(site, front.zones) : -1;
+
+            if (zone_distance >= 0) {
+                cargo_total -= zone_distance;
+            }
+
+        } else {
+            const int32_t front_distance = TaskManageBuildings_GetFrontDistance(m_team, site, front.zones);
+
+            if (front_distance >= 0) {
+                cargo_total += std::min(front_distance, front.limit) / 2;
+            }
+        }
+
+        cargo_total -= AiPlayer_Teams[m_team].GetKillZones().GetLoss(site, SiteKillZoneRange);
 
         marker = construction_map[site.x][site.y];
 
@@ -1124,32 +1914,103 @@ bool TaskManageBuildings::IsSafeSite(uint16_t** construction_map, Point site, Re
     return result;
 }
 
+/* The rank of a site, SITE_RANK_NONE if it breaks a rule it has to keep. Only a land site of a building that needs
+ * land access may break the base margin or the spacing of a repair shop, as it still ranks above every water site. A
+ * building that keeps a way out ranks a site with one higher, and one whose units cannot pass land takes only a site
+ * with a way out to a sea.
+ */
+int32_t TaskManageBuildings::GetSiteRank(uint16_t** construction_map, ResourceID unit_type, Point site,
+                                         const ShopSite* shop_site, bool needs_land_access, const WayMap& way_map) {
+    const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
+    const bool is_land_site =
+        needs_land_access && TaskManageBuildings_IsLandSite(construction_map, unit_type, site, unit_size);
+    const bool is_spaced = !shop_site || IsShopSpaced(*shop_site, site, unit_size);
+    const bool is_near_base = !shop_site || IsShopNearBase(site);
+    int32_t result;
+
+    if (is_land_site) {
+        if (is_near_base) {
+            result = is_spaced ? SITE_RANK_LAND_BEST : SITE_RANK_LAND_NEAR_BASE;
+
+        } else {
+            result = is_spaced ? SITE_RANK_LAND_SPACED : SITE_RANK_LAND;
+        }
+
+    } else if (is_spaced && is_near_base) {
+        result = SITE_RANK_ANY;
+
+    } else {
+        result = SITE_RANK_NONE;
+    }
+
+    if (result != SITE_RANK_NONE && way_map.surfaces != SURFACE_TYPE_NONE) {
+        const bool needs_sea = !(way_map.surfaces & SURFACE_TYPE_LAND);
+
+        if (HasWayOut(way_map, site, unit_size, needs_sea)) {
+            result += SITE_RANK_WAY_OUT;
+
+        } else if (needs_sea) {
+            result = SITE_RANK_NONE;
+        }
+    }
+
+    return result;
+}
+
+/* Finds the best site on the site map: the highest rank first, the highest value within a rank. A repair shop that
+ * needs land access is drawn toward the front on land only.
+ */
 bool TaskManageBuildings::EvaluateSite(uint16_t** construction_map, ResourceID unit_type, Point& site,
-                                       const ShopSite* shop_site) {
+                                       const ShopSite* shop_site, bool needs_land_access, const WayMap& way_map) {
     const int32_t unit_size = (ResourceManager_GetUnit(unit_type).GetFlags() & BUILDING) ? 2 : 1;
     Point position;
+    SiteFront front;
     int32_t site_value;
     int32_t best_site_value{INT32_MIN};
+    int32_t best_site_rank{SITE_RANK_NONE};
     bool is_site_found = false;
     bool result;
 
     AILOG(log, "Find site / site map.");
 
+    front.zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+    front.limit = Builder_GetBuildableUnits(m_team, unit_type).empty() ? INT32_MAX : 2 * SiteFrontRange;
+
     for (position.x = 0; position.x < ResourceManager_MapSize.x; ++position.x) {
         for (position.y = 0; position.y < ResourceManager_MapSize.y; ++position.y) {
             if (construction_map[position.x][position.y] < AREA_FREE) {
-                site_value = EvaluateSiteValue(construction_map, position, unit_type);
+                const int32_t site_rank =
+                    GetSiteRank(construction_map, unit_type, position, shop_site, needs_land_access, way_map);
 
-                if ((!is_site_found || site_value > best_site_value) &&
-                    IsSafeSite(construction_map, position, unit_type) &&
-                    (!shop_site || (IsShopRingFree(*shop_site, position, unit_size) &&
-                                    IsShopSpaced(*shop_site, position, unit_size) && IsShopNearBase(position)))) {
-                    site = position;
-                    best_site_value = site_value;
-                    is_site_found = true;
+                if (site_rank >= best_site_rank && site_rank != SITE_RANK_NONE) {
+                    site_value =
+                        EvaluateSiteValue(construction_map, position, unit_type, front,
+                                          !needs_land_access || site_rank % SITE_RANK_WAY_OUT >= SITE_RANK_LAND);
+
+                    if ((!is_site_found || site_rank > best_site_rank || site_value > best_site_value) &&
+                        IsSafeSite(construction_map, position, unit_type) &&
+                        (!shop_site || IsShopRingFree(*shop_site, position, unit_size))) {
+                        site = position;
+                        best_site_value = site_value;
+                        best_site_rank = site_rank;
+                        is_site_found = true;
+                    }
                 }
             }
         }
+    }
+
+    if (is_site_found && needs_land_access) {
+        static const char* const rank_names[] = {"water", "land outside the base margin and below its spacing",
+                                                 "land outside the base margin", "land below its spacing", "land"};
+
+        AILOG_LOG(log, "{} site [{},{}] is on {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
+                  site.x + 1, site.y + 1, rank_names[best_site_rank % SITE_RANK_WAY_OUT]);
+    }
+
+    if (is_site_found && way_map.surfaces != SURFACE_TYPE_NONE) {
+        AILOG_LOG(log, "{} site [{},{}] has {} way out.", ResourceManager_GetUnit(unit_type).GetSingularName().data(),
+                  site.x + 1, site.y + 1, (best_site_rank >= SITE_RANK_WAY_OUT) ? "a" : "no");
     }
 
     if (is_site_found) {
@@ -1206,10 +2067,15 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
         MarkBuildingAreas(construction_map, area_expanse, unit_size);
     }
 
-    ClearBuildingAreas(construction_map, task);
+    WayMap way_map;
+
+    ClearBuildingAreas(construction_map, unit_type);
     ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
     MarkShopRings(construction_map, task);
+    FindWays(way_map, unit_type, task);
+    MarkWays(construction_map, way_map);
     LimitBlockSize(construction_map, unit_size);
+    MarkUnreachedSites(construction_map, task, unit_type);
 
     if (TaskManageBuildings_IsRepairShop(unit_type)) {
         ShopSite shop_site;
@@ -1224,7 +2090,8 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
             }
         }
 
-        result = EvaluateSite(construction_map, unit_type, site, &shop_site);
+        result = EvaluateSite(construction_map, unit_type, site, &shop_site,
+                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority), way_map);
 
         if (result) {
             AILOG_LOG(log, "{} site [{},{}] keeps {} cells from {} shops of its type.",
@@ -1242,11 +2109,34 @@ bool TaskManageBuildings::FindSite(ResourceID unit_type, TaskCreateBuilding* tas
                     ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1, base.team,
                     base.center.x + 1, base.center.y + 1, TaskManageBuildings_GetEdgeDistance(site, base) / 2);
             }
+
+            const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+
+            if (!zones.empty()) {
+                AILOG_LOG(log, "{} site [{},{}] lies about {} cells from the nearest of {} kill zones.",
+                          ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1,
+                          TaskManageBuildings_GetZoneDistance(site, zones) / 2, zones.size());
+            }
 #endif /* !defined(NDEBUG) */
         }
 
     } else {
-        result = EvaluateSite(construction_map, unit_type, site, nullptr);
+        result = EvaluateSite(construction_map, unit_type, site, nullptr,
+                              TaskManageBuildings_NeedsLandAccess(unit_type, task_priority), way_map);
+
+#if !defined(NDEBUG)
+        if (result && unit_type != MININGST) {
+            const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+            const int32_t front_distance = TaskManageBuildings_GetFrontDistance(m_team, site, zones);
+
+            if (front_distance >= 0) {
+                AILOG_LOG(log,
+                          "{} site [{},{}] lies about {} cells from the front of {} kill zones and {} enemy bases.",
+                          ResourceManager_GetUnit(unit_type).GetSingularName().data(), site.x + 1, site.y + 1,
+                          front_distance / 2, zones.size(), AiPlayer_Teams[m_team].GetEnemyBases().size());
+            }
+        }
+#endif /* !defined(NDEBUG) */
     }
 
     DeleteMap(construction_map);
@@ -1339,12 +2229,232 @@ bool TaskManageBuildings::CreateBuildings(int32_t building_demand, ResourceID un
     return false;
 }
 
+/* The entry of the factory type in the list, a new one if it has none.
+ */
+TaskManageBuildings::FactoryWork& TaskManageBuildings::GetFactoryWork(std::vector<FactoryWork>& works,
+                                                                      ResourceID factory_type) {
+    size_t index = 0;
+
+    while (index < works.size() && works[index].factory_type != factory_type) {
+        ++index;
+    }
+
+    if (index == works.size()) {
+        works.push_back({factory_type, 0, 0, 0});
+    }
+
+    return works[index];
+}
+
+/* Whether more turns of work wait for each factory of the first type.
+ */
+bool TaskManageBuildings::HasMoreWork(const FactoryWork& work, const FactoryWork& other) {
+    const int32_t turns = work.turns * std::max(other.factories, 1);
+    const int32_t other_turns = other.turns * std::max(work.factories, 1);
+
+    return turns != other_turns ? turns > other_turns : work.factory_type < other.factory_type;
+}
+
+/* Finds the work that waits for each factory type, the most per factory first. An order that several types can start
+ * counts for the first of them that the team has, or for its first choice while the team has none.
+ */
+void TaskManageBuildings::FindFactoryWork(std::vector<FactoryWork>& works) {
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
+        if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskCreateUnit) {
+            TaskCreateUnit* const order = dynamic_cast<TaskCreateUnit*>(it->Get());
+            UnitInfo* const factory = order->GetBuilder();
+
+            if (factory) {
+                GetFactoryWork(works, factory->GetUnitType()).turns += factory->build_time;
+
+            } else if (order->GetBuilderType() != INVALID_ID && order->IsNeeded()) {
+                const std::vector<ResourceID>& factory_types = order->GetFactoryTypes();
+                size_t index = 0;
+
+                while (index < factory_types.size() && !TaskManager.HasFactory(m_team, {factory_types[index]})) {
+                    ++index;
+                }
+
+                FactoryWork& work = GetFactoryWork(works, factory_types[index < factory_types.size() ? index : 0]);
+
+                ++work.orders;
+                work.turns += BuildMenu_GetTurnsToBuild(order->GetUnitType(), m_team);
+            }
+        }
+    }
+
+    for (FactoryWork& work : works) {
+        work.factories = GetUnitCount(work.factory_type, TASK_PRIORITY_BUILDING_FACTORY);
+    }
+
+    std::sort(works.begin(), works.end(), HasMoreWork);
+}
+
+/* Ends the projects for further factories that no builder has taken yet and whose type no order waits for any more.
+ */
+void TaskManageBuildings::DropFactoryProjects(const std::vector<FactoryWork>& works) {
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if ((*it).GetParent() == this && (*it).GetPriority() == TASK_PRIORITY_BUILDING_FACTORY &&
+            !(*it).IsActivelyBuilding() && !(*it).GetBuilder() &&
+            TaskManager.HasFactory(m_team, {(*it).GetUnitType()})) {
+            bool is_wanted = false;
+
+            for (const FactoryWork& work : works) {
+                is_wanted = is_wanted || (work.factory_type == (*it).GetUnitType() && work.orders > 0);
+            }
+
+            if (!is_wanted) {
+                AILOG(log, "Manager: no order waits for the {}.", (*it).WriteStatusLog());
+
+                (*it).RemoveSelf();
+            }
+        }
+    }
+}
+
+/* Raises a project for a building of the type that ranks below the priority to it. False if there is none.
+ */
+bool TaskManageBuildings::RaiseProject(ResourceID unit_type, uint16_t task_priority) {
+    bool result = false;
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && !result; ++it) {
+        if ((*it).GetUnitType() == unit_type && !(*it).IsActivelyBuilding() &&
+            (*it).ComparePriority(task_priority) > 0) {
+            AILOG(log, "Manager: {}, priority {:#x} to {:#x}.", (*it).WriteStatusLog(), (*it).GetPriority(),
+                  task_priority);
+
+            (*it).Prioritize(task_priority);
+
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+bool TaskManageBuildings::PlansFactories() {
+    return GetUnitCount(LIGHTPLT, 0x00) > 0 && GetUnitCount(LANDPLT, 0x00) > 0;
+}
+
+/* Plans a further factory of the type that the most work waits for, while this work, shared by the factories of the
+ * type, takes longer than a further one takes to build. Without a site for one of that type the next type gets its
+ * turn. All factories, standing or coming, use at 1x at most three quarters of the raw materials that the mining
+ * stations can yield, and what they lack for a further one goes into the mining needs. No further one is planned while
+ * more of them wait for a builder than half the number of builders that the team has.
+ */
+bool TaskManageBuildings::PlanFactories() {
+    std::vector<FactoryWork> works;
+    int32_t raw_yield = 0;
+    int32_t raw_use = 0;
+    int32_t open_projects = 0;
+    bool result = false;
+
+    factory_demand = 0;
+
+    FindFactoryWork(works);
+    DropFactoryProjects(works);
+
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+        raw_use += Cargo_GetRawConsumptionRate((*it).GetUnitType(), 1);
+
+        if ((*it).GetUnitType() == MININGST) {
+            raw_yield += std::min<int32_t>((*it).raw_mining_max, StationCapacity) * Cargo_GetMiningFactor(m_team) / 4;
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        const int32_t raw_rate = Cargo_GetRawConsumptionRate((*it).GetUnitType(), 1);
+
+        if (raw_rate > 0 &&
+            ((*it).IsActivelyBuilding() || (*it).ComparePriority(TASK_PRIORITY_BUILDING_FACTORY) <= 0)) {
+            raw_use += raw_rate;
+
+            if (!(*it).GetBuilder()) {
+                ++open_projects;
+            }
+        }
+    }
+
+    for (const FactoryWork& work : works) {
+        const ResourceID builder_type = AiPlayer_Teams[m_team].GetBuilderType(work.factory_type);
+        const int32_t turns_to_build = BuildMenu_GetTurnsToBuild(work.factory_type, m_team);
+        const int32_t turns = work.turns / std::max(work.factories, 1);
+        const int32_t raw_rate = Cargo_GetRawConsumptionRate(work.factory_type, 1);
+        int32_t builders = 0;
+
+        for (auto it = UnitsManager_MobileLandSeaUnits.Begin(), it_end = UnitsManager_MobileLandSeaUnits.End();
+             it != it_end; ++it) {
+            if ((*it).team == m_team && (*it).GetUnitType() == builder_type) {
+                ++builders;
+            }
+        }
+
+        if (work.orders > 0) {
+            AILOG(log,
+                  "Manager: {} orders wait for {} {}, {} turns of work each, {} to build one. All use {} of {} raw "
+                  "materials, {} projects wait for one of {} builders.",
+                  work.orders, work.factories, ResourceManager_GetUnit(work.factory_type).GetPluralName().data(), turns,
+                  turns_to_build, raw_use, raw_yield, open_projects, builders);
+        }
+
+        if (!result && work.orders > 0 && (work.factories == 0 || turns > turns_to_build) &&
+            open_projects <= builders / 2) {
+            const int32_t raw_shortage = ((raw_use + raw_rate) * 4 + 2) / 3 - raw_yield;
+
+            if (raw_shortage > 0) {
+                factory_demand = std::max(factory_demand, raw_shortage);
+
+            } else {
+                result = RaiseProject(work.factory_type, TASK_PRIORITY_BUILDING_FACTORY) ||
+                         CreateBuilding(work.factory_type, this, TASK_PRIORITY_BUILDING_FACTORY);
+            }
+        }
+    }
+
+    return result;
+}
+
+/* While projects wait for a builder of a type that no factory of the team makes, the factory for it ranks with the
+ * first Light Vehicle Plant. Without it the team never gets a further builder of the type.
+ */
+bool TaskManageBuildings::PlanBuilderFactory() {
+    const AiPlayer& player = AiPlayer_Teams[m_team];
+    std::vector<ResourceID> factory_types;
+    bool result = false;
+
+    if (GetUnitCount(LIGHTPLT, 0x00) > 0) {
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if (!(*it).GetBuilder() && !(*it).IsActivelyBuilding()) {
+                const ResourceID factory_type = player.GetBuilderType(player.GetBuilderType((*it).GetUnitType()));
+
+                if (player.GetBuilderType(factory_type) != INVALID_ID &&
+                    std::find(factory_types.begin(), factory_types.end(), factory_type) == factory_types.end()) {
+                    factory_types.push_back(factory_type);
+                }
+            }
+        }
+    }
+
+    for (size_t i = 0; i < factory_types.size() && !result; ++i) {
+        if (GetUnitCount(factory_types[i], 0x00) == 0) {
+            result = RaiseProject(factory_types[i], TASK_PRIORITY_BUILDING_LIGHT_PLANT) ||
+                     (GetUnitCount(factory_types[i], TASK_PRIORITY_BUILDING_LIGHT_PLANT) == 0 &&
+                      CreateBuilding(factory_types[i], this, TASK_PRIORITY_BUILDING_LIGHT_PLANT));
+        }
+    }
+
+    return result;
+}
+
 bool TaskManageBuildings::PlanNextBuildJob() {
     bool result;
 
     if (units.GetCount()) {
         if (!GetUnitCount(LIGHTPLT, TASK_PRIORITY_BUILDING_LIGHT_PLANT) &&
             CreateBuilding(LIGHTPLT, this, TASK_PRIORITY_BUILDING_LIGHT_PLANT)) {
+            result = true;
+
+        } else if (PlanBuilderFactory()) {
             result = true;
 
         } else if (!GetUnitCount(LANDPLT, TASK_PRIORITY_BUILDING_HEAVY_PLANT) &&
@@ -1359,6 +2469,10 @@ bool TaskManageBuildings::PlanNextBuildJob() {
             int32_t unit_count_trainhall = GetUnitCount(TRAINHAL, 0x00);
             int32_t total_unit_count = unit_count_lightplant + unit_count_landplant + unit_count_airplant +
                                        unit_count_shipyard + unit_count_trainhall;
+
+            if (PlansFactories() && PlanFactories()) {
+                return true;
+            }
 
             if (unit_count_lightplant > 0 && unit_count_landplant > 0) {
                 if (!GetUnitCount(AIRPLT, TASK_PRIORITY_BUILDING_HEAVY_PLANT) &&
@@ -1565,6 +2679,259 @@ void TaskManageBuildings::UpdateCargoDemand(int16_t* limit, int16_t* material, i
     }
 }
 
+/* The stock and storage capacity of the complex, what its buildings use per turn and what its mining stations yield.
+ */
+TaskManageBuildings::ComplexEconomy TaskManageBuildings::GetComplexEconomy(Complex* complex) {
+    const int32_t factor = Cargo_GetMiningFactor(m_team);
+    ComplexEconomy result;
+
+    complex->GetCargoInfo(result.stock, result.capacity);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).GetComplex() == complex) {
+            if ((*it).GetUnitType() == MININGST) {
+                if (TaskManageBuildings_IsMining(*it, complex)) {
+                    result.yield.raw += ((*it).raw_mining * factor) / 4;
+                    result.yield.fuel += ((*it).fuel_mining * factor) / 4;
+                    result.yield.gold += ((*it).gold_mining * factor) / 4;
+                }
+
+            } else {
+                const Cargo net = Cargo_GetNetProduction(it->Get(), true);
+
+                result.usage.raw -= net.raw;
+                result.usage.fuel -= net.fuel;
+                result.usage.gold -= net.gold;
+            }
+        }
+    }
+
+    return result;
+}
+
+/* Moves one unit of the station's mining from one cargo type, or from its free capacity, to another and keeps the
+ * complex's yields in step.
+ */
+void TaskManageBuildings::MoveMining(UnitInfo& station, ComplexEconomy& economy, int32_t from_type, int32_t to_type) {
+    const int32_t factor = Cargo_GetMiningFactor(m_team);
+    uint8_t* const to_mining = TaskManageBuildings_GetMining(station, to_type);
+
+    if (from_type == FreeCapacity) {
+        ++station.total_mining;
+
+    } else {
+        uint8_t* const from_mining = TaskManageBuildings_GetMining(station, from_type);
+
+        *TaskManageBuildings_GetCargo(economy.yield, from_type) -=
+            TaskManageBuildings_GetStepYield(*from_mining, factor);
+        --*from_mining;
+    }
+
+    ++*to_mining;
+    *TaskManageBuildings_GetCargo(economy.yield, to_type) += TaskManageBuildings_GetStepYield(*to_mining, factor);
+}
+
+/* Raises the complex's mining of raw materials or fuel toward the target yield, from free capacity or from gold.
+ */
+void TaskManageBuildings::RaiseMining(Complex* complex, ComplexEconomy& economy, int32_t cargo_type, int32_t target,
+                                      int32_t from_type) {
+    const int16_t* const yield = TaskManageBuildings_GetCargo(economy.yield, cargo_type);
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End();
+         it != it_end && *yield < target; ++it) {
+        if (TaskManageBuildings_IsMining(*it, complex)) {
+            const uint8_t* const mining = TaskManageBuildings_GetMining(*it, cargo_type);
+            const int32_t mining_max = TaskManageBuildings_GetMiningMax(*it, cargo_type);
+
+            while (*yield < target && *mining < mining_max &&
+                   (from_type == FreeCapacity
+                        ? (*it).raw_mining + (*it).fuel_mining + (*it).gold_mining < TaskManageBuildings_StationCapacity
+                        : (*it).gold_mining > 0)) {
+                MoveMining(*it, economy, from_type, cargo_type);
+            }
+        }
+    }
+}
+
+/* Brings the complex's yield of raw materials or fuel to what its buildings use and half the room left in its
+ * storage: down by moving mining to gold where a station has gold left to mine, up from free capacity first and then
+ * from gold.
+ */
+void TaskManageBuildings::BalanceMining(Complex* complex, ComplexEconomy& economy, int32_t cargo_type) {
+    const int32_t factor = Cargo_GetMiningFactor(m_team);
+    const int16_t* const yield = TaskManageBuildings_GetCargo(economy.yield, cargo_type);
+    const int32_t room = std::max(*TaskManageBuildings_GetCargo(economy.capacity, cargo_type) -
+                                      *TaskManageBuildings_GetCargo(economy.stock, cargo_type),
+                                  0);
+    const int32_t target = *TaskManageBuildings_GetCargo(economy.usage, cargo_type) + (room + 1) / 2;
+
+    if (*yield > target) {
+        for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+             ++it) {
+            if (TaskManageBuildings_IsMining(*it, complex)) {
+                const uint8_t* const mining = TaskManageBuildings_GetMining(*it, cargo_type);
+                const int32_t gold_max = TaskManageBuildings_GetMiningMax(*it, CARGO_GOLD);
+
+                while (*mining > 0 && (*it).gold_mining < gold_max &&
+                       *yield - TaskManageBuildings_GetStepYield(*mining, factor) >= target) {
+                    MoveMining(*it, economy, cargo_type, CARGO_GOLD);
+                }
+            }
+        }
+
+    } else {
+        RaiseMining(complex, economy, cargo_type, target, FreeCapacity);
+        RaiseMining(complex, economy, cargo_type, target, CARGO_GOLD);
+    }
+}
+
+/* Once per turn, moves the mining of every complex that stores or refines gold toward gold: raw materials and fuel are
+ * mined for what the complex uses and half the room left in their storages, and the rest of the capacity goes to gold.
+ */
+void TaskManageBuildings::MineTowardGold() {
+    if (mining_turn != GameManager_TurnCounter) {
+        SmartList<Complex>& complexes = UnitsManager_TeamInfo[m_team].team_units->GetComplexes();
+
+        mining_turn = GameManager_TurnCounter;
+
+        for (auto it = complexes.Begin(), it_end = complexes.End(); it != it_end; ++it) {
+            ComplexEconomy economy = GetComplexEconomy(it->Get());
+
+            if (economy.capacity.gold > 0 || economy.usage.gold > 0) {
+                const Cargo yield = economy.yield;
+
+                BalanceMining(it->Get(), economy, CARGO_FUEL);
+                BalanceMining(it->Get(), economy, CARGO_MATERIALS);
+
+                for (auto station = UnitsManager_StationaryUnits.Begin(), end = UnitsManager_StationaryUnits.End();
+                     station != end; ++station) {
+                    if (TaskManageBuildings_IsMining(*station, it->Get())) {
+                        while ((*station).raw_mining + (*station).fuel_mining + (*station).gold_mining <
+                                   TaskManageBuildings_StationCapacity &&
+                               (*station).gold_mining < TaskManageBuildings_GetMiningMax(*station, CARGO_GOLD)) {
+                            MoveMining(*station, economy, FreeCapacity, CARGO_GOLD);
+                        }
+                    }
+                }
+
+                if (yield.raw != economy.yield.raw || yield.fuel != economy.yield.fuel ||
+                    yield.gold != economy.yield.gold) {
+                    Access_UpdateResourcesTotal(it->Get());
+
+                    AILOG(log,
+                          "Mining of complex {}: raw {} to {}, fuel {} to {}, gold {} to {}; use raw {}, fuel {}, gold "
+                          "{}; stock raw {} of {}, fuel {} of {}, gold {} of {}.",
+                          (*it).GetId(), yield.raw, economy.yield.raw, yield.fuel, economy.yield.fuel, yield.gold,
+                          economy.yield.gold, economy.usage.raw, economy.usage.fuel, economy.usage.gold,
+                          economy.stock.raw, economy.capacity.raw, economy.stock.fuel, economy.capacity.fuel,
+                          economy.stock.gold, economy.capacity.gold);
+                }
+            }
+        }
+    }
+}
+
+/* The complex with the most buildings, the one the connection assistant joins new buildings to.
+ */
+Complex* TaskManageBuildings::FindMainComplex() {
+    SmartList<Complex>& complexes = UnitsManager_TeamInfo[m_team].team_units->GetComplexes();
+    Complex* result = nullptr;
+
+    for (auto it = complexes.Begin(), it_end = complexes.End(); it != it_end; ++it) {
+        if (!result || (*it).GetBuildings() > result->GetBuildings()) {
+            result = it->Get();
+        }
+    }
+
+    return result;
+}
+
+TaskManageBuildings::GoldBalance TaskManageBuildings::GetGoldBalance(Complex* complex, const ComplexEconomy& economy) {
+    const int32_t refinery_use = Cargo_GetGoldConsumptionRate(COMMTWR);
+    GoldBalance result{};
+
+    for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
+         ++it) {
+        if ((*it).GetComplex() == complex && (*it).GetUnitType() == COMMTWR) {
+            ++result.refineries;
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+        if ((*it).GetUnitType() == COMMTWR) {
+            ++result.planned;
+
+            if ((*it).GetPriority() <= TASK_PRIORITY_BUILDING_MEDIUM) {
+                ++result.urgent;
+            }
+        }
+    }
+
+    result.left =
+        economy.yield.gold + economy.stock.gold / GoldStockTurns - refinery_use * (result.refineries + result.planned);
+    result.lost = economy.stock.gold + economy.yield.gold - refinery_use * result.refineries - economy.capacity.gold;
+
+    return result;
+}
+
+/* Plans a gold refinery while the gold yield of the main complex and a part of its gold stock cover one refinery more
+ * than it has and the team has planned. While the storage of the complex cannot take in its gold, the refineries that
+ * the lost gold pays for rank with the replacement mining stations, the planned ones first.
+ */
+void TaskManageBuildings::PlanRefineries() {
+    Complex* const complex = FindMainComplex();
+    const int32_t refinery_use = Cargo_GetGoldConsumptionRate(COMMTWR);
+
+    if (complex && refinery_use > 0 && Builder_IsBuildable(m_team, COMMTWR)) {
+        const ComplexEconomy economy = GetComplexEconomy(complex);
+        GoldBalance balance = GetGoldBalance(complex, economy);
+        const int32_t urgent_refineries = (std::max(balance.lost, 0) + refinery_use - 1) / refinery_use;
+
+        AILOG(log,
+              "Gold of complex {}: yield {}, stock {} of {}, {} refineries and {} planned, {} urgent, {} left, {} "
+              "lost.",
+              complex->GetId(), economy.yield.gold, economy.stock.gold, economy.capacity.gold, balance.refineries,
+              balance.planned, balance.urgent, balance.left, balance.lost);
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && balance.urgent < urgent_refineries; ++it) {
+            if ((*it).GetUnitType() == COMMTWR && (*it).GetPriority() > TASK_PRIORITY_BUILDING_MEDIUM) {
+                [[maybe_unused]] const Point site = (*it).DeterminePosition();
+
+                AILOG_LOG(log, "Gold is lost, refinery at [{},{}]: priority {:#x} to {:#x}.", site.x + 1, site.y + 1,
+                          (*it).GetPriority(), static_cast<uint16_t>(TASK_PRIORITY_BUILDING_MEDIUM));
+
+                (*it).Prioritize(TASK_PRIORITY_BUILDING_MEDIUM);
+
+                ++balance.urgent;
+            }
+        }
+
+        if (balance.urgent < urgent_refineries) {
+            CreateBuilding(COMMTWR, this, TASK_PRIORITY_BUILDING_MEDIUM);
+
+        } else if (balance.left >= refinery_use) {
+            CreateBuilding(COMMTWR, this, TASK_PRIORITY_BUILDING_UPGRADES);
+        }
+    }
+}
+
+bool TaskManageBuildings::IsGoldWanted() {
+    Complex* const complex = FindMainComplex();
+    bool result;
+
+    if (complex) {
+        const GoldBalance balance = GetGoldBalance(complex, GetComplexEconomy(complex));
+
+        result = balance.left < Cargo_GetGoldConsumptionRate(COMMTWR) && balance.lost <= 0;
+
+    } else {
+        result = true;
+    }
+
+    return result;
+}
+
 void TaskManageBuildings::UpdateMiningNeeds() {
     AILOG(log, "Task Manage Buildings: Update Mining Needs");
 
@@ -1614,11 +2981,7 @@ void TaskManageBuildings::UpdateMiningNeeds() {
         }
     }
 
-    int32_t cargo_gold = cargo_demand.gold;
-
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
-        cargo_gold -= Cargo_GetGoldConsumptionRate((*it).GetUnitType());
-
         if ((*it).IsActivelyBuilding()) {
             cargo_demand.raw -= Cargo_GetRawConsumptionRate((*it).GetUnitType(), 1);
             cargo_demand.fuel -= Cargo_GetFuelConsumptionRate((*it).GetUnitType());
@@ -1633,11 +2996,13 @@ void TaskManageBuildings::UpdateMiningNeeds() {
 
             UpdateCargoDemand(&capacity_limit, &cargo_demand.fuel, (*it).fuel_mining_max);
             UpdateCargoDemand(&capacity_limit, &cargo_demand.raw, (*it).raw_mining_max);
-
-            cargo_gold += std::min(capacity_limit, static_cast<int16_t>((*it).gold_mining_max));
-
             UpdateCargoDemand(&capacity_limit, &cargo_demand.gold, (*it).gold_mining_max);
         }
+    }
+
+    // the factories count the full yield of the mining stations that stand, only further ones help
+    if (factory_demand > 0) {
+        cargo_demand.raw = static_cast<int16_t>(std::min<int32_t>(cargo_demand.raw, -factory_demand));
     }
 
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
@@ -1654,11 +3019,6 @@ void TaskManageBuildings::UpdateMiningNeeds() {
 
             UpdateCargoDemand(&capacity_limit, &cargo_demand.fuel, fuel);
             UpdateCargoDemand(&capacity_limit, &cargo_demand.raw, raw);
-
-            if ((*it).IsActivelyBuilding()) {
-                cargo_gold += std::min(capacity_limit, gold);
-            }
-
             UpdateCargoDemand(&capacity_limit, &cargo_demand.gold, gold);
         }
     }
@@ -1675,9 +3035,7 @@ void TaskManageBuildings::UpdateMiningNeeds() {
         AILOG_LOG(log, "{} desired gold", -cargo_demand.gold);
     }
 
-    if (Cargo_GetGoldConsumptionRate(COMMTWR) <= cargo_gold) {
-        CreateBuilding(COMMTWR, this, TASK_PRIORITY_BUILDING_UPGRADES);
-    }
+    PlanRefineries();
 }
 
 void TaskManageBuildings::MakeConnectors(int32_t ulx, int32_t uly, int32_t lrx, int32_t lry, Task* task) {
@@ -1724,6 +3082,13 @@ bool TaskManageBuildings::CheckNeeds() {
 
     } else {
         UpdateMiningNeeds();
+
+        if (cargo_demand.raw >= 0 && cargo_demand.fuel >= 0 && cargo_demand.gold >= 0 &&
+            Builder_IsBuildable(m_team, COMMTWR) && IsGoldWanted()) {
+            cargo_demand.gold = -GoldDepositDemand;
+
+            AILOG_LOG(log, "Mining station for a gold deposit.");
+        }
 
         if (cargo_demand.raw < 0 || cargo_demand.fuel < 0 || cargo_demand.gold < 0) {
             SmartList<UnitInfo>::Iterator it;
@@ -1814,17 +3179,42 @@ void TaskManageBuildings::ClearAreasNearBuildings(AccessMap& access_map, int32_t
     }
 }
 
-void TaskManageBuildings::EvaluateDangers(AccessMap& access_map) {
+/* Clears the cells that are dangerous or that no builder of a radar gets to.
+ */
+void TaskManageBuildings::EvaluateDangers(AccessMap& access_map, TaskCreateBuilding* task) {
     int16_t** damage_potential_map =
         AiPlayer_Teams[m_team].GetDamagePotentialMap(ENGINEER, CAUTION_LEVEL_AVOID_ALL_DAMAGE);
+    std::vector<uint8_t> builder_cells;
 
-    if (damage_potential_map) {
-        for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
-            for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
-                if (damage_potential_map[x][y] > 0) {
-                    access_map(x, y) = 0;
-                }
+    FindBuilderCells(builder_cells, RADAR, task);
+
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (!builder_cells[y * ResourceManager_MapSize.x + x] ||
+                (damage_potential_map && damage_potential_map[x][y] > 0)) {
+                access_map(x, y) = 0;
             }
+        }
+    }
+}
+
+/* Makes the ring two cells wide around the bounds defense sites that want the given number of turrets in reach.
+ */
+void TaskManageBuildings::MarkDefenseRing(uint16_t** construction_map, AccessMap& access_map, Rect bounds,
+                                          int32_t value) {
+    Point site;
+
+    FillMap(construction_map, bounds.ulx - 2, bounds.uly - 2, bounds.lrx + 2, bounds.lry + 2, AREA_RESERVED);
+    FillMap(construction_map, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1, AREA_BLOCKED);
+
+    bounds.ulx = std::max(bounds.ulx - 2, 0);
+    bounds.uly = std::max(bounds.uly - 2, 0);
+    bounds.lrx = std::min(bounds.lrx + 2, static_cast<int32_t>(ResourceManager_MapSize.x));
+    bounds.lry = std::min(bounds.lry + 2, static_cast<int32_t>(ResourceManager_MapSize.y));
+
+    for (site.x = bounds.ulx; site.x < bounds.lrx; ++site.x) {
+        for (site.y = bounds.uly; site.y < bounds.lry; ++site.y) {
+            access_map(site.x, site.y) = value;
         }
     }
 }
@@ -1834,34 +3224,18 @@ void TaskManageBuildings::MarkDefenseSites(uint16_t** construction_map, AccessMa
     AILOG(log, "Mark defense sites.");
 
     for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
-        if (((*it).flags & BUILDING) || (*it).GetUnitType() == RADAR) {
+        if (TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
             Rect bounds;
-            Point site;
-            int32_t accessmap_value;
 
             (*it).GetBounds(&bounds);
 
-            FillMap(construction_map, bounds.ulx - 2, bounds.uly - 2, bounds.lrx + 2, bounds.lry + 2, 0x01);
-            FillMap(construction_map, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1, 0x00);
-
-            bounds.ulx = std::max(bounds.ulx - 2, 0);
-            bounds.uly = std::max(bounds.uly - 2, 0);
-            bounds.lrx = std::min(bounds.lrx + 2, static_cast<int32_t>(ResourceManager_MapSize.x));
-            bounds.lry = std::min(bounds.lry + 2, static_cast<int32_t>(ResourceManager_MapSize.y));
-
-            accessmap_value = ((*it).GetUnitType() == RADAR) ? value + 1 : value;
-
-            for (site.x = bounds.ulx; site.x < bounds.lrx; ++site.x) {
-                for (site.y = bounds.uly; site.y < bounds.lry; ++site.y) {
-                    access_map(site.x, site.y) = accessmap_value;
-                }
-            }
+            MarkDefenseRing(construction_map, access_map, bounds, ((*it).GetUnitType() == RADAR) ? value + 1 : value);
         }
     }
 
     for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
         if ((it->Get()) != task && (*it).IsActivelyBuilding()) {
-            if ((ResourceManager_GetUnit((*it).GetUnitType()).GetFlags() & BUILDING) || (*it).GetUnitType() == RADAR) {
+            if (TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
                 Rect bounds;
                 Point site;
                 int32_t accessmap_value;
@@ -1930,6 +3304,168 @@ void TaskManageBuildings::ClearDefenseSites(AccessMap& access_map, ResourceID un
     }
 }
 
+/* Marks the cells that the land and sea units of the target types can reach from outside the team's base circles, with
+ * the standing buildings as walls. The units' surfaces come from every unit type's definition.
+ */
+void TaskManageBuildings::FindReachedCells(std::vector<uint8_t>& reached, uint32_t target_types) {
+    const int32_t map_size = ResourceManager_MapSize.x * ResourceManager_MapSize.y;
+    std::vector<uint8_t> surfaces;
+    std::vector<uint8_t> mover_classes;
+
+    reached.assign(map_size, 0);
+
+    FindWaySurfaces(surfaces, nullptr, false);
+
+    for (int32_t unit_type = 0; unit_type < UNIT_END; ++unit_type) {
+        const auto& unit = ResourceManager_GetUnit(static_cast<ResourceID>(unit_type));
+
+        if ((unit.GetFlags() & target_types & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT)) &&
+            std::find(mover_classes.begin(), mover_classes.end(), unit.GetLandType()) == mover_classes.end()) {
+            mover_classes.push_back(unit.GetLandType());
+        }
+    }
+
+    for (const uint8_t mover_class : mover_classes) {
+        std::vector<uint16_t> steps;
+
+        TaskManageBuildings_FindOpenSteps(surfaces, mover_class, AiPlayer_Teams[m_team].GetOwnBases(), steps);
+
+        for (int32_t cell = 0; cell < map_size; ++cell) {
+            if (steps[cell] != UINT16_MAX) {
+                reached[cell] = 1;
+            }
+        }
+    }
+}
+
+/* The depth of each cell of the defense rings behind the front of its base, in cells: the least, over the known enemy
+ * base circles, of how much farther the cell lies from a circle's center than the cell of its base nearest to that
+ * center. A base here is a group of touching rings, with the ring of the building's bounds where given. -1 outside the
+ * rings and while no enemy base is known.
+ */
+void TaskManageBuildings::FindRingDepths(std::vector<int32_t>& depths, TaskCreateBuilding* task, const Rect* building) {
+    const std::vector<BaseCircle>& enemy_bases = AiPlayer_Teams[m_team].GetEnemyBases();
+    const int32_t map_width = ResourceManager_MapSize.x;
+    const int32_t map_size = map_width * ResourceManager_MapSize.y;
+    const int32_t base_count = static_cast<int32_t>(enemy_bases.size());
+
+    depths.assign(map_size, -1);
+
+    if (base_count > 0) {
+        std::vector<uint8_t> rings(map_size, 0);
+        std::vector<int32_t> groups;
+        std::vector<int64_t> fronts;
+        Rect bounds;
+
+        for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+            if (TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
+                (*it).GetBounds(&bounds);
+
+                rect_init(&bounds, bounds.ulx - 2, bounds.uly - 2, bounds.lrx + 2, bounds.lry + 2);
+
+                TaskManageBuildings_MarkCells(rings, bounds);
+            }
+        }
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if (it->Get() != task && (*it).IsActivelyBuilding() &&
+                TaskManageBuildings_NeedsDefense((*it).GetUnitType())) {
+                (*it).GetBounds(&bounds);
+
+                rect_init(&bounds, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1);
+
+                TaskManageBuildings_MarkCells(rings, bounds);
+            }
+        }
+
+        if (building) {
+            rect_init(&bounds, building->ulx - 2, building->uly - 2, building->lrx + 2, building->lry + 2);
+
+            TaskManageBuildings_MarkCells(rings, bounds);
+        }
+
+        fronts.assign(ReachMap_FindGroups(rings, groups) * base_count, INT64_MAX);
+
+        for (int32_t cell = 0; cell < map_size; ++cell) {
+            if (groups[cell] >= 0) {
+                const Point position(cell % map_width, cell / map_width);
+
+                for (int32_t i = 0; i < base_count; ++i) {
+                    int64_t& front = fronts[groups[cell] * base_count + i];
+
+                    front = std::min<int64_t>(front, Access_GetSquaredDistance(position, enemy_bases[i].center));
+                }
+            }
+        }
+
+        for (int64_t& front : fronts) {
+            front = BaseCircles_CeilSqrt(front);
+        }
+
+        for (int32_t cell = 0; cell < map_size; ++cell) {
+            if (groups[cell] >= 0) {
+                const Point position(cell % map_width, cell / map_width);
+                int64_t depth = INT64_MAX;
+
+                for (int32_t i = 0; i < base_count; ++i) {
+                    depth = std::min(depth,
+                                     BaseCircles_CeilSqrt(Access_GetSquaredDistance(position, enemy_bases[i].center)) -
+                                         fronts[groups[cell] * base_count + i]);
+                }
+
+                depths[cell] = static_cast<int32_t>(depth);
+            }
+        }
+    }
+}
+
+/* A site wants no turret of the type where the turret would stand idle: more than its range behind the front of its
+ * base toward every known enemy base, or out of its range of every cell that the land and sea units it fires at can
+ * reach from outside the team's bases. Fills the depths of the ring cells behind the front.
+ */
+void TaskManageBuildings::ClearIdleDefenseSites(uint16_t** construction_map, AccessMap& access_map,
+                                                ResourceID unit_type, TaskCreateBuilding* task, const Rect* building,
+                                                std::vector<int32_t>& depths) {
+    const int32_t range =
+        UnitsManager_TeamInfo[m_team].team_units->GetCurrentUnitValues(unit_type)->GetAttribute(ATTRIB_RANGE);
+    const uint32_t target_types = Access_GetValidAttackTargetTypes(unit_type) & (MOBILE_LAND_UNIT | MOBILE_SEA_UNIT);
+    std::vector<uint8_t> reached;
+    std::vector<Point> rear_sites;
+    std::vector<Point> unreached_sites;
+
+    AILOG(log, "Clear idle defense sites for {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data());
+
+    FindRingDepths(depths, task, building);
+
+    if (target_types) {
+        FindReachedCells(reached, target_types);
+    }
+
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (access_map(x, y) > 0 && construction_map[x][y] < AREA_FREE) {
+                if (depths[y * ResourceManager_MapSize.x + x] > range) {
+                    rear_sites.push_back(Point(x, y));
+
+                } else if (target_types && !TaskManageBuildings_IsReached(reached, Point(x, y), range)) {
+                    unreached_sites.push_back(Point(x, y));
+                }
+            }
+        }
+    }
+
+    for (const Point& site : rear_sites) {
+        access_map(site.x, site.y) = 0;
+    }
+
+    for (const Point& site : unreached_sites) {
+        access_map(site.x, site.y) = 0;
+    }
+
+    AILOG_LOG(log, "{} sites lie more than {} cells behind the front, {} out of reach of land and sea units.",
+              rear_sites.size(), range, unreached_sites.size());
+}
+
 bool TaskManageBuildings::IsSiteWithinRadarRange(Point site, int32_t unit_range, TaskCreateBuilding* task) {
     Point position;
 
@@ -1992,18 +3528,34 @@ void TaskManageBuildings::UpdateAccessMap(AccessMap& access_map, TaskCreateBuild
     }
 }
 
+/* How far around an armed building of the type a radar has to see: the building's range, or the longest range of the
+ * known enemies that can fire at it where that is longer, up to one cell short of the radar's scan. The enemy ranges
+ * are looked up once per unit type.
+ */
+int32_t TaskManageBuildings::GetRadarCoverRange(ResourceID unit_type, int32_t range, int32_t radar_scan,
+                                                std::vector<int32_t>& enemy_reaches) {
+    if (enemy_reaches[unit_type] < 0) {
+        enemy_reaches[unit_type] = AiPlayer_Teams[m_team].GetEnemyReach(unit_type);
+    }
+
+    return std::max(range, std::min(enemy_reaches[unit_type], radar_scan - 1));
+}
+
 bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreateBuilding* task) {
     int32_t unit_scan =
         UnitsManager_TeamInfo[m_team].team_units->GetCurrentUnitValues(RADAR)->GetAttribute(ATTRIB_SCAN);
+    std::vector<int32_t> enemy_reaches(UNIT_END, -1);
     bool is_radar_needed = false;
     bool result;
 
     for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
         if ((*it).GetBaseValues()->GetAttribute(ATTRIB_ATTACK) > 0) {
             Point position((*it).grid_x, (*it).grid_y);
+            const int32_t cover_range = GetRadarCoverRange(
+                (*it).GetUnitType(), (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE), unit_scan, enemy_reaches);
 
-            if (!IsSiteWithinRadarRange(position, (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE), task)) {
-                ZoneWalker walker(position, unit_scan - (*it).GetBaseValues()->GetAttribute(ATTRIB_RANGE));
+            if (!IsSiteWithinRadarRange(position, cover_range, task)) {
+                ZoneWalker walker(position, unit_scan - cover_range);
 
                 is_radar_needed = true;
 
@@ -2023,10 +3575,14 @@ bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreate
             Point position((*it).DeterminePosition());
             SmartPointer<UnitValues> unit_values(
                 UnitsManager_TeamInfo[m_team].team_units->GetCurrentUnitValues((*it).GetUnitType()));
+            const int32_t cover_range =
+                unit_values->GetAttribute(ATTRIB_ATTACK) > 0
+                    ? GetRadarCoverRange((*it).GetUnitType(), unit_values->GetAttribute(ATTRIB_RANGE), unit_scan,
+                                         enemy_reaches)
+                    : 0;
 
-            if (unit_values->GetAttribute(ATTRIB_ATTACK) > 0 &&
-                !IsSiteWithinRadarRange(position, unit_values->GetAttribute(ATTRIB_RANGE), task)) {
-                ZoneWalker walker(position, unit_scan - unit_values->GetAttribute(ATTRIB_RANGE));
+            if (unit_values->GetAttribute(ATTRIB_ATTACK) > 0 && !IsSiteWithinRadarRange(position, cover_range, task)) {
+                ZoneWalker walker(position, unit_scan - cover_range);
 
                 is_radar_needed = true;
 
@@ -2043,7 +3599,7 @@ bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreate
 
     if (is_radar_needed) {
         ClearAreasNearBuildings(access_map, 2, task);
-        EvaluateDangers(access_map);
+        EvaluateDangers(access_map, task);
         UpdateAccessMap(access_map, task);
 
         result = true;
@@ -2055,7 +3611,9 @@ bool TaskManageBuildings::EvaluateNeedForRadar(AccessMap& access_map, TaskCreate
     return result;
 }
 
-bool TaskManageBuildings::MarkBuildings(AccessMap& access_map, Point& site) {
+/* Marks the team's buildings, built and under construction, and its connectors, the planned ones with the marker given.
+ */
+bool TaskManageBuildings::MarkBuildings(AccessMap& access_map, Point& site, int32_t planned_connector_marker) {
     ResourceID best_unit_type = INVALID_ID;
     int32_t best_complex_size = 0;
 
@@ -2133,11 +3691,27 @@ bool TaskManageBuildings::MarkBuildings(AccessMap& access_map, Point& site) {
 
             (*it).GetBounds(&bounds);
 
-            access_map(bounds.ulx, bounds.uly) = MARKER_BUILT_SQUARE;
+            access_map(bounds.ulx, bounds.uly) = planned_connector_marker;
         }
     }
 
     return best_unit_type != INVALID_ID;
+}
+
+/* Marks the empty squares that no builder of connectors gets to, which new connections leave out.
+ */
+void TaskManageBuildings::MarkUnreachedSquares(AccessMap& access_map) {
+    std::vector<uint8_t> builder_cells;
+
+    FindBuilderCells(builder_cells, CNCT_4W, nullptr);
+
+    for (int32_t x = 0; x < ResourceManager_MapSize.x; ++x) {
+        for (int32_t y = 0; y < ResourceManager_MapSize.y; ++y) {
+            if (access_map(x, y) == MARKER_EMPTY_SQUARE && !builder_cells[y * ResourceManager_MapSize.x + x]) {
+                access_map(x, y) = MARKER_UNREACHED_SQUARE;
+            }
+        }
+    }
 }
 
 void TaskManageBuildings::MarkConnections(AccessMap& access_map, Point site, int32_t value) {
@@ -2502,7 +4076,7 @@ void TaskManageBuildings::AddUnit(UnitInfo& unit) {
     if (unit.flags & STATIONARY) {
         units.PushBack(unit);
 
-        if (unit.GetOrder() == ORDER_BUILD || unit.GetOrder() == ORDER_HALT_BUILDING) {
+        if (unit.GetOrder() == ORDER_BUILD || unit.GetOrder() == ORDER_CANCEL_BUILD || unit.IsBuildStopped()) {
             SmartPointer<TaskCreateUnit> create_unit_task(new (std::nothrow) TaskCreateUnit(&unit, this));
 
             TaskManager.AppendTask(*create_unit_task);
@@ -2526,12 +4100,10 @@ void TaskManageBuildings::Init() {
         }
     }
 
-    if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_APPRENTICE) {
-        if (Builder_IsBuildable(m_team, GUNTURRT)) {
-            SmartPointer<TaskDefenseAssistant> task(new (std::nothrow) TaskDefenseAssistant(this, GUNTURRT));
+    if (BuildsGunTurrets()) {
+        SmartPointer<TaskDefenseAssistant> task(new (std::nothrow) TaskDefenseAssistant(this, GUNTURRT));
 
-            TaskManager.AppendTask(*task);
-        }
+        TaskManager.AppendTask(*task);
     }
 
     if (ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_AVERAGE) {
@@ -2571,7 +4143,9 @@ void TaskManageBuildings::BeginTurn() {
     AILOG(log, "Manage buildings: begin turn.");
 
     MouseEvent::ProcessInput();
+    MineTowardGold();
     CheckNeeds();
+    OpenShutFactories();
 
     if (!IsScheduledForTurnEnd()) {
         TaskManager.AppendReminder(new (std::nothrow) class RemindTurnEnd(*this));
@@ -2730,7 +4304,7 @@ bool TaskManageBuildings::CreateBuilding(ResourceID unit_type, Task* task, uint1
 
                 } else if (unit_type == GUNTURRT || unit_type == ANTIMSSL || unit_type == ARTYTRRT ||
                            unit_type == ANTIAIR) {
-                    is_site_found = FindDefenseSite(unit_type, nullptr, site, 5, task_priority);
+                    is_site_found = FindDefenseSite(unit_type, nullptr, site, 5, task_priority, nullptr);
 
                 } else {
                     is_site_found = FindSite(unit_type, nullptr, site, task_priority);
@@ -2741,6 +4315,10 @@ bool TaskManageBuildings::CreateBuilding(ResourceID unit_type, Task* task, uint1
                         new (std::nothrow) TaskCreateBuilding(task, task_priority, unit_type, site, this));
 
                     AddCreateOrder(&*create_building_task);
+
+                    if (TaskManageBuildings_NeedsDefense(unit_type)) {
+                        OrderPointDefense(*create_building_task, task_priority);
+                    }
 
                     result = true;
 
@@ -2777,9 +4355,10 @@ bool TaskManageBuildings::ReconnectBuildings() {
         AccessMap access_map(world);
         Point site;
 
-        if (MarkBuildings(access_map, site)) {
+        if (MarkBuildings(access_map, site, MARKER_BUILT_SQUARE)) {
             AILOG(log, "Reconnect buildings.");
 
+            MarkUnreachedSquares(access_map);
             MarkConnections(access_map, site, MARKER_BUILT_SQUARE);
 
             for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
@@ -2806,10 +4385,7 @@ bool TaskManageBuildings::ReconnectBuildings() {
             result = false;
 
             for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
-                if ((*it).GetUnitType() != CNCT_4W && (*it).GetUnitType() != WTRPLTFM &&
-                    (*it).GetUnitType() != BRIDGE && (*it).GetUnitType() != GUNTURRT &&
-                    (*it).GetUnitType() != ARTYTRRT && (*it).GetUnitType() != ANTIMSSL &&
-                    (*it).GetUnitType() != ANTIAIR && (*it).GetUnitType() != RADAR) {
+                if (IsConnectionWanted((*it).GetUnitType())) {
                     Rect bounds;
 
                     (*it).GetBounds(&bounds);
@@ -2821,11 +4397,7 @@ bool TaskManageBuildings::ReconnectBuildings() {
             }
 
             for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
-                ResourceID unit_type = (*it).GetUnitType();
-
-                if ((*it).IsActivelyBuilding() && unit_type != CNCT_4W && unit_type != WTRPLTFM &&
-                    unit_type != BRIDGE && unit_type != GUNTURRT && unit_type != ARTYTRRT && unit_type != ANTIMSSL &&
-                    unit_type != ANTIAIR && unit_type != RADAR) {
+                if ((*it).IsActivelyBuilding() && IsConnectionWanted((*it).GetUnitType())) {
                     Rect bounds;
 
                     (*it).GetBounds(&bounds);
@@ -2835,6 +4407,8 @@ bool TaskManageBuildings::ReconnectBuildings() {
                     }
                 }
             }
+
+            RankPlannedConnectors();
 
             AILOG_LOG(log, "Finished reconnecting.");
 
@@ -2847,6 +4421,209 @@ bool TaskManageBuildings::ReconnectBuildings() {
     }
 
     return result;
+}
+
+void TaskManageBuildings::PlanBoardwalks() {
+    AILOG(log, "Plan boardwalks.");
+
+    if (Builder_IsBuildable(m_team, BRIDGE)) {
+        AccessMap map(ResourceManager_GetActiveWorld());
+        std::vector<Rect> buildings;
+        Rect bounds;
+
+        TaskCreateBuilding::MarkBridgeAreas(map, m_team);
+        TaskCreateBuilding::PopulateMap(map, m_team);
+
+        for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+            if (TaskManageBuildings_HasBoardwalks((*it).GetUnitType())) {
+                (*it).GetBounds(&bounds);
+                buildings.push_back(bounds);
+            }
+        }
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if ((*it).IsActivelyBuilding() && TaskManageBuildings_HasBoardwalks((*it).GetUnitType())) {
+                (*it).GetBounds(&bounds);
+                buildings.push_back(bounds);
+            }
+        }
+
+        for (const Rect& building : buildings) {
+            for (int32_t x = std::max(0, building.ulx - 1); x <= building.lrx && x < ResourceManager_MapSize.x; ++x) {
+                for (int32_t y = std::max(0, building.uly - 1); y <= building.lry && y < ResourceManager_MapSize.y;
+                     ++y) {
+                    const Point site(x, y);
+
+                    if (map(x, y) == 1 && TaskManageBuildings_IsBeside(site, building) &&
+                        Access_IsAccessible(BRIDGE, m_team, x, y, AccessModifier_EnemySameClassBlocks)) {
+                        AILOG_LOG(log, "Create boardwalk at [{},{}].", x + 1, y + 1);
+
+                        SmartPointer<TaskCreateBuilding> create_building_task(new (std::nothrow) TaskCreateBuilding(
+                            this, TASK_PRIORITY_BRIDGE_BASE | TASK_PRIORITY_OFFSET_HALF_TIER, BRIDGE, site, this));
+
+                        AddCreateOrder(&*create_building_task);
+
+                        // a cell beside two buildings gets one bridge
+                        map(x, y) = 2;
+                    }
+                }
+            }
+        }
+    }
+}
+
+bool TaskManageBuildings::IsBoardwalkWanted(Point site) {
+    bool result = false;
+
+    for (int32_t direction = 0; direction < 8 && !result; direction += 2) {
+        Point position = site;
+
+        position += DIRECTION_OFFSETS[direction];
+
+        if (position.x >= 0 && position.x < ResourceManager_MapSize.x && position.y >= 0 &&
+            position.y < ResourceManager_MapSize.y) {
+            const auto cell_units = Hash_MapHash[position];
+
+            if (cell_units) {
+                for (auto it = cell_units->Begin(), it_end = cell_units->End(); it != it_end && !result; ++it) {
+                    result = (*it).team == m_team && (*it).hits > 0 &&
+                             TaskManageBuildings_HasBoardwalks((*it).GetUnitType());
+                }
+            }
+        }
+    }
+
+    for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end && !result; ++it) {
+        if (TaskManageBuildings_HasBoardwalks((*it).GetUnitType())) {
+            Rect bounds;
+
+            (*it).GetBounds(&bounds);
+
+            result = TaskManageBuildings_IsBeside(site, bounds);
+        }
+    }
+
+    return result;
+}
+
+/* Whether the connection assistant joins a building of the type to its complex.
+ */
+bool TaskManageBuildings::IsConnectionWanted(ResourceID unit_type) {
+    return unit_type != CNCT_4W && unit_type != WTRPLTFM && unit_type != BRIDGE && unit_type != GUNTURRT &&
+           unit_type != ARTYTRRT && unit_type != ANTIMSSL && unit_type != ANTIAIR && unit_type != RADAR;
+}
+
+/* The rank of the connectors that join a finished building of the type to its complex: high when the building uses
+ * materials or workers of the complex, medium otherwise.
+ */
+uint16_t TaskManageBuildings::GetConnectorPriority(ResourceID unit_type) {
+    uint16_t result = TASK_PRIORITY_BUILDING_CONNECTOR;
+
+    if (Cargo_GetRawConsumptionRate(unit_type, 1) <= 0 && Cargo_GetLifeConsumptionRate(unit_type) <= 0) {
+        result += TASK_PRIORITY_OFFSET_CONNECTOR;
+    }
+
+    return result;
+}
+
+/* Gives every planned connector the rank of the most urgent unconnected finished building it serves, the low rank when
+ * it serves none, which leaves buildings under construction to the low rank. A connector serves the buildings it joins
+ * to, alone or with other planned connectors and unconnected built squares.
+ */
+void TaskManageBuildings::RankPlannedConnectors() {
+    const World* world = ResourceManager_GetActiveWorld();
+    AccessMap access_map(world);
+    Point site;
+
+    AILOG(log, "Rank planned connectors.");
+
+    if (MarkBuildings(access_map, site, MARKER_PLANNED_SQUARE)) {
+        const uint16_t low_priority = TASK_PRIORITY_BUILDING_CONNECTOR + 2 * TASK_PRIORITY_OFFSET_CONNECTOR;
+        std::vector<uint16_t> ranks(ResourceManager_MapSize.x * ResourceManager_MapSize.y, UINT16_MAX);
+
+        MarkConnections(access_map, site, MARKER_BUILT_SQUARE);
+
+        for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+            if (IsConnectionWanted((*it).GetUnitType())) {
+                Rect bounds;
+
+                (*it).GetBounds(&bounds);
+
+                if (access_map(bounds.ulx, bounds.uly) == MARKER_BUILT_SQUARE) {
+                    TaskManageBuildings_RankServedConnectors(access_map, ranks, bounds,
+                                                             GetConnectorPriority((*it).GetUnitType()));
+                }
+            }
+        }
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            if ((*it).GetUnitType() == CNCT_4W) {
+                Rect bounds;
+                uint16_t task_priority;
+
+                (*it).GetBounds(&bounds);
+
+                task_priority = ranks[bounds.uly * ResourceManager_MapSize.x + bounds.ulx];
+
+                if (task_priority == UINT16_MAX) {
+                    task_priority = low_priority;
+                }
+
+                if ((*it).GetPriority() != task_priority) {
+                    AILOG_LOG(log, "Connector at [{},{}]: priority {:#x} to {:#x}.", bounds.ulx + 1, bounds.uly + 1,
+                              (*it).GetPriority(), task_priority);
+
+                    (*it).SetPriority(task_priority);
+                }
+            }
+        }
+    }
+}
+
+/* A finished building that a unit type it makes cannot leave gets one of the bridges planned around it raised to the
+ * rank of the connectors that join finished buildings, the first whose site the builders get to.
+ */
+void TaskManageBuildings::OpenShutFactories() {
+    const ResourceID builder_type = Builder_GetBuilderType(m_team, BRIDGE);
+
+    for (auto it = units.Begin(), it_end = units.End(); it != it_end; ++it) {
+        if (builder_type != INVALID_ID && TaskManageBuildings_IsShut(*it)) {
+            const ReachMap& reach_map = AiPlayer_Teams[m_team].GetReachMap(builder_type);
+            TaskCreateBuilding* best_task{nullptr};
+            bool is_raised{false};
+            Rect bounds;
+            Rect ring;
+
+            (*it).GetBounds(&bounds);
+
+            rect_init(&ring, bounds.ulx - 1, bounds.uly - 1, bounds.lrx + 1, bounds.lry + 1);
+
+            for (auto task = tasks.Begin(), task_end = tasks.End(); task != task_end; ++task) {
+                Point site = (*task).DeterminePosition();
+
+                if ((*task).GetUnitType() == BRIDGE && !(*task).IsActivelyBuilding() &&
+                    Access_IsInsideBounds(&ring, &site)) {
+                    if ((*task).GetPriority() <= TASK_PRIORITY_BUILDING_CONNECTOR) {
+                        is_raised = true;
+
+                    } else if (!best_task && reach_map.IsReached(site)) {
+                        best_task = task->Get();
+                    }
+                }
+            }
+
+            if (!is_raised && best_task) {
+                [[maybe_unused]] const Point site = best_task->DeterminePosition();
+
+                AILOG(log, "{} at [{},{}] has no exit, bridge at [{},{}]: priority {:#x} to {:#x}.",
+                      ResourceManager_GetUnit((*it).GetUnitType()).GetSingularName().data(), bounds.ulx + 1,
+                      bounds.uly + 1, site.x + 1, site.y + 1, best_task->GetPriority(),
+                      static_cast<uint16_t>(TASK_PRIORITY_BUILDING_CONNECTOR));
+
+                best_task->Prioritize(TASK_PRIORITY_BUILDING_CONNECTOR);
+            }
+        }
+    }
 }
 
 void TaskManageBuildings::CheckWorkers() {
@@ -2966,6 +4743,7 @@ bool TaskManageBuildings::FindSiteForRadar(TaskCreateBuilding* task, Point& site
         int32_t access_map_value;
         int32_t best_access_map_value{INT32_MAX};
         std::vector<Shop> shops;
+        WayMap way_map;
 
         AILOG(log, "Find site for radar.");
 
@@ -2983,23 +4761,50 @@ bool TaskManageBuildings::FindSiteForRadar(TaskCreateBuilding* task, Point& site
             }
         }
 
+        FindWays(way_map, RADAR, task);
+
+        for (location.x = 0; location.x < ResourceManager_MapSize.x; ++location.x) {
+            for (location.y = 0; location.y < ResourceManager_MapSize.y; ++location.y) {
+                if (way_map.ways[location.y * ResourceManager_MapSize.x + location.x]) {
+                    access_map(location.x, location.y) = 0;
+                }
+            }
+        }
+
+        const std::vector<Point> zones = AiPlayer_Teams[m_team].GetKillZones().GetZones();
+        int32_t best_front_distance{-1};
+
         is_found = false;
 
         for (location.x = 1; location.x < ResourceManager_MapSize.x - 1; ++location.x) {
             for (location.y = 1; location.y < ResourceManager_MapSize.y - 1; ++location.y) {
                 if (access_map(location.x, location.y)) {
-                    access_map_value = 255 - access_map(location.x, location.y);
+                    access_map_value = (255 - access_map(location.x, location.y)) << 16;
 
-                    access_map_value =
-                        (access_map_value << 16) + Access_GetApproximateDistance(location, building_site);
+                    if (!is_found || access_map_value <= best_access_map_value) {
+                        const int32_t front_distance = TaskManageBuildings_GetFrontDistance(m_team, location, zones);
 
-                    if (!is_found || access_map_value < best_access_map_value) {
-                        is_found = true;
-                        site = location;
-                        best_access_map_value = access_map_value;
+                        if (front_distance >= 0) {
+                            access_map_value += front_distance;
+
+                        } else {
+                            access_map_value += Access_GetApproximateDistance(location, building_site);
+                        }
+
+                        if (!is_found || access_map_value < best_access_map_value) {
+                            is_found = true;
+                            site = location;
+                            best_access_map_value = access_map_value;
+                            best_front_distance = front_distance;
+                        }
                     }
                 }
             }
+        }
+
+        if (is_found && best_front_distance >= 0) {
+            AILOG_LOG(log, "Radar site [{},{}] covers {} buildings and lies about {} cells from the front.", site.x + 1,
+                      site.y + 1, static_cast<int32_t>(access_map(site.x, site.y)), best_front_distance / 2);
         }
 
         result = is_found;
@@ -3016,8 +4821,67 @@ void TaskManageBuildings::AddCreateOrder(TaskCreateBuilding* task) {
     TaskManager.AppendTask(*task);
 }
 
+/* Whether the team's computer builds gun turrets.
+ */
+bool TaskManageBuildings::BuildsGunTurrets() {
+    return ResourceManager_GetSettings()->GetNumericValue("opponent") >= OPPONENT_TYPE_APPRENTICE &&
+           Builder_IsBuildable(m_team, GUNTURRT);
+}
+
+/* Orders a gun turret beside a planned building whose ring holds a defense site that wants one: no gun turret or
+ * missile launcher of the team reaches it, built or planned, and a turret there would not stand idle. The new turret
+ * and the planned ones that reach the building take the building's rank where that is the more urgent one, so that the
+ * turret stands before or with the building.
+ */
+void TaskManageBuildings::OrderPointDefense(TaskCreateBuilding& building, uint16_t task_priority) {
+    if (BuildsGunTurrets() &&
+        Task_EstimateTurnsTillMissionEnd() >=
+            UnitsManager_GetCurrentUnitValues(&UnitsManager_TeamInfo[m_team], GUNTURRT)->GetAttribute(ATTRIB_TURNS)) {
+        const uint16_t turret_priority = std::min<uint16_t>(task_priority, TASK_PRIORITY_BUILDING_DEFENSE);
+        Rect bounds;
+        Point site;
+
+        AILOG(log, "Order point defense for {}.", building.WriteStatusLog());
+
+        building.GetBounds(&bounds);
+
+        for (auto it = tasks.Begin(), it_end = tasks.End(); it != it_end; ++it) {
+            const ResourceID turret_type = (*it).GetUnitType();
+
+            if ((turret_type == GUNTURRT || turret_type == ANTIMSSL) && !(*it).IsActivelyBuilding() &&
+                (*it).ComparePriority(turret_priority) > 0 &&
+                TaskManageBuildings_IsInRange((*it).DeterminePosition(),
+                                              UnitsManager_TeamInfo[m_team]
+                                                  .team_units->GetCurrentUnitValues(turret_type)
+                                                  ->GetAttribute(ATTRIB_RANGE),
+                                              bounds)) {
+                AILOG_LOG(log, "{}: priority {:#x} to {:#x}.", (*it).WriteStatusLog(), (*it).GetPriority(),
+                          turret_priority);
+
+                (*it).Prioritize(turret_priority);
+            }
+        }
+
+        if (FindDefenseSite(GUNTURRT, nullptr, site, 1, TASK_PRIORITY_BUILDING_DEFENSE, &bounds)) {
+            SmartPointer<TaskCreateBuilding> turret_task(
+                new (std::nothrow) TaskCreateBuilding(this, turret_priority, GUNTURRT, site, this));
+
+            AILOG_LOG(log, "Gun turret at [{},{}], priority {:#x}.", site.x + 1, site.y + 1, turret_priority);
+
+            AddCreateOrder(&*turret_task);
+
+        } else {
+            AILOG_LOG(log, "The ring is covered.");
+        }
+    }
+}
+
+/* Finds the defense site that wants a turret of the type most; among equals the one least behind the front of its base,
+ * then the one nearest to the team's target. No site wants a turret that would stand idle there. With the bounds of a
+ * building given, standing or planned, only that building's ring is searched.
+ */
 bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuilding* task, Point& site, int32_t value,
-                                          uint16_t task_priority) {
+                                          uint16_t task_priority, const Rect* building) {
     bool result;
 
     AILOG(log, "Find defense site for {}.", ResourceManager_GetUnit(unit_type).GetSingularName().data());
@@ -3033,14 +4897,28 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
         int32_t best_access_map_value = 1;
         int32_t distance;
         int32_t minimum_distance{INT32_MAX};
+        std::vector<int32_t> depths;
+        int32_t best_depth{INT32_MAX};
 
         MouseEvent::ProcessInput();
 
-        MarkDefenseSites(construction_map, access_map, task, value);
-        ClearBuildingAreas(construction_map, task);
+        if (building) {
+            MarkDefenseRing(construction_map, access_map, *building, value);
+            FillMap(construction_map, building->ulx, building->uly, building->lrx, building->lry, AREA_BUILT_IN);
+
+        } else {
+            MarkDefenseSites(construction_map, access_map, task, value);
+        }
+
+        WayMap way_map;
+
+        ClearBuildingAreas(construction_map, unit_type);
         ClearPlannedBuildings(construction_map, task, unit_type, task_priority);
         MarkShopRings(construction_map, task);
+        FindWays(way_map, unit_type, task);
+        MarkWays(construction_map, way_map);
         LimitBlockSize(construction_map, 1);
+        MarkUnreachedSites(construction_map, task, unit_type);
 
         MouseEvent::ProcessInput();
 
@@ -3050,18 +4928,24 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
             ClearDefenseSites(access_map, ANTIMSSL, task, task_priority);
         }
 
+        ClearIdleDefenseSites(construction_map, access_map, unit_type, task, building, depths);
+
         for (location.x = 1; location.x < ResourceManager_MapSize.x - 1; ++location.x) {
             for (location.y = 1; location.y < ResourceManager_MapSize.y - 1; ++location.y) {
                 access_map_value = access_map(location.x, location.y);
 
                 if (access_map_value >= best_access_map_value && construction_map[location.x][location.y] < AREA_FREE) {
+                    const int32_t depth = depths[location.y * ResourceManager_MapSize.x + location.x];
+
                     distance = Access_GetApproximateDistance(location, target_location);
 
-                    if (!is_site_found || access_map_value > best_access_map_value || distance < minimum_distance) {
+                    if (!is_site_found || access_map_value > best_access_map_value || depth < best_depth ||
+                        (depth == best_depth && distance < minimum_distance)) {
                         if (IsSafeSite(construction_map, location, unit_type)) {
                             is_site_found = true;
                             site = location;
                             minimum_distance = distance;
+                            best_depth = depth;
                             best_access_map_value = access_map_value;
                         }
                     }
@@ -3071,6 +4955,10 @@ bool TaskManageBuildings::FindDefenseSite(ResourceID unit_type, TaskCreateBuildi
 
         if (is_site_found) {
             Rect bounds;
+
+            if (best_depth >= 0) {
+                AILOG_LOG(log, "Site [{},{}] lies {} cells behind the front.", site.x + 1, site.y + 1, best_depth);
+            }
 
             rect_init(&bounds, site.x, site.y, site.x + 1, site.y + 1);
 
@@ -3106,7 +4994,7 @@ bool TaskManageBuildings::ChangeSite(TaskCreateBuilding* task, Point& site) {
         is_site_found = FindSiteForRadar(task, site);
 
     } else if (unit_type == GUNTURRT || unit_type == ANTIMSSL || unit_type == ARTYTRRT || unit_type == ANTIAIR) {
-        is_site_found = FindDefenseSite(unit_type, task, site, 5, task->GetPriority());
+        is_site_found = FindDefenseSite(unit_type, task, site, 5, task->GetPriority(), nullptr);
 
     } else {
         is_site_found = FindSite(unit_type, task, site, task->GetPriority());

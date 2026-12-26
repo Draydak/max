@@ -43,10 +43,6 @@ JSONSCHEMA_VERSION=$(sed -nr 's/set\(JSONSCHEMA_VERSION ([0-9]+\.[0-9]+\.[0-9]+)
 JSONSCHEMA_FILE=$(eval echo $(sed -nr 's/set\(JSONSCHEMA_FILE (.*)\)/\1/p' $maxport_configfile))
 JSONSCHEMA_URI=$(eval echo $(sed -nr 's/set\(JSONSCHEMA_URI (.*)\)/\1/p' $maxport_configfile))
 
-UTF8PROC_VERSION=$(sed -nr 's/set\(UTF8PROC_VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)/\1/p' $maxport_configfile)
-UTF8PROC_FILE=$(eval echo $(sed -nr 's/set\(UTF8PROC_FILE (.*)\)/\1/p' $maxport_configfile))
-UTF8PROC_URI=$(eval echo $(sed -nr 's/set\(UTF8PROC_URI (.*)\)/\1/p' $maxport_configfile))
-
 LUA_VERSION=$(sed -nr 's/set\(LUA_VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)/\1/p' $maxport_configfile)
 LUA_FILE=$(eval echo $(sed -nr 's/set\(LUA_FILE (.*)\)/\1/p' $maxport_configfile))
 LUA_URI=$(eval echo $(sed -nr 's/set\(LUA_URI (.*)\)/\1/p' $maxport_configfile))
@@ -59,6 +55,14 @@ LIBBACKTRACE_VERSION=$(sed -nr 's/set\(LIBBACKTRACE_VERSION ([a-z0-9]+)\)/\1/p' 
 LIBBACKTRACE_FILE=$(eval echo $(sed -nr 's/set\(LIBBACKTRACE_FILE (.*)\)/\1/p' $maxport_configfile))
 LIBBACKTRACE_URI=$(eval echo $(sed -nr 's/set\(LIBBACKTRACE_URI (.*)\)/\1/p' $maxport_configfile))
 
+LZ4_VERSION=$(sed -nr 's/set\(LZ4_VERSION ([0-9]+\.[0-9]+\.[0-9]+)\)/\1/p' $maxport_configfile)
+LZ4_FILE=$(eval echo $(sed -nr 's/set\(LZ4_FILE (.*)\)/\1/p' $maxport_configfile))
+LZ4_URI=$(eval echo $(sed -nr 's/set\(LZ4_URI (.*)\)/\1/p' $maxport_configfile))
+
+ICU_VERSION=$(sed -nr 's/set\(ICU_VERSION ([0-9]+\.[0-9]+)\)/\1/p' $maxport_configfile)
+ICU_FILE=$(eval echo $(sed -nr 's/set\(ICU_FILE (.*)\)/\1/p' $maxport_configfile))
+ICU_URI=$(eval echo $(sed -nr 's/set\(ICU_URI (.*)\)/\1/p' $maxport_configfile))
+
 [ -f "dependencies/$FREETYPE_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$FREETYPE_FILE" "$FREETYPE_URI" | true
 [ -f "dependencies/$MINIAUDIO_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$MINIAUDIO_FILE" "$MINIAUDIO_URI" | true
 [ -f "dependencies/$SDL3_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$SDL3_FILE" "$SDL3_URI" | true
@@ -68,10 +72,11 @@ LIBBACKTRACE_URI=$(eval echo $(sed -nr 's/set\(LIBBACKTRACE_URI (.*)\)/\1/p' $ma
 [ -f "dependencies/$SHA2_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$SHA2_FILE" "$SHA2_URI" | true
 [ -f "dependencies/$JSON_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$JSON_FILE" "$JSON_URI" | true
 [ -f "dependencies/$JSONSCHEMA_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$JSONSCHEMA_FILE" "$JSONSCHEMA_URI" | true
-[ -f "dependencies/$UTF8PROC_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$UTF8PROC_FILE" "$UTF8PROC_URI" | true
 [ -f "dependencies/$LUA_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$LUA_FILE" "$LUA_URI" | true
 [ -f "dependencies/$XOSHIRO_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$XOSHIRO_FILE" "$XOSHIRO_URI" | true
 [ -f "dependencies/$LIBBACKTRACE_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$LIBBACKTRACE_FILE" "$LIBBACKTRACE_URI" | true
+[ -f "dependencies/$LZ4_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$LZ4_FILE" "$LZ4_URI" | true
+[ -f "dependencies/$ICU_FILE" ] || wget --no-clobber --quiet --output-document="dependencies/$ICU_FILE" "$ICU_URI" | true
 
 if command -v md5sum > /dev/null 2>&1; then
   if ! (cd dependencies && tr -d '\r' < dependencies.md5 | md5sum --check --quiet -); then

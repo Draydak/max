@@ -26,6 +26,7 @@
 #include "access.hpp"
 #include "ai.hpp"
 #include "ailog.hpp"
+#include "aiplayer.hpp"
 #include "game_manager.hpp"
 #include "task_manager.hpp"
 #include "taskmove.hpp"
@@ -104,11 +105,10 @@ bool TaskRemoveRubble::Execute(UnitInfo& unit_) {
             if (unit_.GetBaseValues()->GetAttribute(ATTRIB_STORAGE) != unit_.storage) {
                 if (unit_.grid_x == site.x && unit_.grid_y == site.y) {
                     if (GameManager_IsActiveTurn(m_team)) {
-                        unit_.SetParent(rubble);
-
                         unit_.build_time = (rubble->flags & BUILDING) ? 4 : 1;
 
-                        UnitsManager_SetNewOrder(&unit_, ORDER_CLEAR, ORDER_STATE_INIT);
+                        UnitsManager_SetNewOrder(&unit_, ORDER_REQUEST_COMMAND, ORDER_CLEAR, ORDER_STATE_INIT,
+                                                 {.parent = rubble});
                     }
 
                     result = true;
@@ -186,7 +186,27 @@ bool TaskRemoveRubble::IsDangerous(UnitInfo& unit_, Point site) {
 bool TaskRemoveRubble::IsClearable(UnitInfo& bulldozer, UnitInfo& rubble) {
     const Point site = GetClearingSite(bulldozer, rubble);
 
-    return Access_GetRemovableRubble(bulldozer.team, site.x, site.y) && !IsDangerous(bulldozer, site);
+    return Access_GetRemovableRubble(bulldozer.team, site.x, site.y) &&
+           !AiPlayer_Teams[bulldozer.team].IsClearingBlocked(Point(rubble.grid_x, rubble.grid_y)) &&
+           !IsDangerous(bulldozer, site);
+}
+
+TaskRemoveRubble* TaskRemoveRubble::FindTask(const UnitInfo& obstacle, uint16_t team) {
+    TaskRemoveRubble* result = nullptr;
+
+    for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end && !result;
+         ++it) {
+        if ((*it).GetTeam() == team &&
+            ((*it).GetType() == TaskType_TaskRemoveRubble || (*it).GetType() == TaskType_TaskRemoveMines)) {
+            TaskRemoveRubble* const task = dynamic_cast<TaskRemoveRubble*>(it->Get());
+
+            if (task->target == &obstacle) {
+                result = task;
+            }
+        }
+    }
+
+    return result;
 }
 
 void TaskRemoveRubble::RemoveSelf() {
@@ -195,11 +215,17 @@ void TaskRemoveRubble::RemoveSelf() {
     RemoveTask();
 }
 
+/* A site asks for another unit when the task loses its own. The scavenging gives the rubble to its next free bulldozer
+ * instead.
+ */
 void TaskRemoveRubble::RemoveUnit(UnitInfo& unit_) {
     if (unit == unit_) {
         unit = nullptr;
 
-        if (target) {
+        if (target && m_parent && m_parent->GetType() == TaskType_TaskScavenge) {
+            RemoveTask();
+
+        } else if (target) {
             ObtainUnit();
         }
     }
@@ -223,7 +249,29 @@ void TaskRemoveRubble::RemoveTask() {
     TaskManager.RemoveTask(*this);
 }
 
+/* A trip to the rubble or mine that is blocked ends the task, and the team leaves the place out for some turns.
+ */
 void TaskRemoveRubble::MoveFinishedCallback(Task* task, UnitInfo* unit_, char result) {
+    TaskRemoveRubble* const clearing = dynamic_cast<TaskRemoveRubble*>(task);
+
+    if (result == TASKMOVE_RESULT_SUCCESS) {
+        Task_RemindMoveFinished(unit_);
+
+    } else if (result == TASKMOVE_RESULT_BLOCKED && clearing->target && clearing->unit == unit_) {
+        const Point site(clearing->target->grid_x, clearing->target->grid_y);
+
+        AILOG(log, "Remove Rubble: {} id {} gives up, no way to {} id {} at [{},{}].",
+              ResourceManager_GetUnit(unit_->GetUnitType()).GetSingularName().data(), unit_->GetId(),
+              ResourceManager_GetUnit(clearing->target->GetUnitType()).GetSingularName().data(),
+              clearing->target->GetId(), site.x + 1, site.y + 1);
+
+        AiPlayer_Teams[clearing->GetTeam()].AddBlockedClearing(site);
+
+        clearing->RemoveTask();
+    }
+}
+
+void TaskRemoveRubble::DumpFinishedCallback(Task* task, UnitInfo* unit_, char result) {
     if (result == TASKMOVE_RESULT_SUCCESS) {
         Task_RemindMoveFinished(unit_);
     }
@@ -251,13 +299,13 @@ bool TaskRemoveRubble::DumpMaterials(UnitInfo* unit_) {
                      building != building_end; ++building) {
                     if ((*building).GetComplex() == complex) {
                         if (Task_IsAdjacent(building->Get(), unit_->grid_x, unit_->grid_y)) {
-                            if (GameManager_IsActiveTurn(m_team)) {
+                            if (GameManager_IsActiveTurn(m_team) &&
+                                UnitsManager_IsValidPartner(unit_, it->Get(), ORDER_TRANSFER)) {
                                 unit_->transfer_cargo =
                                     std::min(static_cast<int32_t>(unit_->storage),
                                              (*it).GetBaseValues()->GetAttribute(ATTRIB_STORAGE) - (*it).storage);
-                                unit_->SetParent(it->Get());
-
-                                UnitsManager_SetNewOrder(unit_, ORDER_TRANSFER, ORDER_STATE_INIT);
+                                UnitsManager_SetNewOrder(unit_, ORDER_REQUEST_COMMAND, ORDER_TRANSFER, ORDER_STATE_INIT,
+                                                         {.parent = it->Get()});
                             }
 
                             result = true;
@@ -280,7 +328,7 @@ bool TaskRemoveRubble::DumpMaterials(UnitInfo* unit_) {
 
         if (best_unit) {
             SmartPointer<Task> rendezvous_task(new (std::nothrow)
-                                                   TaskRendezvous(unit_, best_unit, this, &MoveFinishedCallback));
+                                                   TaskRendezvous(unit_, best_unit, this, &DumpFinishedCallback));
 
             TaskManager.AppendTask(*rendezvous_task);
 

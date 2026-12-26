@@ -145,14 +145,15 @@ bool TransferMenu::ProcessKey(int32_t key) {
     return true;
 }
 
-TransferMenu::TransferMenu(UnitInfo* unit) : Window(XFERPIC, GameManager_GetDialogWindowCenterMode()) {
+TransferMenu::TransferMenu(UnitInfo* unit, UnitInfo* partner)
+    : Window(XFERPIC, GameManager_GetDialogWindowCenterMode()) {
     int16_t source_unit_capacity;
     int16_t target_unit_capacity;
 
     team = unit->team;
 
     source_unit = unit;
-    target_unit = unit->GetParent();
+    target_unit = partner;
 
     event_click_done = false;
     event_release = false;
@@ -160,8 +161,8 @@ TransferMenu::TransferMenu(UnitInfo* unit) : Window(XFERPIC, GameManager_GetDial
     Cursor_SetCursor(CURSOR_HAND);
     Text_SetFont(GNW_TEXT_FONT_5);
 
-    TransferMenu_GetUnitCargoInfo(source_unit, target_unit, source_unit_materials, source_unit_capacity);
-    TransferMenu_GetUnitCargoInfo(target_unit, source_unit, target_unit_materials, target_unit_capacity);
+    TransferMenu_GetUnitCargoInfo(source_unit.Get(), target_unit.Get(), source_unit_materials, source_unit_capacity);
+    TransferMenu_GetUnitCargoInfo(target_unit.Get(), source_unit.Get(), target_unit_materials, target_unit_capacity);
 
     total_materials_transferred = target_unit_capacity - target_unit_materials;
     total_materials_transferred = std::min(total_materials_transferred, source_unit_materials);
@@ -297,9 +298,8 @@ void TransferMenu::Run() {
     while (!event_click_done) {
         int32_t key = get_input();
 
-        if (GameManager_RequestMenuExit || source_unit->GetOrder() == ORDER_DISABLE ||
-            target_unit->GetOrder() == ORDER_DISABLE || source_unit->team != GameManager_PlayerTeam ||
-            target_unit->team != GameManager_PlayerTeam) {
+        if (GameManager_RequestMenuExit || source_unit->team != GameManager_PlayerTeam ||
+            !UnitsManager_IsValidPartner(source_unit.Get(), target_unit.Get(), ORDER_TRANSFER)) {
             key = GNW_KB_KEY_ESCAPE;
         }
 
@@ -314,8 +314,8 @@ void TransferMenu::Run() {
 
 int16_t TransferMenu::GetCargoTransferred() const { return total_materials_transferred; }
 
-int32_t TransferMenu_Menu(UnitInfo* unit) {
-    TransferMenu menu(unit);
+int32_t TransferMenu_Menu(UnitInfo* unit, UnitInfo* partner) {
+    TransferMenu menu(unit, partner);
 
     menu.Run();
 

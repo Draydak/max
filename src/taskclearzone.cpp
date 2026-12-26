@@ -46,13 +46,14 @@ void TaskClearZone::PathFindResultCallback(Task* task, PathRequest* request, Poi
         clear_zone->state = CLEARZONE_STATE_MOVING_UNIT;
 
         if (clear_zone->moving_unit->flags & MOBILE_AIR_UNIT) {
-            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_MOVE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                     {.move_to = request->GetDestination()});
 
         } else {
-            clear_zone->moving_unit->path = path;
             clear_zone->moving_unit->Redraw();
 
-            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_MOVE, ORDER_STATE_IN_PROGRESS);
+            UnitsManager_SetNewOrder(&*clear_zone->moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE,
+                                     ORDER_STATE_IN_PROGRESS, {.move_to = request->GetDestination(), .path = path});
 
             if (Remote_IsNetworkGame) {
                 Remote_SendNetPacket_38(&*clear_zone->moving_unit);
@@ -295,7 +296,7 @@ bool TaskClearZone::ExamineZones() {
                             return false;
                         }
 
-                        if (unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_SENTRY) {
+                        if (unit->GetOrder() == ORDER_AWAIT && !unit->IsDisabled()) {
                             ZoneSquare zone_square(site.x, site.y, unit);
 
                             zone_squares.Append(&zone_square);
@@ -387,7 +388,7 @@ void TaskClearZone::EvaluateSite(ZoneSquare* zone_square, Point site) {
             if (unit->shots > 0 && Task_ShouldReserveShot(unit, site)) {
                 points2.Append(&site);
 
-            } else if (unit->GetOrder() == ORDER_AWAIT || unit->GetOrder() == ORDER_SENTRY) {
+            } else if (unit->GetOrder() == ORDER_AWAIT && !unit->IsDisabled()) {
                 ZoneSquare local(site.x, site.y, unit);
 
                 zone_squares.Append(&local);
@@ -427,9 +428,6 @@ void TaskClearZone::EvaluateSite(ZoneSquare* zone_square, Point site) {
                 } else {
                     moving_unit = zone_square->unit;
 
-                    moving_unit->move_to_grid_x = site.x;
-                    moving_unit->move_to_grid_y = site.y;
-
                     moving_unit->AddTask(this);
 
                     Point position(site.x - moving_unit->grid_x, site.y - moving_unit->grid_y);
@@ -438,18 +436,18 @@ void TaskClearZone::EvaluateSite(ZoneSquare* zone_square, Point site) {
                         state = CLEARZONE_STATE_MOVING_UNIT;
 
                         if (moving_unit->flags & MOBILE_AIR_UNIT) {
-                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_MOVE, ORDER_STATE_INIT);
+                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                                     {.move_to = site});
 
                         } else {
                             SmartPointer<GroundPath> path = new (std::nothrow) GroundPath(site.x, site.y);
 
                             path->AddStep(position.x, position.y);
 
-                            moving_unit->path = &*path;
-
                             moving_unit->Redraw();
 
-                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_MOVE, ORDER_STATE_IN_PROGRESS);
+                            UnitsManager_SetNewOrder(&*moving_unit, ORDER_REQUEST_COMMAND, ORDER_MOVE,
+                                                     ORDER_STATE_IN_PROGRESS, {.move_to = site, .path = &*path});
 
                             if (Remote_IsNetworkGame) {
                                 Remote_SendNetPacket_38(&*moving_unit);

@@ -398,7 +398,7 @@ void WindowManager_ScaleWindows() {
         wud->buffer = &screen->buffer[wud->window.uly * wud->width + wud->window.ulx];
         wet->buffer = &screen->buffer[wet->window.uly * wet->width + wet->window.ulx];
         wtc->buffer = &screen->buffer[wtc->window.uly * wtc->width + wtc->window.ulx];
-        wtt->buffer = &screen->buffer[wtt->window.uly * wtt->width + wtc->window.ulx];
+        wtt->buffer = &screen->buffer[wtt->window.uly * wtt->width + wtt->window.ulx];
     }
 
     {

@@ -15,8 +15,8 @@
 			"de-DE": "Szenario #4",
 			"it-IT": "Scenario #4",
 			"es-ES": "Escenario #4",
-			"ru-RU": "Сценарий #4",
-			"hu-HU": "Hadművelet #4"
+			"ru-RU": "Сценарий 4",
+			"hu-HU": "4. hadművelet"
 		}
 	},
 	"description": {
@@ -26,8 +26,8 @@
 			"de-DE": "Ziel: Nach 50 Runden die meisten Punkte erzielen\n\nPlanet:  Islandia\n\nAlle Teams spielen als Crimson Path Clan\n\n",
 			"it-IT": "Obiettivo : Avere la maggior parte di punti entro il turno 50\n\nPianeta : Islandia\n\nTutte le squadre giocano contro il clan \"Asse\" \n\n",
 			"es-ES": "Objetivo: Tener la mayor puntuación en el turno 50\n\nPlaneta:  Islandia\n\nTodos los equipos juegan para el clan Sendero Carmesí\n\n",
-			"ru-RU": "Задача: Стать лучшим после 50 ходов\n\nПланета:  Исландия\n\nВсе играют за клан Кримсона\n\n",
-			"hu-HU": "Cél: Legyen tiéd a legtöbb pont az 50. kör végére\n\nBolygó: Szigetvilág\n\nMinden csapat a Fényes Ösvény Klánt képviseli\n\n"
+			"ru-RU": "Задача: к 50-му туру набрать больше всех очков.\n\nПланета: Островия\n\nВсе команды играют за клан Алый Путь.\n\n",
+			"hu-HU": "Cél: Az 50. körre a tiéd legyen a legtöbb pont\n\nBolygó: Szigetvilág\n\nMinden csapat a Fényes Ösvény klánnal játszik\n\n"
 		}
 	}
 }

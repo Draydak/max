@@ -221,7 +221,7 @@ void TaskRepair::CreateUnitIfNeeded(ResourceID unit_type) {
     if (ResourceManager_GetUnit(unit_type).GetFlags() & STATIONARY) {
         AiPlayer_Teams[m_team].CreateBuilding(unit_type, Point(target_unit->grid_x, target_unit->grid_y), this);
 
-    } else {
+    } else if (TaskManager.IsOrderPaid(unit_type, m_team, GetPriority())) {
         SmartPointer<Task> task(new (std::nothrow)
                                     TaskCreateUnit(unit_type, this, Point(target_unit->grid_x, target_unit->grid_y)));
 
@@ -346,16 +346,7 @@ bool TaskRepair::Execute(UnitInfo& unit) {
                                             operator_unit->GetBaseValues()->GetAttribute(ATTRIB_STORAGE)) {
                                             AILOG_LOG(log, "Sending Board order.");
 
-                                            target_unit->move_to_grid_x = operator_unit->grid_x;
-                                            target_unit->move_to_grid_y = operator_unit->grid_y;
-
-                                            if (target_unit->move_to_grid_x == target_unit->grid_x &&
-                                                target_unit->move_to_grid_y == target_unit->grid_y) {
-                                                ++target_unit->move_to_grid_x;
-                                            }
-
-                                            UnitsManager_SetNewOrder(&*target_unit, ORDER_MOVE_TO_UNIT,
-                                                                     ORDER_STATE_INIT);
+                                            Task_EnterShop(&*target_unit, &*operator_unit);
 
                                             result = true;
 
@@ -466,7 +457,7 @@ void TaskRepair::SelectOperator() {
             if ((*it).team == m_team && (*it).GetUnitType() == REPAIR && (*it).hits > 0 &&
                 ((*it).GetOrder() == ORDER_AWAIT || ((*it).GetOrder() == ORDER_MOVE && (*it).speed == 0)) &&
                 target_unit != (*it)) {
-                if ((*it).GetTask() == nullptr || (*it).GetTask()->ComparePriority(m_base_priority) > 0) {
+                if (Task_IsUnitReleased(it->Get(), m_base_priority)) {
                     distance = Access_GetApproximateDistance(it->Get(), &*target_unit);
 
                     if (unit == nullptr || distance < minimum_distance) {
@@ -527,13 +518,17 @@ void TaskRepair::CreateUnit() {
 void TaskRepair::IssueOrder() {
     AILOG(log, "Sending repair order.");
 
-    operator_unit->SetParent(&*target_unit);
+    if (UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_REPAIR)) {
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REQUEST_COMMAND, ORDER_REPAIR, ORDER_STATE_INIT,
+                                 {.parent = &*target_unit});
 
-    if (target_unit->hits < target_unit->GetBaseValues()->GetAttribute(ATTRIB_HITS)) {
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REPAIR, ORDER_STATE_INIT);
+    } else if (target_unit->GetOrderState() == ORDER_STATE_STORE &&
+               UnitsManager_IsValidPartner(&*operator_unit, &*target_unit, ORDER_RELOAD)) {
+        UnitsManager_SetNewOrder(&*operator_unit, ORDER_REQUEST_COMMAND, ORDER_RELOAD, ORDER_STATE_INIT,
+                                 {.parent = &*target_unit});
 
-    } else if (target_unit->ammo < target_unit->GetBaseValues()->GetAttribute(ATTRIB_AMMO) &&
-               target_unit->GetOrderState() == ORDER_STATE_STORE) {
-        UnitsManager_SetNewOrder(&*operator_unit, ORDER_RELOAD, ORDER_STATE_INIT);
+    } else {
+        AILOG_LOG(log, "{} is no valid partner.",
+                  ResourceManager_GetUnit(target_unit->GetUnitType()).GetSingularName().data());
     }
 }

@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "rpk_encoding.hpp"
+#include "rpk_icudata.hpp"
 #include "rpk_meta.hpp"
 #include "rpk_pack.hpp"
 #include "rpk_res.hpp"
@@ -60,7 +61,8 @@ static void PrintHelp() {
               << "Commands:\n"
               << "  pack <resources.json> <output.res> [--generated-dir <dir>] [--depfile <file>]\n"
               << "      Pack every patch of the meta file into a RES file. JSON is compacted, Lua is\n"
-              << "      compiled to bytecode, both are encoded. Generated files are read from\n"
+              << "      compiled to bytecode, packed files become LZ4 frames with their size and a\n"
+              << "      checksum; the three are encoded. Generated files are read from\n"
               << "      --generated-dir. --depfile writes the inputs as a Makefile rule.\n"
               << "  table <resources.json> <header.hpp> <source.cpp>\n"
               << "      Write the ResourceID enum and the resource name table. A file is only\n"
@@ -69,6 +71,9 @@ static void PrintHelp() {
               << "      Print the name and size of every resource.\n"
               << "  extract <file.res> <name> <output> [--decode]\n"
               << "      Write one resource to a file; --decode reverses the encoding.\n"
+              << "  icudata <package.dat> <keep-list.json> <output.dat>\n"
+              << "      Copy the listed items of an ICU common data package into a new package with\n"
+              << "      16-byte aligned items. The output is only written when its content changes.\n"
               << "\n"
               << "Options:\n"
               << "  -h, --help     Show this help message\n"
@@ -216,6 +221,25 @@ static int RunExtract(const Arguments& arguments) {
     return Fail("no resource named '" + name + "'");
 }
 
+static int RunIcuData(const Arguments& arguments) {
+    const std::filesystem::path package_path = arguments.positionals[0];
+    std::vector<uint8_t> package;
+    std::vector<std::string> items;
+    std::vector<uint8_t> trimmed;
+    std::string error;
+
+    if (!Rpk::ReadFile(package_path, package, error) ||
+        !Rpk::LoadIcuDataItems(arguments.positionals[1], items, error)) {
+        return Fail(error);
+    }
+
+    if (!Rpk::TrimIcuData(package, items, trimmed, error)) {
+        return Fail(package_path.generic_string() + ": " + error);
+    }
+
+    return Rpk::WriteIfChanged(arguments.positionals[2], trimmed, error) ? ExitSuccess : Fail(error);
+}
+
 struct Command {
     const char* name;
     size_t positionals;
@@ -223,10 +247,8 @@ struct Command {
 };
 
 static constexpr Command Commands[] = {
-    {"pack", 2, RunPack},
-    {"table", 3, RunTable},
-    {"list", 1, RunList},
-    {"extract", 3, RunExtract},
+    {"pack", 2, RunPack},       {"table", 3, RunTable},     {"list", 1, RunList},
+    {"extract", 3, RunExtract}, {"icudata", 3, RunIcuData},
 };
 
 int main(int argc, char* argv[]) {

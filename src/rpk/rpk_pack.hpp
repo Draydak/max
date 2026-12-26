@@ -39,6 +39,9 @@ struct PackResult {
 /* Compact JSON in source key order; string members named in script_fields must name a lua patch. */
 [[nodiscard]] bool MinifyJson(const std::string& text, const Meta& meta, std::string& output, std::string& error);
 
+/* LZ4 frame of LZ4HC level 12 that carries the content size and a content checksum. */
+[[nodiscard]] bool PackFrame(const std::vector<uint8_t>& content, std::vector<uint8_t>& frame, std::string& error);
+
 [[nodiscard]] bool BuildPatches(const Meta& meta, const std::filesystem::path& generated_dir, PackResult& result,
                                 std::string& error);
 

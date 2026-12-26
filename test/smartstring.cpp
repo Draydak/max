@@ -216,6 +216,20 @@ TEST(SmartStringTest, Sprintf) {
     EXPECT_TRUE(string8.IsEqual(""));
 }
 
+TEST(SmartStringTest, SprintfCutsBetweenCharacters) {
+    SmartString string1;
+    SmartString string2;
+
+    string1.Sprintf(3, "%s", reinterpret_cast<const char*>(u8"aдд"));
+    string2.Sprintf(4, "%s", reinterpret_cast<const char*>(u8"aдд"));
+    string1 += "b";
+
+    EXPECT_STREQ(string1.GetCStr(), "ab");
+    EXPECT_EQ(string1.GetLength(), 2);
+    EXPECT_STREQ(string2.GetCStr(), reinterpret_cast<const char*>(u8"aд"));
+    EXPECT_EQ(string2.GetLength(), 3);
+}
+
 TEST(SmartStringTest, Resize) {
     SmartString string1(static_cast<size_t>(0));
     SmartString string2(5);
@@ -226,4 +240,27 @@ TEST(SmartStringTest, Resize) {
 
     EXPECT_STREQ(string1.GetCStr(), "A");
     EXPECT_STREQ(string2.GetCStr(), "M.A.X.: Mechanized Assault & Exploration");
+}
+
+TEST(SmartStringTest, CopiesKeepEveryByte) {
+    // a character cut after two of its three bytes
+    const char* const cut = "ab\xE2\x82";
+    SmartString string1(cut);
+    SmartString string2(string1);
+    SmartString string3(static_cast<size_t>(0));
+    SmartString string4;
+
+    string2 += "!";
+    string3 += cut;
+    string4 += string1;
+    string4 += ".";
+
+    EXPECT_STREQ(string1.GetCStr(), cut);
+    EXPECT_EQ(string1.GetLength(), 4);
+    EXPECT_STREQ(string2.GetCStr(), "ab\xE2\x82!");
+    EXPECT_EQ(string2.GetLength(), 5);
+    EXPECT_STREQ(string3.GetCStr(), cut);
+    EXPECT_EQ(string3.GetLength(), 4);
+    EXPECT_STREQ(string4.GetCStr(), "ab\xE2\x82.");
+    EXPECT_EQ(string4.GetLength(), 5);
 }

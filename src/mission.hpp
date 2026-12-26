@@ -59,6 +59,7 @@ public:
 
     Mission();
     Mission(std::string& language);
+    Mission(const Mission& other);
     ~Mission();
 
     [[nodiscard]] bool LoadFile(const std::string& path);

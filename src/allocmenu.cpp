@@ -457,9 +457,8 @@ int32_t AllocMenu_Optimize(Complex* complex, int32_t cargo_type1, int32_t materi
 
         for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
              ++it) {
-            if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST &&
-                (*it).GetOrder() != ORDER_POWER_OFF && (*it).GetOrder() != ORDER_DISABLE &&
-                (*it).GetOrder() != ORDER_IDLE) {
+            if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOff() &&
+                !(*it).IsDisabled() && (*it).GetOrder() != ORDER_IDLE && UnitsManager_IsLiving(it->Get())) {
                 Survey_GetResourcesInArea((*it).grid_x, (*it).grid_y, 1, 16, &raw, &gold, &fuel, true, (*it).team);
 
                 uint8_t* cargo{nullptr};
@@ -531,8 +530,8 @@ int32_t AllocMenu_Optimize(Complex* complex, int32_t cargo_type1, int32_t materi
 void AllocMenu_ReduceProduction(Complex* complex, int32_t cargo_type, int32_t amount) {
     for (auto it = UnitsManager_StationaryUnits.Begin(), it_end = UnitsManager_StationaryUnits.End(); it != it_end;
          ++it) {
-        if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && (*it).GetOrder() != ORDER_POWER_OFF &&
-            (*it).GetOrder() != ORDER_DISABLE && (*it).GetOrder() != ORDER_IDLE) {
+        if ((*it).GetComplex() == complex && (*it).GetUnitType() == MININGST && !(*it).IsSwitchedOff() &&
+            !(*it).IsDisabled() && (*it).GetOrder() != ORDER_IDLE && UnitsManager_IsLiving(it->Get())) {
             uint8_t* production{nullptr};
 
             switch (cargo_type) {
@@ -707,7 +706,7 @@ void AllocMenu::Run() {
             event_release = false;
         }
 
-        if (GameManager_RequestMenuExit || unit->GetOrder() == ORDER_DISABLE) {
+        if (GameManager_RequestMenuExit || unit->IsDisabled()) {
             key = GNW_KB_KEY_KP_ENTER;
         }
 

@@ -40,15 +40,13 @@ enum ScriptType : uint8_t {
 using ScriptTable = std::vector<std::variant<bool, int64_t, double, std::string>>;
 using ScriptParameters = std::vector<std::variant<bool, int64_t, double, std::string, ScriptTable>>;
 
-void Init();
-
 bool TestScript(const ResourceID script, std::string* error = nullptr);
 ResourceID FindScript(const std::string& name, std::string* error = nullptr);
 bool RunScript(void* const handle, const ResourceID script, const ScriptParameters& args, ScriptParameters& results,
                std::string* error = nullptr);
 bool CallFunction(void* const handle, const char* const name, const ScriptParameters& args, ScriptParameters& results,
                   std::string* error = nullptr);
-bool SetTimeBudget(void* const handle, const uint64_t time_budget = 0uLL);
+bool SetInstructionBudget(void* const handle, const uint64_t instruction_budget = 0uLL);
 void* CreateContext(const ScriptType type);
 void DestroyContext(void* handle);
 

@@ -50,6 +50,27 @@ enum : int32_t {
     TASKMOVE_WAYPOINT_WAIT,
 };
 
+/* A stealth unit keeps the speed for a diagonal side step only where that is at most this part of its full speed.
+ */
+static constexpr int32_t TaskMove_DiagonalStepShare{3};
+
+/* Whether the unit keeps speed back to step aside from a mover that runs into it: a stealth unit that no enemy team
+ * detects. A carrier takes its passengers to their destinations at full speed.
+ */
+static bool TaskMove_IsSideStepper(UnitInfo* unit) {
+    return UnitInfo_IsStealthUnitType(unit->GetUnitType()) && !unit->IsDetectedByOtherTeam() && !unit->HasPassengers();
+}
+
+/* The cost of a straight step on the ground of the site in quarters of a speed point. Paved ground counts as bare, as
+ * the cells around it may be.
+ */
+static int32_t TaskMove_GetGroundCost(UnitInfo* unit, Point site) {
+    const int32_t cost =
+        Access_IsAccessible(unit->GetUnitType(), unit->team, site.x, site.y, AccessModifier_NoModifiers);
+
+    return std::max(cost, 4);
+}
+
 /* Pays the cost of a step from speed and move_fraction as a move does; false when they do not cover it.
  */
 static bool TaskMove_PayStep(int32_t step_cost, int32_t* speed, int32_t* move_fraction) {
@@ -105,6 +126,9 @@ TaskMove::TaskMove(UnitInfo* unit, Task* task, uint16_t minimum_distance_, uint8
     finish_on_arrival = false;
     is_optional = false;
     move_order_issued = false;
+    is_set_down = false;
+    is_dumped = false;
+    ride_distance = INT32_MAX;
     stop_cell_searches = 0;
 }
 
@@ -134,6 +158,9 @@ TaskMove::TaskMove(UnitInfo* unit, void (*result_callback_)(Task* task, UnitInfo
     finish_on_arrival = false;
     is_optional = false;
     move_order_issued = false;
+    is_set_down = false;
+    is_dumped = false;
+    ride_distance = INT32_MAX;
     stop_cell_searches = 0;
 }
 
@@ -183,6 +210,19 @@ ResourceID TaskMove::GetTransporterType() const { return transporter_unit_type; 
 Point TaskMove::GetTransporterWaypoint() const { return transport_waypoint; }
 
 void TaskMove::RemoveTransport() { transporter_unit_type = INVALID_ID; }
+
+/* The path planned before the ride led to the boarding cell.
+ */
+void TaskMove::EndRide() {
+    planned_path.Clear();
+    transporter_unit_type = INVALID_ID;
+    is_set_down = true;
+}
+
+void TaskMove::Dump(Point site) {
+    passenger_destination = site;
+    is_dumped = true;
+}
 
 void TaskMove::AddUnit(UnitInfo& unit) {
     AILOG(log, "Move: add {}.", ResourceManager_GetUnit(unit.GetUnitType()).GetSingularName().data());
@@ -240,7 +280,8 @@ void TaskMove::BeginTurn() {
 
 void TaskMove::EndTurn() {
     if (passenger && passenger->IsReadyForOrders(this)) {
-        if (finish_on_arrival && passenger->speed == 0 && transporter_unit_type == INVALID_ID) {
+        if (finish_on_arrival && !HasSpeedBeyond(&*passenger, GetPassengerReserve()) &&
+            transporter_unit_type == INVALID_ID) {
             Finished(TASKMOVE_RESULT_SUCCESS);
 
         } else if (passenger->speed && !zone) {
@@ -265,11 +306,16 @@ bool TaskMove::Execute(UnitInfo& unit) {
                 } else if (!passenger) {
                     result = true;
 
+                } else if (is_set_down) {
+                    ContinueFromDropOff();
+
+                    result = true;
+
                 } else {
                     FindCurrentLocation();
 
                     if (planned_path.GetCount()) {
-                        if (passenger->speed) {
+                        if (HasSpeedBeyond(&*passenger, GetPassengerReserve())) {
                             if (caution_level > CAUTION_LEVEL_NONE) {
                                 if (Task_ShouldReserveShot(&*passenger, Point(passenger->grid_x, passenger->grid_y))) {
                                     int32_t unit_shots = passenger->GetBaseValues()->GetAttribute(ATTRIB_ROUNDS);
@@ -399,28 +445,14 @@ void TaskMove::EventZoneCleared(Zone* zone_, bool status) {
 }
 
 void TaskMove::AttemptTransport() {
-    if (ResourceManager_GetUnit(passenger->GetUnitType()).GetLandType() & SURFACE_TYPE_WATER) {
+    if (!IsCarried(passenger->GetUnitType()) || (passenger->GetAiStateBits() & UnitInfo::AI_STATE_NO_RIDE)) {
         Finished(TASKMOVE_RESULT_BLOCKED);
 
     } else {
-        if ((passenger->GetUnitType() == COMMANDO || passenger->GetUnitType() == INFANTRY) &&
-            (FindUnit(&UnitsManager_MobileLandSeaUnits, m_team, CLNTRANS) ||
-             FindUnit(&UnitsManager_StationaryUnits, m_team, LIGHTPLT))) {
-            int32_t team_id;
+        if (GetFerryType(*passenger) == CLNTRANS) {
+            const ThreatModel* const model = AiPlayer_Teams[m_team].GetThreatModel();
 
-            for (team_id = PLAYER_TEAM_RED; team_id < PLAYER_TEAM_MAX - 1; ++team_id) {
-                if (UnitsManager_TeamInfo[team_id].team_type != TEAM_TYPE_NONE) {
-                    if (team_id != m_team) {
-                        if (UnitsManager_TeamInfo[team_id].heat_map &&
-                            UnitsManager_TeamInfo[team_id].heat_map->GetComplete(passenger->grid_x, passenger->grid_y) >
-                                0) {
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (team_id == PLAYER_TEAM_MAX - 1) {
+            if (!model || !model->IsInSight(Point(passenger->grid_x, passenger->grid_y))) {
                 AttemptTransportType(CLNTRANS);
 
                 return;
@@ -566,7 +598,8 @@ void TaskMove::Search(bool mode) {
         }
 
         if (mode) {
-            request->EnableCachedPaths(transporter_unit_type == INVALID_ID);
+            request->EnableCachedPaths(transporter_unit_type == INVALID_ID &&
+                                       !(passenger->GetAiStateBits() & UnitInfo::AI_STATE_NO_RIDE));
         }
 
         stop_cell_searches = 0;
@@ -966,6 +999,40 @@ void TaskMove::RetryMove() {
     }
 }
 
+/* At its destination the move ends as a success, short of it the passenger searches the rest of its way. A dumped
+ * passenger is blocked. As rides cost no movement points, one that failed or gained no ground is the passenger's last
+ * in the turn, whatever it is ordered to do next.
+ */
+void TaskMove::ContinueFromDropOff() {
+    const Point position(passenger->grid_x, passenger->grid_y);
+    const int32_t distance = Access_GetSquaredDistance(position, destination_waypoint);
+
+    AILOG(log, "Set down at [{},{}], destination [{},{}].", position.x + 1, position.y + 1, destination_waypoint.x + 1,
+          destination_waypoint.y + 1);
+
+    is_set_down = false;
+
+    if (destination_waypoint.x < 0 || distance <= minimum_distance) {
+        Finished(TASKMOVE_RESULT_SUCCESS);
+
+    } else {
+        if (is_dumped || distance >= ride_distance) {
+            passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RIDE, true);
+        }
+
+        if (is_dumped) {
+            Finished(TASKMOVE_RESULT_BLOCKED);
+
+        } else {
+            passenger_waypoint = destination_waypoint;
+            transport_waypoint = destination_waypoint;
+            passenger_destination = destination_waypoint;
+
+            Search(true);
+        }
+    }
+}
+
 void TaskMove::TranscribeTransportPath(Point site, GroundPath* path) {
     Point position = site;
     SmartObjectArray<PathStep> steps = path->GetSteps();
@@ -1206,7 +1273,7 @@ void TaskMove::MoveAirUnit() {
                                     (*it).GetOrderState() != ORDER_STATE_EXECUTING_ORDER) {
                                     AILOG_LOG(log, "Blocker is moving.");
 
-                                    // the blocker moves only after the reminders, so check again in the next call
+                                    // the blocker moves with the next round of unit orders, so check again then
                                     RemindTurnEndDeferred();
 
                                     return;
@@ -1270,14 +1337,12 @@ void TaskMove::MoveAirUnit() {
 
             AILOG_LOG(log, "Air move issued to [{},{}].", passenger_waypoint.x + 1, passenger_waypoint.y + 1);
 
-            passenger->move_to_grid_x = passenger_waypoint.x;
-            passenger->move_to_grid_y = passenger_waypoint.y;
-
             move_order_issued = true;
 
             passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RETREAT, false);
 
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(&*passenger, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                     {.move_to = passenger_waypoint});
         }
     }
 }
@@ -1867,6 +1932,14 @@ void TaskMove::MoveUnit(GroundPath* path) {
 
         path = &*turn_path;
 
+        SmartPointer<GroundPath> reserve_path(CutAtSideStepReserve(path));
+
+        if (!reserve_path) {
+            return;
+        }
+
+        path = &*reserve_path;
+
         AILOG(log, "Moving unit to [{},{}].", passenger_waypoint.x + 1, passenger_waypoint.y + 1);
 
         if (caution_level > CAUTION_LEVEL_NONE && Task_ShouldReserveShot(&*passenger, passenger_waypoint)) {
@@ -1951,17 +2024,16 @@ void TaskMove::MoveUnit(GroundPath* path) {
 
         AILOG_LOG(log, "Move order issued to [{},{}]", passenger_waypoint.x + 1, passenger_waypoint.y + 1);
 
-        passenger->move_to_grid_x = passenger_waypoint.x;
-        passenger->move_to_grid_y = passenger_waypoint.y;
         move_order_issued = true;
         passenger->ChangeAiStateBits(UnitInfo::AI_STATE_NO_RETREAT, false);
 
         if (passenger->flags & MOBILE_AIR_UNIT) {
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_INIT);
+            UnitsManager_SetNewOrder(&*passenger, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_INIT,
+                                     {.move_to = passenger_waypoint});
 
         } else {
-            passenger->path = path;
-            UnitsManager_SetNewOrder(&*passenger, ORDER_MOVE, ORDER_STATE_IN_PROGRESS);
+            UnitsManager_SetNewOrder(&*passenger, ORDER_REQUEST_COMMAND, ORDER_MOVE, ORDER_STATE_IN_PROGRESS,
+                                     {.move_to = passenger_waypoint, .path = path});
         }
     }
 }
@@ -1974,6 +2046,134 @@ UnitInfo* TaskMove::FindUnit(SmartList<UnitInfo>* units, uint16_t team, Resource
     }
 
     return nullptr;
+}
+
+bool TaskMove::IsCarried(ResourceID unit_type) {
+    return !(ResourceManager_GetUnit(unit_type).GetLandType() & SURFACE_TYPE_WATER);
+}
+
+ResourceID TaskMove::GetFerryType(UnitInfo& unit) {
+    ResourceID result = INVALID_ID;
+
+    if ((unit.GetUnitType() == COMMANDO || unit.GetUnitType() == INFANTRY) &&
+        (FindUnit(&UnitsManager_MobileLandSeaUnits, unit.team, CLNTRANS) ||
+         FindUnit(&UnitsManager_StationaryUnits, unit.team, LIGHTPLT))) {
+        result = CLNTRANS;
+    }
+
+    return result;
+}
+
+int32_t TaskMove::GetSideStepReserve(UnitInfo* unit, Point site) {
+    int32_t result = 0;
+
+    if (TaskMove_IsSideStepper(unit) && UnitInfo_IsStealthy(unit->GetUnitType(), site)) {
+        const int32_t full_speed = unit->GetBaseValues()->GetAttribute(ATTRIB_SPEED);
+        const int32_t step_cost = TaskMove_GetGroundCost(unit, site);
+        const int32_t straight_step = (step_cost + 3) / 4;
+        const int32_t diagonal_step = ((step_cost * 3) / 2 + 3) / 4;
+
+        result = (diagonal_step * TaskMove_DiagonalStepShare <= full_speed) ? diagonal_step : straight_step;
+        result = std::max(std::min(result, full_speed - straight_step), 0);
+    }
+
+    return result;
+}
+
+bool TaskMove::HasSpeedBeyond(UnitInfo* unit, int32_t reserve) {
+    int32_t speed = unit->speed - reserve;
+    int32_t move_fraction = unit->move_fraction;
+    bool result = speed > 0;
+
+    if (result && reserve > 0) {
+        result =
+            TaskMove_PayStep(TaskMove_GetGroundCost(unit, Point(unit->grid_x, unit->grid_y)), &speed, &move_fraction);
+    }
+
+    return result;
+}
+
+int32_t TaskMove::GetPassengerReserve() {
+    int32_t result = 0;
+
+    if (caution_level > CAUTION_LEVEL_NONE) {
+        int32_t unit_hits;
+        int16_t** damage_potential_map = GetWalkDamageMap(&unit_hits);
+
+        result = GetSideStepReserve(&*passenger, Point(passenger->grid_x, passenger->grid_y));
+
+        if (damage_potential_map && damage_potential_map[passenger->grid_x][passenger->grid_y] >= unit_hits) {
+            result = 0;
+        }
+    }
+
+    return result;
+}
+
+GroundPath* TaskMove::CutAtSideStepReserve(GroundPath* path) {
+    const Point start(passenger->grid_x, passenger->grid_y);
+    int32_t unit_hits;
+    int16_t** damage_potential_map = GetWalkDamageMap(&unit_hits);
+    GroundPath* result = path;
+
+    if (caution_level > CAUTION_LEVEL_NONE && TaskMove_IsSideStepper(&*passenger) &&
+        (!damage_potential_map || damage_potential_map[start.x][start.y] < unit_hits)) {
+        SmartObjectArray<PathStep> steps = path->GetSteps();
+        Point position = start;
+        Point stop = start;
+        int32_t speed = passenger->speed;
+        int32_t move_fraction = passenger->move_fraction;
+        int32_t reserve = GetSideStepReserve(&*passenger, start);
+        uint32_t step_count = 0;
+        uint32_t stop_count = 0;
+
+        while (step_count < steps.GetCount()) {
+            const Point site(position.x + steps[step_count]->x, position.y + steps[step_count]->y);
+            int32_t step_cost = Access_IsAccessible(passenger->GetUnitType(), m_team, site.x, site.y,
+                                                    AccessModifier_EnemySameClassBlocks);
+
+            if (site.x != position.x && site.y != position.y) {
+                step_cost = (step_cost * 3) / 2;
+            }
+
+            if (!TaskMove_PayStep(step_cost, &speed, &move_fraction)) {
+                break;
+            }
+
+            position = site;
+            ++step_count;
+
+            const int32_t site_reserve = GetSideStepReserve(&*passenger, site);
+
+            if (speed >= site_reserve) {
+                stop = site;
+                stop_count = step_count;
+                reserve = site_reserve;
+            }
+        }
+
+        if (reserve > 0 && stop_count < steps.GetCount() &&
+            (!damage_potential_map || damage_potential_map[stop.x][stop.y] < unit_hits)) {
+            if (stop_count == 0) {
+                AILOG(log, "Keep {} speed points at [{},{}] to step aside.", reserve, stop.x + 1, stop.y + 1);
+
+                result = nullptr;
+
+            } else {
+                AILOG(log, "Walk to [{},{}] and keep {} speed points to step aside.", stop.x + 1, stop.y + 1, reserve);
+
+                result = new (std::nothrow) GroundPath(stop.x, stop.y);
+
+                for (uint32_t i = 0; i < stop_count; ++i) {
+                    result->AddStep(steps[i]->x, steps[i]->y);
+                }
+
+                passenger_waypoint = stop;
+            }
+        }
+    }
+
+    return result;
 }
 
 std::vector<Point> TaskMove::GetClaimedSites(UnitInfo* unit) {
@@ -2010,6 +2210,7 @@ void TaskMove::FindTransport(ResourceID unit_type) {
     AILOG(log, "Find transport.");
 
     transporter_unit_type = unit_type;
+    ride_distance = Access_GetSquaredDistance(&*passenger, destination_waypoint);
 
     for (auto it = TaskManager.GetTaskList().Begin(), it_end = TaskManager.GetTaskList().End(); it != it_end; ++it) {
         if ((*it).GetTeam() == m_team && (*it).GetType() == TaskType_TaskTransport) {

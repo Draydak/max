@@ -21,6 +21,8 @@
 
 #include "buildmenu.hpp"
 
+#include <algorithm>
+
 #include "abstractmenu.hpp"
 #include "builder.hpp"
 #include "cargo.hpp"
@@ -30,6 +32,7 @@
 #include "menu.hpp"
 #include "message_manager.hpp"
 #include "missionmanager.hpp"
+#include "order_gate.hpp"
 #include "remote.hpp"
 #include "reportstats.hpp"
 #include "resource_manager.hpp"
@@ -773,7 +776,9 @@ int32_t BuildMenu_GetMaxPossibleBuildRate(ResourceID unit_type, int32_t build_ti
                     cost += const_change_4x;
 
                 } else {
-                    if (turns_2x > 0 and turns_1x == 1 and cost - rate_2x - rate_1x + rate_4x <= storage) {
+                    const int32_t plan_cost = cost - const_change_4x;
+
+                    if (turns_2x > 0 and turns_1x == 1 and plan_cost - cost_2x - cost_1x + cost_4x <= storage) {
                         ++turns_4x;
                     }
 
@@ -793,6 +798,27 @@ int32_t BuildMenu_GetMaxPossibleBuildRate(ResourceID unit_type, int32_t build_ti
     return result;
 }
 
+int32_t BuildMenu_GetBuildCost(ResourceID builder_type, int32_t build_time, int32_t build_rate, int32_t storage,
+                               int32_t* turns_to_build) {
+    int32_t result = 0;
+
+    *turns_to_build = 0;
+
+    while (build_time > 0) {
+        build_rate = std::min(build_rate, BuildMenu_GetMaxPossibleBuildRate(builder_type, build_time, storage));
+
+        result += Cargo_GetRawConsumptionRate(builder_type, build_rate);
+
+        ++*turns_to_build;
+
+        storage -= Cargo_GetRawConsumptionRate(builder_type, build_rate);
+
+        build_time -= build_rate;
+    }
+
+    return result;
+}
+
 bool AbstractBuildMenu::Run() {
     event_click_cancel = false;
     event_success = false;
@@ -801,7 +827,7 @@ bool AbstractBuildMenu::Run() {
     while (!event_click_cancel) {
         int32_t key = get_input();
 
-        if (GameManager_RequestMenuExit || unit->GetOrder() == ORDER_DISABLE || unit->team != GameManager_PlayerTeam) {
+        if (GameManager_RequestMenuExit || unit->IsDisabled() || unit->team != GameManager_PlayerTeam) {
             key = GNW_KB_KEY_ESCAPE;
         }
 
@@ -900,11 +926,15 @@ void MobileBuildMenu::Build() {
                 build_rate = max_build_rate;
             }
 
+            const bool is_site_selected = (base_unit.GetFlags() & BUILDING) || event_click_path_build;
+
             if (build_rate == 1 &&
                 unit->storage < Cargo_GetRawConsumptionRate(unit->GetUnitType(), 1) * turns_to_build) {
                 MessageManager_DrawMessage(_(c529), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODELESS);
 
-            } else {
+            } else if (OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD,
+                                              is_site_selected ? ORDER_STATE_SELECT_SITE : ORDER_STATE_INIT)) {
+                // the list, the rate and the way change only for a build that the builder takes
                 unit->GetBuildList().Clear();
                 unit->GetBuildList().PushBack(&unit_type);
 
@@ -918,8 +948,8 @@ void MobileBuildMenu::Build() {
                     Remote_SendNetPacket_38(unit);
                 }
 
-                if ((base_unit.GetFlags() & BUILDING) || event_click_path_build) {
-                    UnitsManager_SetNewOrderInt(unit, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
+                if (is_site_selected) {
+                    UnitsManager_SetNewOrderInt(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_SELECT_SITE);
 
                     GameManager_TempTape = UnitsManager_SpawnUnit((base_unit.GetFlags() & BUILDING) ? LRGTAPE : SMLTAPE,
                                                                   GameManager_PlayerTeam, grid_x, grid_y, unit);
@@ -934,10 +964,7 @@ void MobileBuildMenu::Build() {
                     SmartString string;
                     Point point;
 
-                    unit->move_to_grid_x = grid_x;
-                    unit->move_to_grid_y = grid_y;
-
-                    unit->BuildOrder();
+                    unit->BuildOrder(ORDER_REQUEST_COMMAND, {.move_to = Point(grid_x, grid_y)});
 
                     unit->GetTurnsToBuild(unit_type, build_rate, &turns_to_build);
 
@@ -1170,38 +1197,29 @@ int32_t FactoryBuildMenu::GetTurnsToBuild(ResourceID unit_type) {
 
 void FactoryBuildMenu::Build() {
     const char* const BuildMenu_EventStrings_Available2[] = {_(c4e7), _(803c), _(3346)};
-    SmartObjectArray<ResourceID> build_list = unit->GetBuildList();
 
-    build_list->Clear();
+    event_click_cancel = true;
 
-    for (uint32_t i = 0; i < build_queue->GetCount(); ++i) {
-        build_list.PushBack(build_queue[i]);
-    }
+    if (build_queue->GetCount() == 0) {
+        UnitsManager_SetNewOrder(unit, ORDER_REQUEST_COMMAND, ORDER_CANCEL_BUILD, ORDER_STATE_BUILD_CANCEL);
 
-    if (build_list->GetCount()) {
+    } else if (OrderGate_AdmitRequest(unit, ORDER_REQUEST_COMMAND, ORDER_BUILD, ORDER_STATE_INIT)) {
         SmartString string;
-        ResourceID unit_type = *build_list[0];
+        const ResourceID unit_type = *build_queue[0];
         const auto& base_unit = ResourceManager_GetUnit(unit_type);
 
-        event_click_cancel = true;
-        event_success = true;
-
-        unit->build_time = GetTurnsToBuild(unit_type);
-
+        // the list and the rate change only for a build that the factory takes
+        unit->SetBuildList(build_queue);
         unit->SetBuildRate(build_rate);
+        unit->BuildOrder(ORDER_REQUEST_COMMAND, {});
+
+        event_success = true;
 
         string.Sprintf(250, BuildMenu_EventStrings_Available2[base_unit.GetGender()],
                        base_unit.GetSingularName().data(), UnitsManager_TeamInfo[unit->team].unit_counters[unit_type],
                        (unit->build_time + build_rate - 1) / build_rate);
 
         MessageManager_DrawMessage(string.GetCStr(), MESSAGE_BOX_NOTICE, unit, Point(unit->grid_x, unit->grid_y));
-
-        unit->BuildOrder();
-
-    } else {
-        UnitsManager_SetNewOrder(unit, ORDER_HALT_BUILDING, ORDER_STATE_BUILD_CANCEL);
-
-        event_click_cancel = true;
     }
 }
 

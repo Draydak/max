@@ -360,7 +360,6 @@ void SaveLoadMenu_EventSaveLoadSlotClick(SaveSlot* slots, int32_t save_slot_inde
 }
 
 int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool is_saving_allowed) {
-    const char* menu_team_names[] = {_(f394), _(a8a6), _(a3ee), _(319d), ""};
     SaveSlot slots[SaveLoadMenu_SaveSlotsPerPage];
     Button* buttons[7];
     Flic* flc;
@@ -471,22 +470,6 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
                             Remote_SendNetPacket_16(slots[save_slot_index].file_name, slots[save_slot_index].save_name);
                         }
 
-                        if (mission_category == MISSION_CATEGORY_TRAINING ||
-                            mission_category == MISSION_CATEGORY_SCENARIO ||
-                            mission_category == MISSION_CATEGORY_CAMPAIGN ||
-                            mission_category == MISSION_CATEGORY_MULTI_PLAYER_SCENARIO) {
-                            GameManager_TurnCounter = 1;
-
-                            if (mission_category == MISSION_CATEGORY_MULTI_PLAYER_SCENARIO) {
-                                for (int32_t i = 0; i < 4; ++i) {
-                                    if (UnitsManager_TeamInfo[i].team_type) {
-                                        ResourceManager_GetSettings()->SetStringValue(menu_team_name_setting[i],
-                                                                                      menu_team_names[i]);
-                                    }
-                                }
-                            }
-                        }
-
                         SaveLoadMenu_Save(slots[save_slot_index].file_name, slots[save_slot_index].save_name, true);
                         slots[save_slot_index].in_use = true;
                         slots[save_slot_index].save_file_type = mission_category;
@@ -521,56 +504,11 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
                         MessageManager_DrawMessage(_(1fc6), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODAL, true);
                         GameManager_GameState = game_state;
                     } else if (save_slot_index != -1 && slots[save_slot_index].in_use) {
-                        struct SaveFileInfo save_file_info;
                         const int32_t save_slot = SaveLoadMenu_FirstSaveSlotOnPage + save_slot_index;
                         const auto save_file_category = SaveLoad_GetSaveFileCategory(mission_category);
 
-                        if (SaveLoad_GetSaveFileInfo(save_file_category, save_slot, save_file_info)) {
-                            switch (save_file_info.version) {
-                                case static_cast<uint32_t>(SmartFileFormat::V70): {
-                                    std::string hash;
-
-                                    if (save_file_info.save_file_category == MISSION_CATEGORY_CUSTOM) {
-                                        hash = "MISSION_CATEGORY_CUSTOM";
-
-                                    } else if (save_file_info.save_file_category == MISSION_CATEGORY_HOT_SEAT) {
-                                        hash = "MISSION_CATEGORY_HOT_SEAT";
-
-                                    } else if (save_file_info.save_file_category == MISSION_CATEGORY_MULTI) {
-                                        hash = "MISSION_CATEGORY_MULTI";
-
-                                    } else {
-                                        hash = save_file_info.mission;
-                                    }
-
-                                    if (ResourceManager_GetMissionManager()->LoadMission(
-                                            static_cast<MissionCategory>(save_file_info.save_file_category), hash)) {
-                                        ResourceManager_GetMissionManager()->GetMission()->SetMission(
-                                            save_file_info.file_path);
-
-                                        result = save_slot;
-                                    }
-                                } break;
-                                case static_cast<uint32_t>(SmartFileFormat::V71): {
-                                    /// \todo language
-                                    auto mission = std::make_shared<Mission>();
-
-                                    if (mission && mission->LoadBinaryBuffer(save_file_info.script)) {
-                                        if (ResourceManager_GetMissionManager()->LoadMission(mission)) {
-                                            ResourceManager_GetMissionManager()->GetMission()->SetMission(
-                                                save_file_info.file_path);
-
-                                            result = save_slot;
-                                        }
-                                    }
-                                } break;
-                            }
-
-                            const auto mission = ResourceManager_GetMissionManager()->GetMission();
-
-                            if (mission && mission->GetMission().empty()) {
-                                mission->SetMission(save_file_info.file_path);
-                            }
+                        if (SaveLoad_LoadSlotMission(save_file_category, save_slot)) {
+                            result = save_slot;
                         }
 
                         exit_loop = true;
@@ -646,11 +584,15 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
     return result;
 }
 
+/* Writes the game to a save file. A build site selection under way ends first, as a save holds no player's input.
+ */
 void SaveLoadMenu_Save(const char* file_name, const char* save_name, bool play_voice, bool backup) {
     SmartString filename{file_name};
     std::filesystem::path filepath;
     char team_types[PLAYER_TEAM_MAX - 1];
     uint32_t rng_seed;
+
+    GameManager_ManagePlayerAction();
 
     filepath = (ResourceManager_FilePathGamePref / filename.GetCStr()).lexically_normal();
 
