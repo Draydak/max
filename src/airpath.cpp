@@ -67,7 +67,7 @@ FileObject* AirPath::Allocate() noexcept { return new (std::nothrow) AirPath(); 
 
 uint32_t AirPath::GetTypeIndex() const { return Paths_AirPath_TypeIndex; }
 
-void AirPath::FileLoad(SmartFileReader& file) noexcept {
+void AirPath::FileLoad(SmartFileReader& file) {
     file.Read(m_length);
     file.Read(m_angle);
     file.Read(m_start_x);

@@ -35,7 +35,7 @@ public:
     static FileObject* Allocate() noexcept;
 
     uint32_t GetTypeIndex() const;
-    void FileLoad(SmartFileReader& file) noexcept;
+    void FileLoad(SmartFileReader& file);
     void FileSave(SmartFileWriter& file) noexcept;
     int32_t GetMovementCost(UnitInfo* unit);
     bool Execute(UnitInfo* unit);

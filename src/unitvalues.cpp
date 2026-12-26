@@ -71,7 +71,7 @@ static RegisterClass UnitValues_ClassRegister("UnitValues", &UnitValues_TypeInde
 
 uint32_t UnitValues::GetTypeIndex() const { return UnitValues_TypeIndex; }
 
-void UnitValues::FileLoad(SmartFileReader& file) noexcept {
+void UnitValues::FileLoad(SmartFileReader& file) {
     file.Read(turns);
     file.Read(hits);
     file.Read(armor);

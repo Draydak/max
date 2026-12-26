@@ -1743,20 +1743,26 @@ bool SaveLoad_Load(const std::filesystem::path& filepath, const MissionCategory 
     SmartFileReader file;
 
     if (file.Open(filepath.string())) {
-        switch (file.GetFormat()) {
-            case SmartFileFormat::V70: {
-                result = SaveLoad_LoadFormatV70(file, file_kind, is_remote_game, ini_load_mode);
-            } break;
+        try {
+            switch (file.GetFormat()) {
+                case SmartFileFormat::V70: {
+                    result = SaveLoad_LoadFormatV70(file, file_kind, is_remote_game, ini_load_mode);
+                } break;
 
-            case SmartFileFormat::V71: {
-                result = SaveLoad_LoadFormatV71(file, file_kind, is_remote_game, ini_load_mode);
-            } break;
+                case SmartFileFormat::V71: {
+                    result = SaveLoad_LoadFormatV71(file, file_kind, is_remote_game, ini_load_mode);
+                } break;
 
-            default: {
-                MessageManager_DrawMessage(_(61ef), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODAL, true);
+                default: {
+                    MessageManager_DrawMessage(_(61ef), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODAL, true);
 
-                result = false;
-            } break;
+                    result = false;
+                } break;
+            }
+        } catch (const std::exception& e) {
+            SDL_Log("SaveLoad_Load failed: %s", e.what());
+            MessageManager_DrawMessage(_(61ef), MESSAGE_BOX_WARNING, MESSAGE_BOX_MODAL, true);
+            result = false;
         }
 
     } else {

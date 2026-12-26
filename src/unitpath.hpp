@@ -48,7 +48,7 @@ public:
     virtual ~UnitPath();
 
     virtual uint32_t GetTypeIndex() const = 0;
-    virtual void FileLoad(SmartFileReader& file) noexcept = 0;
+    virtual void FileLoad(SmartFileReader& file) = 0;
     virtual void FileSave(SmartFileWriter& file) noexcept = 0;
     virtual Point GetPosition(UnitInfo* unit) const;
     virtual bool IsInPath(int32_t grid_x, int32_t grid_y) const;

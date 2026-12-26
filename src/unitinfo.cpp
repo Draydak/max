@@ -2404,7 +2404,7 @@ void UnitInfo::DetachComplex() {
     }
 }
 
-void UnitInfo::FileLoad(SmartFileReader& file) noexcept {
+void UnitInfo::FileLoad(SmartFileReader& file) {
     file.Read(unit_type);
 
     if (file.GetFormat() == SmartFileFormat::V70) {

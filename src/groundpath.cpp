@@ -47,7 +47,7 @@ FileObject* GroundPath::Allocate() noexcept { return new (std::nothrow) GroundPa
 
 uint32_t GroundPath::GetTypeIndex() const { return Paths_GroundPath_TypeIndex; }
 
-void GroundPath::FileLoad(SmartFileReader& file) noexcept {
+void GroundPath::FileLoad(SmartFileReader& file) {
     uint32_t count;
     PathStep step;
 

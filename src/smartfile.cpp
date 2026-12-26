@@ -23,6 +23,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <stdexcept>
+
 #include "registerarray.hpp"
 
 SmartFileReader::SmartFileReader() noexcept : m_format(static_cast<uint16_t>(SmartFileFormat::UNSPECIFIED)) {};
@@ -85,7 +87,7 @@ bool SmartFileReader::Close() noexcept {
 
 bool SmartFileReader::Read(void* const buffer, const size_t size) noexcept { return fread(buffer, size, 1, file) == 1; }
 
-void SmartFileReader::LoadObject(FileObject& object) noexcept {
+void SmartFileReader::LoadObject(FileObject& object) {
     read_objects.Insert(&object);
 
     object.FileLoad(*this);
@@ -141,7 +143,7 @@ void SmartFileReader::LoadObject(FileObject& object) noexcept {
     return value;
 }
 
-[[nodiscard]] FileObject* SmartFileReader::ReadObject() noexcept {
+[[nodiscard]] FileObject* SmartFileReader::ReadObject() {
     const uint32_t object_index = ReadIndex();
     FileObject* object{nullptr};
 
@@ -152,9 +154,10 @@ void SmartFileReader::LoadObject(FileObject& object) noexcept {
         } else {
             const uint32_t type_index = ReadIndex();
 
-            SDL_assert(object_index == read_objects.GetCount() + 1);
-            SDL_assert(type_index != 0uL);
-            SDL_assert(type_index <= RegisterClass::GetRegister().GetCount());
+            if (object_index != read_objects.GetCount() + 1 || type_index == 0uL ||
+                type_index > RegisterClass::GetRegister().GetCount()) {
+                throw std::runtime_error("Incompatible or corrupt save file object stream.");
+            }
 
             object = RegisterClass::GetRegister()[type_index - 1].Allocate();
             LoadObject(*object);

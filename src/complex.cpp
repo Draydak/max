@@ -42,7 +42,7 @@ static RegisterClass Complex_ClassRegister("Complex", &Complex_TypeIndex, &Compl
 
 uint32_t Complex::GetTypeIndex() const { return Complex_TypeIndex; }
 
-void Complex::FileLoad(SmartFileReader& file) noexcept {
+void Complex::FileLoad(SmartFileReader& file) {
     file.Read(material);
     file.Read(fuel);
     file.Read(gold);

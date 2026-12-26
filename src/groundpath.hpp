@@ -39,7 +39,7 @@ public:
     static FileObject* Allocate() noexcept;
 
     uint32_t GetTypeIndex() const;
-    void FileLoad(SmartFileReader& file) noexcept;
+    void FileLoad(SmartFileReader& file);
     void FileSave(SmartFileWriter& file) noexcept;
     Point GetPosition(UnitInfo* unit) const;
     bool IsInPath(int32_t grid_x, int32_t grid_y) const;
