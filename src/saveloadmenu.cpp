@@ -173,13 +173,21 @@ void SaveLoadMenu_DrawSaveSlotResource(uint8_t* image, int32_t width, ResourceID
     if (overlay_win_id > 0 && Svga_IsZoomedWindow(overlay_win_id)) {
         Rect wr = {0, 0, 0, 0};
         if (win_get_rect(overlay_win_id, &wr) == 0) {
-            if (!draw_overlay || !title || title[0] == '\0') {
+            if (!draw_overlay) {
                 drew_native = true;
             } else {
-                drew_native = Text_SetNativeOverlayLine(
-                    overlay_win_id, font_num, title, wr.ulx + slot_ulx + text_x, wr.uly + slot_uly + base_y,
-                    image_header->width - 10, Text_GetHeight() + 2, false,
-                    FontColor(COLOR_GREEN, COLOR_BLACK, COLOR_BLACK), false);
+                Svga_ClearTextOverlaysInRect(overlay_win_id, static_cast<float>(wr.ulx + slot_ulx + image_header->ulx),
+                                             static_cast<float>(wr.uly + slot_uly + image_header->uly),
+                                             static_cast<float>(image_header->width),
+                                             static_cast<float>(image_header->height));
+                if (!title || title[0] == '\0') {
+                    drew_native = true;
+                } else {
+                    drew_native = Text_SetNativeOverlayLine(
+                        overlay_win_id, font_num, title, wr.ulx + slot_ulx + text_x, wr.uly + slot_uly + base_y,
+                        image_header->width - 10, Text_GetHeight() + 2, false,
+                        FontColor(COLOR_GREEN, COLOR_BLACK, COLOR_BLACK), false);
+                }
             }
         }
     }
@@ -473,7 +481,8 @@ int32_t SaveLoadMenu_MenuLoop(const MissionCategory mission_category, const bool
                         SaveLoadMenu_Save(slots[save_slot_index].file_name, slots[save_slot_index].save_name, true);
                         slots[save_slot_index].in_use = true;
                         slots[save_slot_index].save_file_type = mission_category;
-                        slots[save_slot_index].DrawSaveSlot(slots[save_slot_index].save_file_type);
+                        slots[save_slot_index].DrawSaveSlot(slots[save_slot_index].save_file_type,
+                                                            WindowManager_GetWindow(WINDOW_MAIN_WINDOW)->id);
                         win_draw(WindowManager_GetWindow(WINDOW_MAIN_WINDOW)->id);
                         SaveLoadMenu_SaveSlot = SaveLoadMenu_FirstSaveSlotOnPage + save_slot_index;
                     }

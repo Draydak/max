@@ -255,6 +255,9 @@ void CargoBarData::Draw() {
         Rect wr = {0, 0, 0, 0};
         if (window->id > 0 && win_get_rect(window->id, &wr) == 0) {
             Svga_RemoveTrueColorLayerInRect(window->id, wr.ulx + rect.ulx, wr.uly + rect.uly, rect_width, rect_height);
+            Svga_ClearTextOverlaysInRect(window->id, static_cast<float>(wr.ulx + rect.ulx),
+                                         static_cast<float>(wr.uly + rect.uly), static_cast<float>(rect_width),
+                                         static_cast<float>(rect_height));
         }
     }
 
