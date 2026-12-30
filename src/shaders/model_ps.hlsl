@@ -16,6 +16,9 @@ cbuffer MaterialUniforms : register(b0, space3) {
     float4 pbr_factors;      // x = metallicFactor, y = roughnessFactor
     float4 emissive_factor;  // xyz = emissiveFactor
     float4 cam_pos;          // xyz = world camera position, w = debug mode
+    float4 point_light_count;
+    float4 pl_pos_rad[8];
+    float4 pl_col_int[8];
 };
 
 struct PSInput {
@@ -145,5 +148,22 @@ float4 main(PSInput input) : SV_Target {
     if (debug_mode == 6) return float4(shadow.xxx, texel.a);
 
     float3 rgb = direct + fill + ambient_diff + ambient_spec + emissive;
+
+    // Dynamic combat point lights (muzzle flashes, explosions, projectiles)
+    int pl_count = min(int(point_light_count.x + 0.5f), 8);
+    for (int li = 0; li < pl_count; ++li) {
+        float3 to_l = pl_pos_rad[li].xyz - input.world_pos;
+        float dist = length(to_l);
+        float rad = max(pl_pos_rad[li].w, 0.01f);
+        if (dist < rad) {
+            float3 ldir = to_l / max(dist, 1e-4f);
+            float atten = 1.0f - saturate(dist / rad);
+            atten = atten * atten;
+            float ndl = saturate(dot(n, ldir));
+            rgb += (kD * albedo / 3.14159265f + float3(0.08f, 0.08f, 0.08f)) *
+                   pl_col_int[li].rgb * (pl_col_int[li].w * atten * ndl);
+        }
+    }
+
     return float4(rgb, texel.a);
 }

@@ -22,9 +22,12 @@
 #include "renderer_3d.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -41,7 +44,9 @@
 #include "model_loader_3d.hpp"
 #include "model_shaders_dxil.hpp"
 #include "resource_manager.hpp"
+#include "settings.hpp"
 #include "shadow_shaders_dxil.hpp"
+#include "ssao_shaders_dxil.hpp"
 #include "svga.h"
 #include "terrain_shaders_dxil.hpp"
 #include "water_shaders_dxil.hpp"
@@ -82,7 +87,18 @@ struct ModelPsUniforms {
     float pbr_factors[4];
     float emissive_factor[4];
     float cam_pos[4];
+    float point_light_count[4];
+    float pl_pos_rad[8][4];
+    float pl_col_int[8][4];
 };
+
+struct FramePointLights {
+    int count = 0;
+    float pos_rad[8][4]{};
+    float col_int[8][4]{};
+    bool active = false;
+};
+FramePointLights g_frame_point_lights;
 
 Mat4 Mat4Identity() {
     Mat4 out{};
@@ -268,7 +284,15 @@ void UnprojectPoint(const Mat4& inv_vp, float ndc_x, float ndc_y, float ndc_z, f
 
 bool g_enabled = false;
 bool g_top_down = false;
+bool g_angled_ortho = false;
 int32_t g_debug_mode = 0;
+
+static bool IsActiveOrtho() {
+    if (g_top_down) {
+        return ResourceManager_GetSettings()->GetNumericValue("top_ortho") != 0;
+    }
+    return g_angled_ortho;
+}
 
 Mat4 ComputeCameraVP(int32_t width, int32_t height) {
     const float scale_to_tiles =
@@ -281,16 +305,20 @@ Mat4 ComputeCameraVP(int32_t width, int32_t height) {
     const float visible_h = std::max(2.0f, static_cast<float>(height) * scale_to_tiles);
 
     constexpr float kFovY = 45.0f * (3.14159265f / 180.0f);
+    constexpr float kPitch = 58.0f * (3.14159265f / 180.0f);
     const float cam_dist = (0.5f * visible_h) / std::tan(0.5f * kFovY);
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
-    const Mat4 proj = Mat4Perspective(kFovY, aspect, 0.2f, 200.0f);
+    const bool use_ortho = IsActiveOrtho();
+    const float ortho_half_h = g_top_down ? (0.5f * visible_h) : (0.5f * visible_h * std::sin(kPitch));
+    const float ortho_half_w = ortho_half_h * aspect;
+    const Mat4 proj = use_ortho ? Mat4Ortho(-ortho_half_w, ortho_half_w, -ortho_half_h, ortho_half_h, 0.2f, 200.0f)
+                                : Mat4Perspective(kFovY, aspect, 0.2f, 200.0f);
 
     if (g_top_down) {
         const Mat4 view = Mat4LookAt(target_x, cam_dist, target_z, target_x, 0.0f, target_z, 0.0f, 0.0f, -1.0f);
         return Mat4Mul(proj, view);
     }
 
-    constexpr float kPitch = 58.0f * (3.14159265f / 180.0f);
     const float cam_x = target_x;
     const float cam_y = cam_dist * std::sin(kPitch);
     const float cam_z = target_z + cam_dist * std::cos(kPitch);
@@ -328,10 +356,26 @@ SDL_GPUGraphicsPipeline* g_bloom_composite_pipeline = nullptr;
 SDL_GPUSampler* g_linear_clamp_sampler = nullptr;
 SDL_GPUGraphicsPipeline* g_preview_model_pipeline = nullptr;
 SDL_GPUGraphicsPipeline* g_preview_model_blend_pipeline = nullptr;
+SDL_GPUShader* g_ssao_normal_ps = nullptr;
+SDL_GPUShader* g_terrain_ssao_normal_ps = nullptr;
+SDL_GPUShader* g_ssao_ps = nullptr;
+SDL_GPUShader* g_ssao_composite_ps = nullptr;
+SDL_GPUGraphicsPipeline* g_ssao_normal_pipeline = nullptr;
+SDL_GPUGraphicsPipeline* g_terrain_ssao_normal_pipeline = nullptr;
+SDL_GPUGraphicsPipeline* g_ssao_pipeline = nullptr;
+SDL_GPUGraphicsPipeline* g_ssao_composite_pipeline = nullptr;
+SDL_GPUGraphicsPipeline* g_main_ssao_composite_pipeline = nullptr;
+
+SDL_GPUTexture* g_main_normal_tex = nullptr;
+SDL_GPUTexture* g_main_ssao_depth_tex = nullptr;
+SDL_GPUTexture* g_main_ssao_tex = nullptr;
 
 SDL_GPUTexture* g_preview_gpu_tex = nullptr;
 SDL_GPUTexture* g_preview_msaa_tex = nullptr;
 SDL_GPUTexture* g_preview_depth_tex = nullptr;
+SDL_GPUTexture* g_preview_normal_tex = nullptr;
+SDL_GPUTexture* g_preview_ssao_depth_tex = nullptr;
+SDL_GPUTexture* g_preview_ssao_tex = nullptr;
 SDL_Texture* g_preview_sdl_tex = nullptr;
 int32_t g_preview_w = 0;
 int32_t g_preview_h = 0;
@@ -392,6 +436,11 @@ LoadedModel g_base_block;
 bool g_base_block_ready = false;
 LoadedModel g_connector_arm;
 bool g_connector_arm_ready = false;
+LoadedModel g_preview_platform;
+bool g_preview_platform_ready = false;
+CpuTexture g_preview_bg_cpu;
+bool g_preview_bg_ready = false;
+SDL_Texture* g_preview_bg_tex = nullptr;
 std::unordered_map<int32_t, LoadedModel> g_unit_models;
 std::unordered_set<int32_t> g_logged_unmapped_types;
 bool g_models_loaded = false;
@@ -400,7 +449,8 @@ struct PreloadState {
     std::thread thread;
     std::mutex mutex;
     bool started = false;
-    bool done = false;
+    std::atomic<bool> done{false};
+    bool shared_uploaded = false;
     bool has_pad_1x1 = false;
     CpuLoadedModel pad_1x1;
     bool has_pad_2x2 = false;
@@ -409,6 +459,10 @@ struct PreloadState {
     CpuLoadedModel base_block;
     bool has_connector_arm = false;
     CpuLoadedModel connector_arm;
+    bool has_preview_platform = false;
+    CpuLoadedModel preview_platform;
+    bool has_preview_bg = false;
+    CpuTexture preview_bg;
     std::vector<std::pair<int32_t, CpuLoadedModel>> units;
 };
 PreloadState g_preload;
@@ -430,11 +484,25 @@ void StartAsyncPreload() {
             return ModelLoader3D_DecodeGlb(full_path, out_cpu);
         };
 
-        CpuLoadedModel p1, p2, bb, ca;
+        CpuLoadedModel p1, p2, bb, ca, pp;
         const bool ok1 = try_decode("buildings/pad_1x1.glb", p1);
         const bool ok2 = try_decode("buildings/pad_2x2.glb", p2);
         const bool okb = try_decode("buildings/BaseBlock.glb", bb);
         const bool okc = try_decode("buildings/Connector_2.glb", ca);
+        const bool okpp = try_decode("platform/platform.glb", pp);
+        CpuTexture pbg;
+        bool okpbg = false;
+        {
+            std::error_code ec;
+            const std::filesystem::path png_path = root / "platform/background.png";
+            const std::filesystem::path jpg_path = root / "platform/background.jpeg";
+            if (std::filesystem::exists(png_path, ec)) {
+                okpbg = ModelLoader3D_DecodeImage(png_path, pbg, 512);
+            }
+            if (!okpbg && std::filesystem::exists(jpg_path, ec)) {
+                okpbg = ModelLoader3D_DecodeImage(jpg_path, pbg, 512);
+            }
+        }
 
         struct ModelMapping {
             ResourceID unit_type;
@@ -505,8 +573,16 @@ void StartAsyncPreload() {
             g_preload.has_connector_arm = true;
             g_preload.connector_arm = std::move(ca);
         }
+        if (okpp) {
+            g_preload.has_preview_platform = true;
+            g_preload.preview_platform = std::move(pp);
+        }
+        if (okpbg) {
+            g_preload.has_preview_bg = true;
+            g_preload.preview_bg = std::move(pbg);
+        }
         g_preload.units = std::move(decoded_units);
-        g_preload.done = true;
+        g_preload.done.store(true);
         SDL_Log("Renderer3D: background model decode complete (%u unit/building models).",
                 static_cast<unsigned>(g_preload.units.size()));
     });
@@ -521,9 +597,12 @@ void StopAsyncPreload() {
     g_preload.pad_2x2 = {};
     g_preload.base_block = {};
     g_preload.connector_arm = {};
+    g_preload.preview_platform = {};
+    g_preload.preview_bg = {};
     g_preload.units.clear();
     g_preload.started = false;
-    g_preload.done = false;
+    g_preload.done.store(false);
+    g_preload.shared_uploaded = false;
     g_preload.has_pad_1x1 = false;
     g_preload.has_pad_2x2 = false;
     g_preload.has_base_block = false;
@@ -537,6 +616,10 @@ void DestroyModelResources() {
     g_unit_models.clear();
     g_models_loaded = false;
 
+    ModelLoader3D_Destroy(g_device, g_preview_platform);
+    g_preview_platform_ready = false;
+    g_preview_bg_cpu = {};
+    g_preview_bg_ready = false;
     ModelLoader3D_Destroy(g_device, g_connector_arm);
     g_connector_arm_ready = false;
     ModelLoader3D_Destroy(g_device, g_base_block);
@@ -610,6 +693,42 @@ void DestroyPipelineResources() {
         if (g_shadow_ps) {
             SDL_ReleaseGPUShader(g_device, g_shadow_ps);
             g_shadow_ps = nullptr;
+        }
+        if (g_main_ssao_composite_pipeline) {
+            SDL_ReleaseGPUGraphicsPipeline(g_device, g_main_ssao_composite_pipeline);
+            g_main_ssao_composite_pipeline = nullptr;
+        }
+        if (g_ssao_composite_pipeline) {
+            SDL_ReleaseGPUGraphicsPipeline(g_device, g_ssao_composite_pipeline);
+            g_ssao_composite_pipeline = nullptr;
+        }
+        if (g_ssao_pipeline) {
+            SDL_ReleaseGPUGraphicsPipeline(g_device, g_ssao_pipeline);
+            g_ssao_pipeline = nullptr;
+        }
+        if (g_terrain_ssao_normal_pipeline) {
+            SDL_ReleaseGPUGraphicsPipeline(g_device, g_terrain_ssao_normal_pipeline);
+            g_terrain_ssao_normal_pipeline = nullptr;
+        }
+        if (g_ssao_normal_pipeline) {
+            SDL_ReleaseGPUGraphicsPipeline(g_device, g_ssao_normal_pipeline);
+            g_ssao_normal_pipeline = nullptr;
+        }
+        if (g_terrain_ssao_normal_ps) {
+            SDL_ReleaseGPUShader(g_device, g_terrain_ssao_normal_ps);
+            g_terrain_ssao_normal_ps = nullptr;
+        }
+        if (g_ssao_composite_ps) {
+            SDL_ReleaseGPUShader(g_device, g_ssao_composite_ps);
+            g_ssao_composite_ps = nullptr;
+        }
+        if (g_ssao_ps) {
+            SDL_ReleaseGPUShader(g_device, g_ssao_ps);
+            g_ssao_ps = nullptr;
+        }
+        if (g_ssao_normal_ps) {
+            SDL_ReleaseGPUShader(g_device, g_ssao_normal_ps);
+            g_ssao_normal_ps = nullptr;
         }
         if (g_preview_model_blend_pipeline) {
             SDL_ReleaseGPUGraphicsPipeline(g_device, g_preview_model_blend_pipeline);
@@ -723,6 +842,10 @@ void DestroyTargets() {
         SDL_DestroyTexture(g_color_sdl_tex);
         g_color_sdl_tex = nullptr;
     }
+    if (g_preview_bg_tex) {
+        SDL_DestroyTexture(g_preview_bg_tex);
+        g_preview_bg_tex = nullptr;
+    }
     if (g_steam_sdl_tex) {
         SDL_DestroyTexture(g_steam_sdl_tex);
         g_steam_sdl_tex = nullptr;
@@ -730,6 +853,18 @@ void DestroyTargets() {
     if (g_device && g_depth_gpu_tex) {
         SDL_ReleaseGPUTexture(g_device, g_depth_gpu_tex);
         g_depth_gpu_tex = nullptr;
+    }
+    if (g_device && g_main_ssao_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_main_ssao_tex);
+        g_main_ssao_tex = nullptr;
+    }
+    if (g_device && g_main_ssao_depth_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_main_ssao_depth_tex);
+        g_main_ssao_depth_tex = nullptr;
+    }
+    if (g_device && g_main_normal_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_main_normal_tex);
+        g_main_normal_tex = nullptr;
     }
     if (g_device && g_bloom_tex_b) {
         SDL_ReleaseGPUTexture(g_device, g_bloom_tex_b);
@@ -758,6 +893,18 @@ void DestroyTargets() {
     if (g_preview_sdl_tex) {
         SDL_DestroyTexture(g_preview_sdl_tex);
         g_preview_sdl_tex = nullptr;
+    }
+    if (g_device && g_preview_ssao_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_ssao_tex);
+        g_preview_ssao_tex = nullptr;
+    }
+    if (g_device && g_preview_ssao_depth_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_ssao_depth_tex);
+        g_preview_ssao_depth_tex = nullptr;
+    }
+    if (g_device && g_preview_normal_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_normal_tex);
+        g_preview_normal_tex = nullptr;
     }
     if (g_device && g_preview_depth_tex) {
         SDL_ReleaseGPUTexture(g_device, g_preview_depth_tex);
@@ -835,6 +982,30 @@ bool EnsureTargets(int32_t width, int32_t height) {
     bloom_info.height = static_cast<Uint32>(g_bloom_h);
     g_bloom_tex_a = SDL_CreateGPUTexture(g_device, &bloom_info);
     g_bloom_tex_b = SDL_CreateGPUTexture(g_device, &bloom_info);
+    {
+        SDL_GPUTextureCreateInfo mni{};
+        mni.type = SDL_GPU_TEXTURETYPE_2D;
+        mni.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        mni.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        mni.width = static_cast<Uint32>(g_bloom_w);
+        mni.height = static_cast<Uint32>(g_bloom_h);
+        mni.layer_count_or_depth = 1;
+        mni.num_levels = 1;
+        mni.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        g_main_normal_tex = SDL_CreateGPUTexture(g_device, &mni);
+        g_main_ssao_tex = SDL_CreateGPUTexture(g_device, &mni);
+
+        SDL_GPUTextureCreateInfo msdi{};
+        msdi.type = SDL_GPU_TEXTURETYPE_2D;
+        msdi.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+        msdi.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        msdi.width = static_cast<Uint32>(g_bloom_w);
+        msdi.height = static_cast<Uint32>(g_bloom_h);
+        msdi.layer_count_or_depth = 1;
+        msdi.num_levels = 1;
+        msdi.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        g_main_ssao_depth_tex = SDL_CreateGPUTexture(g_device, &msdi);
+    }
     if (!g_bloom_tex_a || !g_bloom_tex_b) {
         g_last_error = std::string("SDL_CreateGPUTexture(bloom): ") + SDL_GetError();
         SDL_Log("Renderer3D: %s", g_last_error.c_str());
@@ -1075,6 +1246,30 @@ bool EnsurePipelines() {
         pipe_info.target_info.color_target_descriptions = &water_desc;
         pipe_info.depth_stencil_state.enable_depth_write = false;
         g_water_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &pipe_info);
+
+        // Terrain 1x Normal+Depth pipeline for main-view SSAO
+        SDL_GPUShaderCreateInfo tn_info{};
+        tn_info.code = kTerrainNormalPsDxil;
+        tn_info.code_size = kTerrainNormalPsDxilSize;
+        tn_info.entrypoint = "main";
+        tn_info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        tn_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        g_terrain_ssao_normal_ps = SDL_CreateGPUShader(g_device, &tn_info);
+        if (g_terrain_ssao_normal_ps) {
+            SDL_GPUColorTargetDescription tn_ct{};
+            tn_ct.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            SDL_GPUGraphicsPipelineCreateInfo tnp = pipe_info;
+            tnp.vertex_shader = g_terrain_vs;
+            tnp.fragment_shader = g_terrain_ssao_normal_ps;
+            tnp.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            tnp.depth_stencil_state.enable_depth_test = true;
+            tnp.depth_stencil_state.enable_depth_write = true;
+            tnp.target_info.color_target_descriptions = &tn_ct;
+            tnp.target_info.num_color_targets = 1;
+            tnp.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            tnp.target_info.has_depth_stencil_target = true;
+            g_terrain_ssao_normal_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &tnp);
+        }
     }
 
     // Model pipeline
@@ -1152,6 +1347,28 @@ bool EnsurePipelines() {
         pipe_info.depth_stencil_state.enable_depth_write = false;
         pipe_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_BACK;
         g_preview_model_blend_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &pipe_info);
+
+        // SSAO 1x Normal+Depth pre-pass pipeline
+        SDL_GPUShaderCreateInfo sn_info{};
+        sn_info.code = kSsaoNormalPsDxil;
+        sn_info.code_size = kSsaoNormalPsDxilSize;
+        sn_info.entrypoint = "main";
+        sn_info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        sn_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        g_ssao_normal_ps = SDL_CreateGPUShader(g_device, &sn_info);
+        if (g_ssao_normal_ps) {
+            SDL_GPUGraphicsPipelineCreateInfo np = pipe_info;
+            np.fragment_shader = g_ssao_normal_ps;
+            np.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            np.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            np.depth_stencil_state.enable_depth_test = true;
+            np.depth_stencil_state.enable_depth_write = true;
+            np.target_info.color_target_descriptions = &prev_desc;
+            np.target_info.num_color_targets = 1;
+            np.target_info.depth_stencil_format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            np.target_info.has_depth_stencil_target = true;
+            g_ssao_normal_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &np);
+        }
     }
 
     // Bloom / Post-process pipelines
@@ -1224,6 +1441,59 @@ bool EnsurePipelines() {
             bp.fragment_shader = g_bloom_composite_ps;
             bp.target_info.color_target_descriptions = &ldr_ct;
             g_bloom_composite_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &bp);
+        }
+
+        // SSAO compute & bilateral-composite pipelines
+        SDL_GPUShaderCreateInfo sp_info{};
+        sp_info.code = kSsaoPsDxil;
+        sp_info.code_size = kSsaoPsDxilSize;
+        sp_info.entrypoint = "main";
+        sp_info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        sp_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        sp_info.num_samplers = 2;
+        sp_info.num_uniform_buffers = 1;
+        g_ssao_ps = SDL_CreateGPUShader(g_device, &sp_info);
+
+        SDL_GPUShaderCreateInfo sc_info{};
+        sc_info.code = kSsaoCompositePsDxil;
+        sc_info.code_size = kSsaoCompositePsDxilSize;
+        sc_info.entrypoint = "main";
+        sc_info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        sc_info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
+        sc_info.num_samplers = 2;
+        sc_info.num_uniform_buffers = 1;
+        g_ssao_composite_ps = SDL_CreateGPUShader(g_device, &sc_info);
+
+        if (g_fullscreen_vs && g_ssao_ps && g_ssao_composite_ps) {
+            SDL_GPUColorTargetDescription ssao_ct{};
+            ssao_ct.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+
+            SDL_GPUGraphicsPipelineCreateInfo gp{};
+            gp.vertex_shader = g_fullscreen_vs;
+            gp.fragment_shader = g_ssao_ps;
+            gp.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            gp.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+            gp.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+            gp.target_info.num_color_targets = 1;
+            gp.target_info.color_target_descriptions = &ssao_ct;
+            g_ssao_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &gp);
+
+            SDL_GPUColorTargetDescription comp_ct = ssao_ct;
+            comp_ct.blend_state.enable_blend = true;
+            comp_ct.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            comp_ct.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_COLOR;
+            comp_ct.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            comp_ct.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+            comp_ct.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            comp_ct.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            gp.fragment_shader = g_ssao_composite_ps;
+            gp.target_info.color_target_descriptions = &comp_ct;
+            g_ssao_composite_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &gp);
+
+            SDL_GPUColorTargetDescription main_comp_ct = comp_ct;
+            main_comp_ct.format = g_hdr_format;
+            gp.target_info.color_target_descriptions = &main_comp_ct;
+            g_main_ssao_composite_pipeline = SDL_CreateGPUGraphicsPipeline(g_device, &gp);
         }
     }
 
@@ -1362,36 +1632,58 @@ void EnsureModelsLoaded() {
     }
 
     if (!g_models_loaded) {
-        g_models_loaded = true;
         StartAsyncPreload();
+        if (!g_preload.done.load()) {
+            return;
+        }
         if (g_preload.thread.joinable()) {
             g_preload.thread.join();
         }
 
         std::lock_guard<std::mutex> lock(g_preload.mutex);
-        if (g_preload.has_pad_1x1) {
-            g_pad_1x1_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.pad_1x1, g_pad_1x1);
-            g_preload.pad_1x1 = {};
-        }
-        if (g_preload.has_pad_2x2) {
-            g_pad_2x2_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.pad_2x2, g_pad_2x2);
-            g_preload.pad_2x2 = {};
-        }
-        if (g_preload.has_base_block) {
-            g_base_block_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.base_block, g_base_block);
-            g_preload.base_block = {};
-        }
-        if (g_preload.has_connector_arm) {
-            g_connector_arm_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.connector_arm, g_connector_arm);
-            g_preload.connector_arm = {};
-        }
-        for (auto& [unit_id, cpu] : g_preload.units) {
-            LoadedModel model;
-            if (ModelLoader3D_UploadCpuModel(g_device, cpu, model)) {
-                g_unit_models.emplace(unit_id, std::move(model));
+        if (!g_preload.shared_uploaded) {
+            g_preload.shared_uploaded = true;
+            if (g_preload.has_pad_1x1) {
+                g_pad_1x1_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.pad_1x1, g_pad_1x1);
+                g_preload.pad_1x1 = {};
+            }
+            if (g_preload.has_pad_2x2) {
+                g_pad_2x2_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.pad_2x2, g_pad_2x2);
+                g_preload.pad_2x2 = {};
+            }
+            if (g_preload.has_base_block) {
+                g_base_block_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.base_block, g_base_block);
+                g_preload.base_block = {};
+            }
+            if (g_preload.has_connector_arm) {
+                g_connector_arm_ready = ModelLoader3D_UploadCpuModel(g_device, g_preload.connector_arm, g_connector_arm);
+                g_preload.connector_arm = {};
+            }
+            if (g_preload.has_preview_platform) {
+                g_preview_platform_ready =
+                    ModelLoader3D_UploadCpuModel(g_device, g_preload.preview_platform, g_preview_platform);
+                g_preload.preview_platform = {};
+            }
+            if (g_preload.has_preview_bg) {
+                g_preview_bg_cpu = std::move(g_preload.preview_bg);
+                g_preview_bg_ready = true;
+                g_preload.has_preview_bg = false;
             }
         }
-        g_preload.units.clear();
+        constexpr size_t kMaxUploadsPerFrame = 6;
+        size_t uploaded = 0;
+        while (!g_preload.units.empty() && uploaded < kMaxUploadsPerFrame) {
+            auto& entry = g_preload.units.back();
+            LoadedModel model;
+            if (ModelLoader3D_UploadCpuModel(g_device, entry.second, model)) {
+                g_unit_models.emplace(entry.first, std::move(model));
+            }
+            g_preload.units.pop_back();
+            ++uploaded;
+        }
+        if (g_preload.units.empty()) {
+            g_models_loaded = true;
+        }
     }
 }
 
@@ -1979,7 +2271,8 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
                      float sxz, float sy, const float team_rgb[3], float team_tint_strength, bool shadow_only,
                      float time_sec, bool is_active, bool is_turret, float turret_yaw, float emissive_pulse,
                      bool draw_transparent_pass, bool is_radar = false, bool is_awac = false,
-                     bool pivot_on_base = false) {
+                     bool pivot_on_base = false, const float* custom_light_dir = nullptr,
+                     bool normal_only = false) {
     const float piv_x = pivot_on_base ? model.base_center_x : model.center_x;
     const float piv_z = pivot_on_base ? model.base_center_z : model.center_z;
     const Mat4 recenter = Mat4Translate(-piv_x, -model.min_y, -piv_z);
@@ -1989,10 +2282,10 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
     const Mat4 base_model_mat = Mat4Mul(trn, Mat4Mul(rot, Mat4Mul(scl, recenter)));
 
     for (const auto& prim : model.primitives) {
-        if (!shadow_only && prim.is_transparent != draw_transparent_pass) {
+        if (!shadow_only && !normal_only && prim.is_transparent != draw_transparent_pass) {
             continue;
         }
-        if (shadow_only && prim.is_transparent) {
+        if ((shadow_only || normal_only) && prim.is_transparent) {
             continue;
         }
         Mat4 node_mat;
@@ -2044,11 +2337,20 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
         vs_u.light_mvp = Mat4Mul(light_vp, prim_model_mat);
         SDL_PushGPUVertexUniformData(cmd, 0, &vs_u, sizeof(vs_u));
 
+        if (normal_only) {
+            SDL_GPUBufferBinding vb_bind{prim.vb, 0};
+            SDL_BindGPUVertexBuffers(pass, 0, &vb_bind, 1);
+            SDL_GPUBufferBinding ib_bind{prim.ib, 0};
+            SDL_BindGPUIndexBuffer(pass, &ib_bind, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            SDL_DrawGPUIndexedPrimitives(pass, prim.index_count, 1, 0, 0, 0);
+            continue;
+        }
+
         ModelPsUniforms ps_u{};
         std::memcpy(ps_u.base_color_factor, prim.base_color_factor, sizeof(ps_u.base_color_factor));
-        ps_u.light_dir[0] = -0.45f;
-        ps_u.light_dir[1] = 0.82f;
-        ps_u.light_dir[2] = -0.35f;
+        ps_u.light_dir[0] = custom_light_dir ? custom_light_dir[0] : -0.45f;
+        ps_u.light_dir[1] = custom_light_dir ? custom_light_dir[1] : 0.82f;
+        ps_u.light_dir[2] = custom_light_dir ? custom_light_dir[2] : -0.35f;
         ps_u.light_dir[3] = 0.0f;
         ps_u.team_tint[0] = team_rgb[0];
         ps_u.team_tint[1] = team_rgb[1];
@@ -2063,6 +2365,11 @@ void DrawSingleModel(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const M
         ps_u.cam_pos[1] = cam_pos[1];
         ps_u.cam_pos[2] = cam_pos[2];
         ps_u.cam_pos[3] = static_cast<float>(g_debug_mode);
+        if (g_frame_point_lights.active && g_frame_point_lights.count > 0) {
+            ps_u.point_light_count[0] = static_cast<float>(g_frame_point_lights.count);
+            std::memcpy(ps_u.pl_pos_rad, g_frame_point_lights.pos_rad, sizeof(ps_u.pl_pos_rad));
+            std::memcpy(ps_u.pl_col_int, g_frame_point_lights.col_int, sizeof(ps_u.pl_col_int));
+        }
         SDL_PushGPUFragmentUniformData(cmd, 0, &ps_u, sizeof(ps_u));
 
         SDL_GPUBufferBinding vb_bind{prim.vb, 0};
@@ -2101,7 +2408,8 @@ static std::unordered_map<uint32_t, float> g_air_altitude_cache;
 void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4& vp, const Mat4& light_vp,
                   const float cam_pos[3], SmartList<UnitInfo>& list, bool is_air, bool shadow_only,
                   bool draw_transparent_pass, std::vector<BuildingHeightBox>* out_heights = nullptr,
-                  const std::vector<BuildingHeightBox>* obstacle_heights = nullptr, bool is_ground_cover = false) {
+                  const std::vector<BuildingHeightBox>* obstacle_heights = nullptr, bool is_ground_cover = false,
+                  bool normal_only = false) {
     const float time_sec = static_cast<float>(SDL_GetTicks()) * 0.001f;
     static float s_last_air_time = 0.0f;
     float air_dt = 0.0f;
@@ -2158,7 +2466,9 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
         const bool is_2x2 = (unit_type == LRGTAPE || unit_type == LRGRUBLE || is_building_constructor) ||
                             (is_building && (unit.x - unit.grid_x * GFX_MAP_TILE_SIZE) >= 48);
 
-        const bool is_active = (order != ORDER_POWER_OFF && order != ORDER_DISABLE && order != ORDER_BUILD);
+        const bool is_active = (is_building || is_stationary_unit)
+                                   ? unit.IsPowered()
+                                   : (order != ORDER_POWER_OFF && order != ORDER_DISABLE && order != ORDER_BUILD);
         const float gen_pulse = is_active ? (1.0f + std::sin(time_sec * 3.0f)) : 0.0f;
 
         float team_rgb[3];
@@ -2186,7 +2496,7 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
                 const float pad_wy = is_turret ? 0.0f : std::min(0.0f, 0.06f - pad_h * pad_sy);
                 DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, *pad, wx, pad_wy, wz, 0.0f, pad_scale, pad_sy,
                                 team_rgb, 0.08f, shadow_only, time_sec, false, false, 0.0f, 1.0f,
-                                draw_transparent_pass);
+                                draw_transparent_pass, false, false, false, nullptr, normal_only);
                 base_y = pad_wy + pad_h * pad_sy;
             }
         }
@@ -2265,7 +2575,7 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
                         is_turret ? 0.0f : unit_yaw, sxz, sy, team_rgb, has_custom_model ? 0.15f : 0.85f,
                         shadow_only, time_sec, is_active, is_turret, effective_turret_yaw,
                         emissive_scale, draw_transparent_pass,
-                        unit_type == RADAR || unit_type == SCANNER, unit_type == AWAC);
+                        unit_type == RADAR || unit_type == SCANNER, unit_type == AWAC, false, nullptr, normal_only);
 
         // Connector: repeat Connector_2.glb N, E, S, W toward adjacent buildings/connectors
         if (unit_type == CNCT_4W && g_connector_arm_ready && unit.connectors) {
@@ -2291,7 +2601,8 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
                         const float dist = 0.16f + static_cast<float>(seg) * 0.22f;
                         DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm, wx + d.dx * dist, arm_y,
                                         wz + d.dz * dist, d.yaw, arm_scale, arm_scale, team_rgb, 0.15f, shadow_only,
-                                        time_sec, is_active, false, 0.0f, 1.0f, draw_transparent_pass);
+                                        time_sec, is_active, false, 0.0f, 1.0f, draw_transparent_pass, false, false,
+                                        false, nullptr, normal_only);
                     }
                 }
             }
@@ -2331,7 +2642,7 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
                         DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm,
                                         wx + a.sub_x + a.dx * 0.42f, arm_y, wz + a.sub_z + a.dz * 0.42f, a.yaw,
                                         arm_scale, arm_scale, team_rgb, 0.15f, shadow_only, time_sec, is_active, false,
-                                        0.0f, 1.0f, draw_transparent_pass);
+                                        0.0f, 1.0f, draw_transparent_pass, false, false, false, nullptr, normal_only);
                     }
                 }
             } else {
@@ -2345,7 +2656,8 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
                     if (unit.connectors & a.mask) {
                         DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm, wx + a.dx * 0.42f, arm_y,
                                         wz + a.dz * 0.42f, a.yaw, arm_scale, arm_scale, team_rgb, 0.15f, shadow_only,
-                                        time_sec, is_active, false, 0.0f, 1.0f, draw_transparent_pass);
+                                        time_sec, is_active, false, 0.0f, 1.0f, draw_transparent_pass, false, false,
+                                        false, nullptr, normal_only);
                     }
                 }
             }
@@ -2380,7 +2692,8 @@ void DrawUnitList(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const Mat4
                     const int c = gen_order[i];
                     DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, gen_model, wx + corners[c][0], gen_y,
                                     wz + corners[c][1], 0.0f, gen_scale, gen_scale, team_rgb, 0.15f, shadow_only,
-                                    time_sec, is_active, false, 0.0f, gen_pulse, draw_transparent_pass);
+                                    time_sec, is_active, false, 0.0f, gen_pulse, draw_transparent_pass, false, false,
+                                    false, nullptr, normal_only);
                 }
             }
         }
@@ -2771,6 +3084,11 @@ void DrawGroundDecals(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, const 
         ps_u.cam_pos[1] = cam_pos[1];
         ps_u.cam_pos[2] = cam_pos[2];
         ps_u.cam_pos[3] = static_cast<float>(g_debug_mode);
+        if (g_frame_point_lights.active && g_frame_point_lights.count > 0) {
+            ps_u.point_light_count[0] = static_cast<float>(g_frame_point_lights.count);
+            std::memcpy(ps_u.pl_pos_rad, g_frame_point_lights.pos_rad, sizeof(ps_u.pl_pos_rad));
+            std::memcpy(ps_u.pl_col_int, g_frame_point_lights.col_int, sizeof(ps_u.pl_col_int));
+        }
         SDL_PushGPUFragmentUniformData(cmd, 0, &ps_u, sizeof(ps_u));
 
         SDL_GPUTextureSamplerBinding tex_binds[5] = {
@@ -2962,6 +3280,18 @@ void Renderer3D_SetTopDown(bool top_down) {
     }
 }
 
+bool Renderer3D_IsOrtho() { return IsActiveOrtho(); }
+
+void Renderer3D_ToggleOrtho() {
+    const bool next = !IsActiveOrtho();
+    if (g_top_down) {
+        ResourceManager_GetSettings()->SetNumericValue("top_ortho", next ? 1 : 0);
+    } else {
+        g_angled_ortho = next;
+    }
+    SDL_Log("Renderer3D: projection -> %s", next ? "orthographic" : "perspective");
+}
+
 int32_t Renderer3D_CycleDebugMode() {
     g_debug_mode = (g_debug_mode + 1) % 7;
     SDL_Log("Renderer3D: debug mode -> %s", Renderer3D_GetDebugModeName());
@@ -3029,6 +3359,70 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
     std::vector<BuildingHeightBox> building_heights;
     building_heights.reserve(128);
 
+    // Gather up to 8 dynamic combat point lights (muzzle flashes, explosions, projectiles)
+    g_frame_point_lights.count = 0;
+    g_frame_point_lights.active = true;
+    auto push_point_light = [&](float lx, float ly, float lz, float rad, float r, float g, float b, float intensity) {
+        if (g_frame_point_lights.count >= 8) {
+            return;
+        }
+        const int idx = g_frame_point_lights.count++;
+        g_frame_point_lights.pos_rad[idx][0] = lx;
+        g_frame_point_lights.pos_rad[idx][1] = ly;
+        g_frame_point_lights.pos_rad[idx][2] = lz;
+        g_frame_point_lights.pos_rad[idx][3] = rad;
+        g_frame_point_lights.col_int[idx][0] = r;
+        g_frame_point_lights.col_int[idx][1] = g;
+        g_frame_point_lights.col_int[idx][2] = b;
+        g_frame_point_lights.col_int[idx][3] = intensity;
+    };
+    {
+        const int32_t cull_x0 = GameManager_MapView.ulx - 4;
+        const int32_t cull_y0 = GameManager_MapView.uly - 4;
+        const int32_t cull_x1 = GameManager_MapView.lrx + 4;
+        const int32_t cull_y1 = GameManager_MapView.lry + 4;
+        auto scan_combat_lights = [&](SmartList<UnitInfo>& list, bool is_particle_list) {
+            for (auto it = list.Begin(), it_end = list.End(); it != it_end && g_frame_point_lights.count < 8; ++it) {
+                const UnitInfo& u = *it;
+                if (u.grid_x < cull_x0 || u.grid_x > cull_x1 || u.grid_y < cull_y0 || u.grid_y > cull_y1) {
+                    continue;
+                }
+                if (!GameManager_AllVisible && !u.IsVisibleToTeam(GameManager_PlayerTeam)) {
+                    continue;
+                }
+                const ResourceID ut = u.GetUnitType();
+                const float lx = static_cast<float>(u.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float lz = static_cast<float>(u.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                if (is_particle_list) {
+                    if (ut == RKTSMOKE) {
+                        continue;
+                    }
+                    if (ut == TORPEDO) {
+                        push_point_light(lx, 0.25f, lz, 1.8f, 0.25f, 0.85f, 1.0f, 1.4f);
+                    } else if (ut == ROCKET) {
+                        push_point_light(lx, 0.65f, lz, 2.2f, 1.0f, 0.65f, 0.25f, 2.0f);
+                    } else if (ut == BLDEXPLD || ut == AIREXPLD || ut == LNDEXPLD || ut == SEAEXPLD ||
+                               ut == HITEXPLD) {
+                        push_point_light(lx, 0.55f, lz, 4.0f, 1.0f, 0.52f, 0.14f, 3.6f);
+                    } else {
+                        push_point_light(lx, 0.45f, lz, 2.5f, 1.0f, 0.82f, 0.42f, 2.6f);
+                    }
+                } else {
+                    if ((u.flags & EXPLODING) || (u.GetOrder() == ORDER_EXPLODE && u.hits == 0)) {
+                        push_point_light(lx, 0.55f, lz, 4.0f, 1.0f, 0.52f, 0.14f, 3.6f);
+                    } else if (u.GetOrder() == ORDER_FIRE ||
+                               u.GetOrderState() == ORDER_STATE_FIRE_IN_PROGRESS) {
+                        push_point_light(lx, 0.50f, lz, 2.6f, 1.0f, 0.85f, 0.45f, 2.8f);
+                    }
+                }
+            }
+        };
+        scan_combat_lights(UnitsManager_ParticleUnits, true);
+        scan_combat_lights(UnitsManager_MobileLandSeaUnits, false);
+        scan_combat_lights(UnitsManager_StationaryUnits, false);
+        scan_combat_lights(UnitsManager_MobileAirUnits, false);
+    }
+
     // Pass 1: Shadow depth map
     {
         SDL_GPUDepthStencilTargetInfo shadow_target{};
@@ -3082,10 +3476,26 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
             SDL_BindGPUGraphicsPipeline(pass, g_terrain_pipeline);
             TerrainVsUniforms tv_u{vp, light_vp};
             SDL_PushGPUVertexUniformData(cmd, 0, &tv_u, sizeof(tv_u));
-            float t_ps_u[8] = {-0.45f, 0.82f, -0.35f, 0.0f,
-                               g_terrain_shore_rgb[0], g_terrain_shore_rgb[1], g_terrain_shore_rgb[2],
-                               GameManager_DisplayButtonGrid ? 1.0f : 0.0f};
-            SDL_PushGPUFragmentUniformData(cmd, 0, t_ps_u, sizeof(t_ps_u));
+            struct TerrainPsUniformData {
+                float light_dir[4];
+                float shore_color[4];
+                float point_light_count[4];
+                float pl_pos_rad[8][4];
+                float pl_col_int[8][4];
+            } t_ps_u{};
+            t_ps_u.light_dir[0] = -0.45f;
+            t_ps_u.light_dir[1] = 0.82f;
+            t_ps_u.light_dir[2] = -0.35f;
+            t_ps_u.shore_color[0] = g_terrain_shore_rgb[0];
+            t_ps_u.shore_color[1] = g_terrain_shore_rgb[1];
+            t_ps_u.shore_color[2] = g_terrain_shore_rgb[2];
+            t_ps_u.shore_color[3] = GameManager_DisplayButtonGrid ? 1.0f : 0.0f;
+            if (g_frame_point_lights.count > 0) {
+                t_ps_u.point_light_count[0] = static_cast<float>(g_frame_point_lights.count);
+                std::memcpy(t_ps_u.pl_pos_rad, g_frame_point_lights.pos_rad, sizeof(t_ps_u.pl_pos_rad));
+                std::memcpy(t_ps_u.pl_col_int, g_frame_point_lights.col_int, sizeof(t_ps_u.pl_col_int));
+            }
+            SDL_PushGPUFragmentUniformData(cmd, 0, &t_ps_u, sizeof(t_ps_u));
 
             SDL_GPUBufferBinding vb_bind{g_terrain_vb, 0};
             SDL_BindGPUVertexBuffers(pass, 0, &vb_bind, 1);
@@ -3152,6 +3562,89 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height) {
         }
 
         SDL_EndGPURenderPass(pass);
+    }
+
+    // Pass 2b-2d: Half-res Normal+Depth SSAO composited onto g_hdr_color_tex before Bloom
+    {
+        Mat4 inv_vp{};
+        if (g_terrain_ssao_normal_pipeline && g_ssao_normal_pipeline && g_ssao_pipeline &&
+            g_main_ssao_composite_pipeline && g_main_normal_tex && g_main_ssao_depth_tex && g_main_ssao_tex &&
+            g_shadow_sampler && g_linear_clamp_sampler && g_bloom_w > 0 && g_bloom_h > 0 && Mat4Invert(vp, inv_vp)) {
+            SDL_GPUColorTargetInfo nct{};
+            nct.texture = g_main_normal_tex;
+            nct.clear_color = SDL_FColor{0.5f, 1.0f, 0.5f, 0.0f};
+            nct.load_op = SDL_GPU_LOADOP_CLEAR;
+            nct.store_op = SDL_GPU_STOREOP_STORE;
+            SDL_GPUDepthStencilTargetInfo ndt{};
+            ndt.texture = g_main_ssao_depth_tex;
+            ndt.clear_depth = 1.0f;
+            ndt.load_op = SDL_GPU_LOADOP_CLEAR;
+            ndt.store_op = SDL_GPU_STOREOP_STORE;
+            ndt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+            ndt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+            if (SDL_GPURenderPass* npass = SDL_BeginGPURenderPass(cmd, &nct, 1, &ndt)) {
+                if (has_terrain && g_terrain_vb && g_terrain_ib && g_terrain_index_count > 0) {
+                    SDL_BindGPUGraphicsPipeline(npass, g_terrain_ssao_normal_pipeline);
+                    TerrainVsUniforms tv_u{vp, light_vp};
+                    SDL_PushGPUVertexUniformData(cmd, 0, &tv_u, sizeof(tv_u));
+                    SDL_GPUBufferBinding vb_bind{g_terrain_vb, 0};
+                    SDL_BindGPUVertexBuffers(npass, 0, &vb_bind, 1);
+                    SDL_GPUBufferBinding ib_bind{g_terrain_ib, 0};
+                    SDL_BindGPUIndexBuffer(npass, &ib_bind, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+                    SDL_DrawGPUIndexedPrimitives(npass, g_terrain_index_count, 1, 0, 0, 0);
+                }
+                if (g_white_tex) {
+                    SDL_BindGPUGraphicsPipeline(npass, g_ssao_normal_pipeline);
+                    DrawUnitList(cmd, npass, vp, light_vp, cam_pos, UnitsManager_GroundCoverUnits, false, false, false,
+                                 nullptr, nullptr, true, true);
+                    DrawUnitList(cmd, npass, vp, light_vp, cam_pos, UnitsManager_StationaryUnits, false, false, false,
+                                 nullptr, nullptr, false, true);
+                    DrawUnitList(cmd, npass, vp, light_vp, cam_pos, UnitsManager_MobileLandSeaUnits, false, false, false,
+                                 nullptr, nullptr, false, true);
+                }
+                SDL_EndGPURenderPass(npass);
+            }
+
+            SDL_GPUColorTargetInfo sct{};
+            sct.texture = g_main_ssao_tex;
+            sct.clear_color = SDL_FColor{1.0f, 1.0f, 1.0f, 1.0f};
+            sct.load_op = SDL_GPU_LOADOP_CLEAR;
+            sct.store_op = SDL_GPU_STOREOP_STORE;
+            if (SDL_GPURenderPass* sp = SDL_BeginGPURenderPass(cmd, &sct, 1, nullptr)) {
+                SDL_BindGPUGraphicsPipeline(sp, g_ssao_pipeline);
+                SDL_GPUTextureSamplerBinding sb[2] = {
+                    {g_main_ssao_depth_tex, g_shadow_sampler},
+                    {g_main_normal_tex, g_shadow_sampler},
+                };
+                SDL_BindGPUFragmentSamplers(sp, 0, sb, 2);
+                struct {
+                    Mat4 inv_vp;
+                    Mat4 vp;
+                    float params[4];
+                } su{inv_vp, vp, {0.45f, 0.0020f, 1.25f, 0.0f}};
+                SDL_PushGPUFragmentUniformData(cmd, 0, &su, sizeof(su));
+                SDL_DrawGPUPrimitives(sp, 3, 1, 0, 0);
+                SDL_EndGPURenderPass(sp);
+            }
+
+            SDL_GPUColorTargetInfo cct{};
+            cct.texture = g_hdr_color_tex;
+            cct.load_op = SDL_GPU_LOADOP_LOAD;
+            cct.store_op = SDL_GPU_STOREOP_STORE;
+            if (SDL_GPURenderPass* cp = SDL_BeginGPURenderPass(cmd, &cct, 1, nullptr)) {
+                SDL_BindGPUGraphicsPipeline(cp, g_main_ssao_composite_pipeline);
+                SDL_GPUTextureSamplerBinding cb[2] = {
+                    {g_main_ssao_tex, g_linear_clamp_sampler},
+                    {g_main_normal_tex, g_shadow_sampler},
+                };
+                SDL_BindGPUFragmentSamplers(cp, 0, cb, 2);
+                const float cu[4] = {1.0f / static_cast<float>(g_bloom_w), 1.0f / static_cast<float>(g_bloom_h),
+                                     0.42f, 0.0f};
+                SDL_PushGPUFragmentUniformData(cmd, 0, cu, sizeof(cu));
+                SDL_DrawGPUPrimitives(cp, 3, 1, 0, 0);
+                SDL_EndGPURenderPass(cp);
+            }
+        }
     }
 
     // Pass 3-6: Bloom Extract -> Horizontal Blur -> Vertical Blur -> Composite to g_color_gpu_tex
@@ -3892,68 +4385,186 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
         draw_fx_list(UnitsManager_MobileAirUnits, true);
         draw_fx_list(UnitsManager_ParticleUnits, false);
 
-        // Mining Station top-left pipe steam puffs (when active)
-        auto ms_it = g_unit_models.find(static_cast<int32_t>(MININGST));
-        if (ms_it != g_unit_models.end()) {
-            if (!g_steam_sdl_tex) {
-                constexpr int32_t kS = 64;
-                uint8_t px[kS * kS * 4];
-                for (int32_t y = 0; y < kS; ++y) {
-                    const float dy = (static_cast<float>(y) + 0.5f) / static_cast<float>(kS) * 2.0f - 1.0f;
-                    for (int32_t x = 0; x < kS; ++x) {
-                        const float dx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kS) * 2.0f - 1.0f;
-                        const float r = std::sqrt(dx * dx + dy * dy);
-                        const float wisp = 0.85f + 0.15f * std::sin(dx * 5.0f + dy * 3.0f) * std::cos(dy * 4.0f);
-                        const float a = std::clamp(1.0f - r / wisp, 0.0f, 1.0f);
-                        const float soft = a * a * (3.0f - 2.0f * a);
-                        const size_t idx = static_cast<size_t>(y * kS + x) * 4u;
-                        px[idx + 0] = 235;
-                        px[idx + 1] = 240;
-                        px[idx + 2] = 245;
-                        px[idx + 3] = static_cast<uint8_t>(soft * 255.0f);
-                    }
-                }
-                g_steam_sdl_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kS, kS);
-                if (g_steam_sdl_tex) {
-                    SDL_UpdateTexture(g_steam_sdl_tex, nullptr, px, kS * 4);
-                    SDL_SetTextureBlendMode(g_steam_sdl_tex, SDL_BLENDMODE_BLEND);
-                    SDL_SetTextureScaleMode(g_steam_sdl_tex, SDL_SCALEMODE_LINEAR);
+        // Mining Station steam & Factory smoke stacks (when powered)
+        if (!g_steam_sdl_tex) {
+            constexpr int32_t kS = 64;
+            uint8_t px[kS * kS * 4];
+            for (int32_t y = 0; y < kS; ++y) {
+                const float dy = (static_cast<float>(y) + 0.5f) / static_cast<float>(kS) * 2.0f - 1.0f;
+                for (int32_t x = 0; x < kS; ++x) {
+                    const float dx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kS) * 2.0f - 1.0f;
+                    const float r = std::sqrt(dx * dx + dy * dy);
+                    const float wisp = 0.85f + 0.15f * std::sin(dx * 5.0f + dy * 3.0f) * std::cos(dy * 4.0f);
+                    const float a = std::clamp(1.0f - r / wisp, 0.0f, 1.0f);
+                    const float soft = a * a * (3.0f - 2.0f * a);
+                    const size_t idx = static_cast<size_t>(y * kS + x) * 4u;
+                    px[idx + 0] = 235;
+                    px[idx + 1] = 240;
+                    px[idx + 2] = 245;
+                    px[idx + 3] = static_cast<uint8_t>(soft * 255.0f);
                 }
             }
+            g_steam_sdl_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, kS, kS);
             if (g_steam_sdl_tex) {
-                const LoadedModel& ms_mod = ms_it->second;
-                const float ms_scale = 1.85f / std::max(0.01f, ms_mod.footprint_size);
-                const float pipe_y = 0.06f + (ms_mod.max_y - ms_mod.min_y) * ms_scale * 0.78f;
-                const float t_sec = static_cast<float>(SDL_GetTicks()) * 0.001f;
-
-                for (auto it = UnitsManager_StationaryUnits.Begin(); it != UnitsManager_StationaryUnits.End(); ++it) {
-                    UnitInfo& u = *it;
-                    if (u.GetUnitType() != MININGST || u.GetOrder() != ORDER_POWER_ON || u.hits == 0) {
-                        continue;
+                SDL_UpdateTexture(g_steam_sdl_tex, nullptr, px, kS * 4);
+                SDL_SetTextureBlendMode(g_steam_sdl_tex, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(g_steam_sdl_tex, SDL_SCALEMODE_LINEAR);
+            }
+        }
+        const float t_sec = static_cast<float>(SDL_GetTicks()) * 0.001f;
+        if (g_steam_sdl_tex) {
+            auto emit_plume = [&](float ex, float ey, float ez, float seed, uint8_t cr, uint8_t cg, uint8_t cb,
+                                  float base_size, float rise_h, float drift_x, uint8_t max_alpha, int num_puffs = 5) {
+                SDL_SetTextureColorMod(g_steam_sdl_tex, cr, cg, cb);
+                for (int p = 0; p < num_puffs; ++p) {
+                    const float phase =
+                        std::fmod(t_sec * 0.45f + seed + static_cast<float>(p) / static_cast<float>(num_puffs), 1.0f);
+                    const float px_w = ex + phase * drift_x + std::sin(t_sec * 1.4f + static_cast<float>(p)) * 0.04f;
+                    const float py_w = ey + phase * rise_h;
+                    const float pz_w = ez - phase * 0.14f;
+                    float sx, sy, sx_e, sy_e;
+                    if (project(px_w, py_w, pz_w, sx, sy) && project(px_w + 1.0f, py_w, pz_w, sx_e, sy_e)) {
+                        const float tile_px = std::max(14.0f, std::abs(sx_e - sx));
+                        const float size_px = tile_px * (base_size + phase * 0.48f);
+                        const float fade_in = std::clamp(phase / 0.15f, 0.0f, 1.0f);
+                        const float fade_out = 1.0f - phase;
+                        const uint8_t alpha = static_cast<uint8_t>(
+                            std::clamp(fade_in * fade_out * static_cast<float>(max_alpha), 0.0f, 255.0f));
+                        SDL_SetTextureAlphaMod(g_steam_sdl_tex, alpha);
+                        const SDL_FRect dst = {sx - size_px * 0.5f, sy - size_px * 0.5f, size_px, size_px};
+                        SDL_RenderTexture(renderer, g_steam_sdl_tex, nullptr, &dst);
                     }
-                    if (!u.IsVisibleToTeam(GameManager_PlayerTeam)) {
-                        continue;
-                    }
-                    const float ux = static_cast<float>(u.x) / static_cast<float>(GFX_MAP_TILE_SIZE) - 0.52f;
-                    const float uz = static_cast<float>(u.y) / static_cast<float>(GFX_MAP_TILE_SIZE) - 0.52f;
-                    const float seed = static_cast<float>((u.grid_x * 37 + u.grid_y * 17) % 100) * 0.01f;
+                }
+            };
 
-                    for (int p = 0; p < 5; ++p) {
-                        const float phase = std::fmod(t_sec * 0.52f + seed + static_cast<float>(p) * 0.2f, 1.0f);
-                        const float px_w = ux + phase * 0.26f + std::sin(t_sec * 1.4f + static_cast<float>(p)) * 0.04f;
-                        const float py_w = pipe_y + phase * 0.85f;
-                        const float pz_w = uz - phase * 0.14f;
-                        float sx, sy, sx_e, sy_e;
-                        if (project(px_w, py_w, pz_w, sx, sy) && project(px_w + 1.0f, py_w, pz_w, sx_e, sy_e)) {
-                            const float tile_px = std::max(14.0f, std::abs(sx_e - sx));
-                            const float size_px = tile_px * (0.18f + phase * 0.36f);
-                            const float fade_in = std::clamp(phase / 0.18f, 0.0f, 1.0f);
-                            const float fade_out = 1.0f - phase;
-                            const uint8_t alpha = static_cast<uint8_t>(std::clamp(fade_in * fade_out * 130.0f, 0.0f, 255.0f));
-                            SDL_SetTextureAlphaMod(g_steam_sdl_tex, alpha);
-                            const SDL_FRect dst = {sx - size_px * 0.5f, sy - size_px * 0.5f, size_px, size_px};
-                            SDL_RenderTexture(renderer, g_steam_sdl_tex, nullptr, &dst);
+            auto get_model_top_y = [&](ResourceID ut, float footprint) -> float {
+                auto mit = g_unit_models.find(static_cast<int32_t>(ut));
+                if (mit == g_unit_models.end()) {
+                    return 0.75f;
+                }
+                const LoadedModel& m = mit->second;
+                const float sc = footprint / std::max(0.01f, m.footprint_size);
+                return 0.06f + (m.max_y - m.min_y) * sc;
+            };
+
+            for (auto it = UnitsManager_StationaryUnits.Begin(); it != UnitsManager_StationaryUnits.End(); ++it) {
+                UnitInfo& u = *it;
+                const ResourceID ut = u.GetUnitType();
+                const bool is_factory = (ut == LIGHTPLT || ut == LANDPLT || ut == AIRPLT);
+                const bool is_active_fx = is_factory ? (u.GetOrder() == ORDER_BUILD) : u.IsPowered();
+                if (!is_active_fx || u.hits == 0 || !u.IsVisibleToTeam(GameManager_PlayerTeam)) {
+                    continue;
+                }
+                const float ux = static_cast<float>(u.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float uz = static_cast<float>(u.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float seed = static_cast<float>((u.grid_x * 37 + u.grid_y * 17) % 100) * 0.01f;
+
+                if (ut == MININGST) {
+                    const float pipe_y = get_model_top_y(MININGST, 1.85f) * 0.78f;
+                    emit_plume(ux - 0.52f, pipe_y, uz - 0.52f, seed, 235, 242, 250, 0.18f, 0.85f, 0.26f, 130, 5);
+                } else if (ut == LANDPLT) {
+                    // Heavy Vehicle Plant: two chimneys on the left-hand side
+                    const float top_y = get_model_top_y(LANDPLT, 1.85f) * 0.96f;
+                    emit_plume(ux - 0.32f, top_y, uz - 0.52f, seed, 120, 124, 132, 0.28f, 1.15f, 0.32f, 210, 8);
+                    emit_plume(ux - 0.32f, top_y, uz + 0.10f, seed + 0.41f, 115, 120, 128, 0.26f, 1.05f, 0.30f, 195,
+                               8);
+                } else if (ut == LIGHTPLT || ut == AIRPLT) {
+                    const float top_y = get_model_top_y(ut, 1.85f);
+                    emit_plume(ux - 0.34f, top_y * 0.88f, uz - 0.32f, seed, 120, 124, 132, 0.28f, 1.15f, 0.32f, 210,
+                               8);
+                    if (ut == LIGHTPLT) {
+                        emit_plume(ux + 0.30f, top_y * 0.88f, uz - 0.32f, seed + 0.37f, 115, 120, 128, 0.26f, 1.05f,
+                                   0.30f, 195, 8);
+                    }
+                }
+            }
+            SDL_SetTextureColorMod(g_steam_sdl_tex, 255, 255, 255);
+        }
+
+        // Electric arcs inside powered Power Generator & Power Station domes (zero dynamic lights used)
+        {
+            const uint32_t tick_step = static_cast<uint32_t>(t_sec * 18.0f);
+            auto hash_u32 = [](uint32_t x) -> float {
+                x ^= x >> 16;
+                x *= 0x7feb352du;
+                x ^= x >> 15;
+                x *= 0x846ca68bu;
+                x ^= x >> 16;
+                return static_cast<float>(x & 0xFFFFu) / 65535.0f;
+            };
+            auto draw_dome_arcs = [&](float cx, float cy, float cz, float dome_r, uint32_t unit_seed) {
+                for (int a = 0; a < 2; ++a) {
+                    const uint32_t h = unit_seed * 131u + tick_step * 37u + static_cast<uint32_t>(a) * 19u;
+                    if (hash_u32(h) < 0.28f) {
+                        continue; // intermittent crackle
+                    }
+                    const float ang0 = hash_u32(h + 1u) * 6.2831853f;
+                    const float ang1 = ang0 + (hash_u32(h + 2u) - 0.5f) * 2.4f + 1.8f;
+                    const float y0 = cy + (hash_u32(h + 3u) - 0.3f) * dome_r * 0.7f;
+                    const float y1 = cy + (hash_u32(h + 4u) - 0.3f) * dome_r * 0.7f;
+                    float pts[5][2];
+                    bool ok = true;
+                    for (int s = 0; s < 5; ++s) {
+                        const float f = static_cast<float>(s) / 4.0f;
+                        const float ang = ang0 + (ang1 - ang0) * f;
+                        const float jit = (s == 0 || s == 4) ? 0.0f : (hash_u32(h + 10u + s) - 0.5f) * dome_r * 0.55f;
+                        const float wx_p = cx + std::cos(ang) * dome_r * 0.65f + jit;
+                        const float wy_p = y0 + (y1 - y0) * f + jit * 0.5f;
+                        const float wz_p = cz + std::sin(ang) * dome_r * 0.65f + jit;
+                        if (!project(wx_p, wy_p, wz_p, pts[s][0], pts[s][1])) {
+                            ok = false;
+                            break;
                         }
+                    }
+                    if (!ok) {
+                        continue;
+                    }
+                    SDL_SetRenderDrawColor(renderer, 70, 190, 255, 165);
+                    for (int s = 0; s < 4; ++s) {
+                        SDL_RenderLine(renderer, pts[s][0], pts[s][1], pts[s + 1][0], pts[s + 1][1]);
+                    }
+                    SDL_SetRenderDrawColor(renderer, 225, 250, 255, 220);
+                    for (int s = 0; s < 4; ++s) {
+                        SDL_RenderLine(renderer, pts[s][0], pts[s][1] - 0.5f, pts[s + 1][0], pts[s + 1][1] - 0.5f);
+                    }
+                }
+            };
+
+            auto pg_it = g_unit_models.find(static_cast<int32_t>(POWGEN));
+            auto ps_it = g_unit_models.find(static_cast<int32_t>(POWERSTN));
+            const float pg_h = (pg_it != g_unit_models.end())
+                                   ? (pg_it->second.max_y - pg_it->second.min_y) *
+                                         (0.85f / std::max(0.01f, pg_it->second.footprint_size))
+                                   : 0.65f;
+            const float ps_h = (ps_it != g_unit_models.end())
+                                   ? (ps_it->second.max_y - ps_it->second.min_y) *
+                                         (1.85f / std::max(0.01f, ps_it->second.footprint_size))
+                                   : 0.90f;
+            const float ps_gen_h = (pg_it != g_unit_models.end())
+                                       ? (pg_it->second.max_y - pg_it->second.min_y) *
+                                             (0.78f / std::max(0.01f, pg_it->second.footprint_size))
+                                       : 0.55f;
+
+            for (auto it = UnitsManager_StationaryUnits.Begin(); it != UnitsManager_StationaryUnits.End(); ++it) {
+                UnitInfo& u = *it;
+                if (!u.IsPowered() || u.hits == 0 || !u.IsVisibleToTeam(GameManager_PlayerTeam)) {
+                    continue;
+                }
+                const ResourceID ut = u.GetUnitType();
+                const float ux = static_cast<float>(u.x) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const float uz = static_cast<float>(u.y) / static_cast<float>(GFX_MAP_TILE_SIZE);
+                const uint32_t useed = static_cast<uint32_t>(u.grid_x * 73 + u.grid_y * 139);
+                if (ut == POWGEN) {
+                    draw_dome_arcs(ux, 0.06f + pg_h * 0.62f, uz, 0.14f, useed);
+                } else if (ut == POWERSTN) {
+                    const float gen_y = 0.06f + ps_h * 0.13f + ps_gen_h * 0.62f;
+                    const float off = 0.56f;
+                    const float corners[4][2] = {{0.0f, -off}, {off, 0.0f}, {0.0f, off}, {-off, 0.0f}};
+                    for (int c = 0; c < 4; ++c) {
+                        if (c == 0 && !g_top_down) {
+                            continue; // north Power-Gen is occluded behind the central spire in 2.5D view
+                        }
+                        draw_dome_arcs(ux + corners[c][0], gen_y, uz + corners[c][1], 0.11f, useed + c * 41u);
                     }
                 }
             }
@@ -3990,15 +4601,79 @@ void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer) {
     SDL_SetRenderClipRect(renderer, nullptr);
 }
 
+struct PreviewLayoutConfig {
+    float bg_scale = 1.00f;
+    float bg_pan_x = 0.50f;
+    float bg_pan_y = 0.18f;
+    float plat_x = 0.00f;
+    float plat_y = -0.189873f;
+    float plat_z = 0.00f;
+    float plat_scale = 1.61582f;
+    float plat_tilt = 3.03798f;
+};
+
+namespace {
+PreviewLayoutConfig g_preview_layout;
+bool g_preview_layout_loaded = false;
+bool g_preview_tuner_open = false;
+int g_tuner_drag_row = -1;
+std::string g_tuner_status;
+
+std::filesystem::path GetPreviewLayoutPath() {
+    return Renderer3D_GetModelsPath() / "platform" / "preview_layout.cfg";
+}
+
+void LoadPreviewLayout() {
+    if (g_preview_layout_loaded) {
+        return;
+    }
+    g_preview_layout_loaded = true;
+    std::ifstream in(GetPreviewLayoutPath());
+    if (!in.is_open()) {
+        return;
+    }
+    std::string line;
+    while (std::getline(in, line)) {
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = line.substr(0, eq);
+        const float val = std::strtof(line.substr(eq + 1).c_str(), nullptr);
+        if (key == "bg_scale") g_preview_layout.bg_scale = std::clamp(val, 1.00f, 4.00f);
+        else if (key == "bg_pan_x") g_preview_layout.bg_pan_x = std::clamp(val, 0.00f, 1.00f);
+        else if (key == "bg_pan_y") g_preview_layout.bg_pan_y = std::clamp(val, 0.00f, 1.00f);
+        else if (key == "plat_x") g_preview_layout.plat_x = std::clamp(val, -1.50f, 1.50f);
+        else if (key == "plat_y") g_preview_layout.plat_y = std::clamp(val, -1.50f, 1.50f);
+        else if (key == "plat_z") g_preview_layout.plat_z = std::clamp(val, -2.00f, 2.00f);
+        else if (key == "plat_scale") g_preview_layout.plat_scale = std::clamp(val, 0.30f, 3.00f);
+        else if (key == "plat_tilt") g_preview_layout.plat_tilt = std::clamp(val, -15.0f, 45.0f);
+    }
+}
+} // namespace
+
 bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int32_t uly, int32_t w, int32_t h) {
-    if (!renderer || !Renderer3D_IsEnabled() || w <= 0 || h <= 0 || GameManager_SelectedUnit == nullptr) {
+    if (!renderer || !Renderer3D_IsAvailable() || !ResourceManager_GetSettings()->GetNumericValue("3d_preview") ||
+        w <= 0 || h <= 0 || GameManager_SelectedUnit == nullptr) {
         return false;
     }
+    const bool prev_lights_active = g_frame_point_lights.active;
+    g_frame_point_lights.active = false;
+    struct LightsActiveGuard {
+        bool& flag;
+        bool prev;
+        ~LightsActiveGuard() { flag = prev; }
+    } lights_guard{g_frame_point_lights.active, prev_lights_active};
     const UnitInfo& sel = *GameManager_SelectedUnit;
     const ResourceID ut = sel.GetUnitType();
     const bool is_turret = (ut == GUNTURRT || ut == ANTIAIR || ut == ARTYTRRT || ut == ANTIMSSL);
-    const bool is_building = ((sel.flags & BUILDING) != 0) && (ut != CNCT_4W && ut != ROAD && ut != BRIDGE);
-    if (!is_turret && !is_building) {
+    const bool is_building =
+        !is_turret && (((sel.flags & BUILDING) != 0) || ut == CNCT_4W || ut == ROAD || ut == BRIDGE || ut == WTRPLTFM);
+    const bool is_vehicle = !is_turret && !is_building && (ut != LRGRUBLE && ut != SMLRUBLE);
+    if (!is_turret && !is_building && !is_vehicle) {
+        return false;
+    }
+    if (!EnsurePipelines()) {
         return false;
     }
     EnsureModelsLoaded();
@@ -4007,12 +4682,28 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
         return false;
     }
 
-    if (!g_preview_sdl_tex || g_preview_w != w || g_preview_h != h) {
+    const int32_t hdr_h = 0;
+    const int32_t view_w = w;
+    const int32_t view_h = h;
+
+    if (!g_preview_sdl_tex || g_preview_w != view_w || g_preview_h != view_h) {
         if (g_preview_sdl_tex) {
             SDL_DestroyTexture(g_preview_sdl_tex);
             g_preview_sdl_tex = nullptr;
         }
-        if (g_device && g_preview_depth_tex) {
+        if (g_device && g_preview_ssao_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_ssao_tex);
+        g_preview_ssao_tex = nullptr;
+    }
+    if (g_device && g_preview_ssao_depth_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_ssao_depth_tex);
+        g_preview_ssao_depth_tex = nullptr;
+    }
+    if (g_device && g_preview_normal_tex) {
+        SDL_ReleaseGPUTexture(g_device, g_preview_normal_tex);
+        g_preview_normal_tex = nullptr;
+    }
+    if (g_device && g_preview_depth_tex) {
             SDL_ReleaseGPUTexture(g_device, g_preview_depth_tex);
             g_preview_depth_tex = nullptr;
         }
@@ -4031,8 +4722,8 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
         ci.type = SDL_GPU_TEXTURETYPE_2D;
         ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
         ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        ci.width = static_cast<Uint32>(w);
-        ci.height = static_cast<Uint32>(h);
+        ci.width = static_cast<Uint32>(view_w);
+        ci.height = static_cast<Uint32>(view_h);
         ci.layer_count_or_depth = 1;
         ci.num_levels = 1;
         ci.sample_count = SDL_GPU_SAMPLECOUNT_1;
@@ -4050,8 +4741,8 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
         di.type = SDL_GPU_TEXTURETYPE_2D;
         di.format = g_depth_format;
         di.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-        di.width = static_cast<Uint32>(w);
-        di.height = static_cast<Uint32>(h);
+        di.width = static_cast<Uint32>(view_w);
+        di.height = static_cast<Uint32>(view_h);
         di.layer_count_or_depth = 1;
         di.num_levels = 1;
         di.sample_count = g_preview_msaa_tex ? g_sample_count : SDL_GPU_SAMPLECOUNT_1;
@@ -4059,11 +4750,35 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
         if (!g_preview_depth_tex) {
             return false;
         }
+        {
+            SDL_GPUTextureCreateInfo ni{};
+            ni.type = SDL_GPU_TEXTURETYPE_2D;
+            ni.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+            ni.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            ni.width = static_cast<Uint32>(view_w);
+            ni.height = static_cast<Uint32>(view_h);
+            ni.layer_count_or_depth = 1;
+            ni.num_levels = 1;
+            ni.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            g_preview_normal_tex = SDL_CreateGPUTexture(g_device, &ni);
+            g_preview_ssao_tex = SDL_CreateGPUTexture(g_device, &ni);
+
+            SDL_GPUTextureCreateInfo sdi{};
+            sdi.type = SDL_GPU_TEXTURETYPE_2D;
+            sdi.format = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+            sdi.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            sdi.width = static_cast<Uint32>(view_w);
+            sdi.height = static_cast<Uint32>(view_h);
+            sdi.layer_count_or_depth = 1;
+            sdi.num_levels = 1;
+            sdi.sample_count = SDL_GPU_SAMPLECOUNT_1;
+            g_preview_ssao_depth_tex = SDL_CreateGPUTexture(g_device, &sdi);
+        }
         const SDL_PropertiesID props = SDL_CreateProperties();
         SDL_SetPointerProperty(props, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, g_preview_gpu_tex);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_RGBA32);
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, w);
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, h);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, view_w);
+        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, view_h);
         SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
         g_preview_sdl_tex = SDL_CreateTextureWithProperties(g_renderer, props);
         SDL_DestroyProperties(props);
@@ -4071,8 +4786,8 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
             return false;
         }
         SDL_SetTextureBlendMode(g_preview_sdl_tex, SDL_BLENDMODE_BLEND);
-        g_preview_w = w;
-        g_preview_h = h;
+        g_preview_w = view_w;
+        g_preview_h = view_h;
     }
 
     static float s_preview_yaw = 0.45f;
@@ -4085,20 +4800,94 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
     }
 
     const LoadedModel& model = found->second;
-    const float scale = (is_turret ? 1.05f : 1.30f) / std::max(0.01f, model.footprint_size);
-    const float model_h = std::max(0.1f, (model.max_y - model.min_y) * scale);
-    const float look_y = is_turret ? 0.35f : std::clamp(model_h * 0.44f, 0.25f, 0.65f);
-    const float cam_dist = is_turret ? 2.05f : std::max(2.25f, 1.65f + model_h * 0.90f);
-    const float cam_y = is_turret ? 1.05f : (look_y + cam_dist * 0.32f);
+    LoadPreviewLayout();
+    const PreviewLayoutConfig& cfg = g_preview_layout;
+    const float plat_scale =
+        g_preview_platform_ready ? (cfg.plat_scale / std::max(0.01f, g_preview_platform.footprint_size)) : 1.0f;
+    const float plat_h =
+        g_preview_platform_ready ? std::max(0.05f, (g_preview_platform.max_y - g_preview_platform.min_y) * plat_scale) : 0.0f;
 
-    const float aspect = static_cast<float>(w) / static_cast<float>(h);
+    float scale = 1.0f;
+    float model_h = 0.5f;
+    float look_y = 0.35f;
+    float cam_dist = 2.05f;
+    float cam_y = 1.05f;
+    float cam_z = 2.05f;
+    if (is_vehicle) {
+        // Fixed camera, pedestal, and background across all vehicles
+        scale = 1.28f / std::max(0.01f, model.footprint_size);
+        model_h = std::max(0.1f, (model.max_y - model.min_y) * scale);
+        look_y = 0.45f;
+        cam_dist = 2.05f;
+        const float tilt_rad = cfg.plat_tilt * (3.14159265f / 180.0f);
+        cam_y = look_y + std::sin(tilt_rad) * cam_dist;
+        cam_z = std::cos(tilt_rad) * cam_dist;
+    } else {
+        float building_base = is_turret ? 1.05f : 1.30f;
+        if (ut == WTRPLTFM) {
+            building_base = 0.85f;
+        } else if (ut == CNCT_4W) {
+            building_base = 0.65f;
+        }
+        scale = building_base / std::max(0.01f, model.footprint_size);
+        model_h = std::max(0.1f, (model.max_y - model.min_y) * scale);
+        look_y = is_turret ? 0.35f : std::clamp(model_h * 0.44f, 0.25f, 0.65f);
+        cam_dist = is_turret ? 2.05f : std::max(2.25f, 1.65f + model_h * 0.90f);
+        cam_y = is_turret ? 1.05f : (look_y + cam_dist * 0.32f);
+        cam_z = cam_dist;
+    }
+
+    const float aspect = static_cast<float>(view_w) / static_cast<float>(view_h);
     const Mat4 proj = Mat4Perspective(40.0f * (3.14159265f / 180.0f), aspect, 0.1f, 50.0f);
-    const float cam_pos[3] = {0.0f, cam_y, cam_dist};
+    const float cam_pos[3] = {0.0f, cam_y, cam_z};
     const Mat4 view = Mat4LookAt(cam_pos[0], cam_pos[1], cam_pos[2], 0.0f, look_y, 0.0f, 0.0f, 1.0f, 0.0f);
     const Mat4 vp = Mat4Mul(proj, view);
-    const Mat4 light_vp = Mat4Translate(0.0f, 0.0f, -10.0f); // ndc.z < 0 skips map shadow sampling
+    const float preview_light_dir[3] = {0.35f, 0.82f, 0.45f};
+    const bool use_preview_shadow = is_vehicle && g_shadow_pipeline && g_shadow_tex;
+    const Mat4 light_vp = use_preview_shadow
+        ? Mat4Mul(Mat4Ortho(-1.8f, 1.8f, -1.8f, 1.8f, 0.5f, 10.0f),
+                  Mat4LookAt(cfg.plat_x + preview_light_dir[0] * 4.0f,
+                             cfg.plat_y + preview_light_dir[1] * 4.0f,
+                             cfg.plat_z + preview_light_dir[2] * 4.0f,
+                             cfg.plat_x, cfg.plat_y + plat_h * 0.5f, cfg.plat_z, 0.0f, 1.0f, 0.0f))
+        : Mat4Translate(0.0f, 0.0f, -10.0f); // ndc.z < 0 skips map shadow sampling
 
     if (SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(g_device)) {
+        float team_rgb[3];
+        GetTeamColor(sel.team, team_rgb);
+        const float time_sec = static_cast<float>(now) * 0.001f;
+        const bool is_active = is_vehicle ? GameManager_PlayFlic : (sel.IsPowered() || is_turret);
+        const float gen_pulse = is_active ? (1.0f + std::sin(time_sec * 2.4f)) : 0.0f;
+        float emissive_scale = 1.0f;
+        if (ut == POWGEN || ut == POWERSTN || ut == MININGST) {
+            emissive_scale = gen_pulse;
+        } else if (ut == RESEARCH) {
+            emissive_scale = is_active ? 1.5f : 0.0f;
+        }
+
+        if (use_preview_shadow) {
+            SDL_GPUDepthStencilTargetInfo sdt{};
+            sdt.texture = g_shadow_tex;
+            sdt.clear_depth = 1.0f;
+            sdt.load_op = SDL_GPU_LOADOP_CLEAR;
+            sdt.store_op = SDL_GPU_STOREOP_STORE;
+            sdt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+            sdt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+            if (SDL_GPURenderPass* spass = SDL_BeginGPURenderPass(cmd, nullptr, 0, &sdt)) {
+                SDL_BindGPUGraphicsPipeline(spass, g_shadow_pipeline);
+                if (g_preview_platform_ready) {
+                    const float neutral_rgb[3] = {0.5f, 0.5f, 0.5f};
+                    DrawSingleModel(cmd, spass, vp, light_vp, cam_pos, g_preview_platform, cfg.plat_x, cfg.plat_y,
+                                    cfg.plat_z, 0.0f, plat_scale, plat_scale, neutral_rgb, 0.0f, true, time_sec,
+                                    false, false, 0.0f, 1.0f, false, false, false, false, preview_light_dir);
+                }
+                DrawSingleModel(cmd, spass, vp, light_vp, cam_pos, model, cfg.plat_x, cfg.plat_y + plat_h * 0.96f,
+                                cfg.plat_z, s_preview_yaw, scale, scale, team_rgb, 0.15f, true, time_sec, is_active,
+                                false, 0.0f, emissive_scale, false, ut == RADAR, ut == AWAC, false, preview_light_dir);
+                SDL_EndGPURenderPass(spass);
+            }
+        }
+
         SDL_GPUColorTargetInfo ct{};
         ct.clear_color = SDL_FColor{0.0f, 0.0f, 0.0f, 0.0f};
         ct.load_op = SDL_GPU_LOADOP_CLEAR;
@@ -4119,22 +4908,48 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
         dt_info.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
 
         if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &ct, 1, &dt_info)) {
-            float team_rgb[3];
-            GetTeamColor(sel.team, team_rgb);
-            const float time_sec = static_cast<float>(now) * 0.001f;
-            const bool is_active = (sel.GetOrder() == ORDER_POWER_ON) || is_turret;
-            const float gen_pulse = is_active ? (1.0f + std::sin(time_sec * 2.4f)) : 0.0f;
-            float emissive_scale = 1.0f;
-            if (ut == POWGEN || ut == POWERSTN || ut == MININGST) {
-                emissive_scale = gen_pulse;
-            } else if (ut == RESEARCH) {
-                emissive_scale = is_active ? 1.5f : 0.0f;
-            }
-
-            auto draw_preview_pass = [&](bool transparent) {
-                DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, model, 0.0f, 0.0f, 0.0f,
+            const float* ldir = is_vehicle ? preview_light_dir : nullptr;
+            auto draw_preview_pass = [&](bool transparent, bool normal_only = false) {
+                if (is_vehicle && g_preview_platform_ready) {
+                    const float neutral_rgb[3] = {0.5f, 0.5f, 0.5f};
+                    DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_preview_platform, cfg.plat_x, cfg.plat_y,
+                                    cfg.plat_z, 0.0f, plat_scale, plat_scale, neutral_rgb, 0.0f, false, time_sec,
+                                    false, false, 0.0f, 1.0f, transparent, false, false, false, ldir, normal_only);
+                }
+                const float model_wx = is_vehicle ? cfg.plat_x : 0.0f;
+                const float model_wy = is_vehicle ? (cfg.plat_y + plat_h * 0.96f) : 0.0f;
+                const float model_wz = is_vehicle ? cfg.plat_z : 0.0f;
+                DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, model, model_wx, model_wy, model_wz,
                                 s_preview_yaw, scale, scale, team_rgb, 0.15f, false, time_sec, is_active,
-                                false, 0.0f, emissive_scale, transparent, ut == RADAR, false, true);
+                                false, 0.0f, emissive_scale, transparent, ut == RADAR, ut == AWAC, !is_vehicle, ldir,
+                                normal_only);
+                if (ut == CNCT_4W && g_connector_arm_ready) {
+                    const float arm_scale = (0.24f * 0.65f) / std::max(0.01f, g_connector_arm.footprint_size);
+                    const float arm_h = (g_connector_arm.max_y - g_connector_arm.min_y) * arm_scale;
+                    const float arm_y = std::max(0.0f, model_h * 0.80f - arm_h * 0.5f);
+                    const float dist = 0.14f;
+                    const float cos_y = std::cos(s_preview_yaw);
+                    const float sin_y = std::sin(s_preview_yaw);
+                    struct PreviewArmDir {
+                        float dx;
+                        float dz;
+                        float yaw;
+                    };
+                    static constexpr PreviewArmDir kDirs[4] = {
+                        {0.0f, -1.0f, 1.5707963f},
+                        {1.0f, 0.0f, 0.0f},
+                        {0.0f, 1.0f, -1.5707963f},
+                        {-1.0f, 0.0f, 3.14159265f},
+                    };
+                    for (const auto& d : kDirs) {
+                        const float rx = d.dx * cos_y + d.dz * sin_y;
+                        const float rz = -d.dx * sin_y + d.dz * cos_y;
+                        DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, g_connector_arm, rx * dist, arm_y, rz * dist,
+                                        d.yaw + s_preview_yaw, arm_scale, arm_scale, team_rgb, 0.15f, false, time_sec,
+                                        is_active, false, 0.0f, 1.0f, transparent, false, false, false, nullptr,
+                                        normal_only);
+                    }
+                }
                 if (ut == POWERSTN) {
                     auto gen_it = g_unit_models.find(static_cast<int32_t>(POWGEN));
                     if (gen_it != g_unit_models.end()) {
@@ -4151,25 +4966,137 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
                             rx_arr[c] = pts[c][0] * cos_y + pts[c][1] * sin_y;
                             rz_arr[c] = -pts[c][0] * sin_y + pts[c][1] * cos_y;
                         }
-                        if (transparent) {
-                            // Sort back-to-front (smallest rz = furthest from camera at +Z)
+                        if (transparent && !normal_only) {
                             std::sort(order, order + 4, [&](int a, int b) { return rz_arr[a] < rz_arr[b]; });
                         }
                         for (int i = 0; i < 4; ++i) {
                             const int c = order[i];
                             DrawSingleModel(cmd, pass, vp, light_vp, cam_pos, gm, rx_arr[c], gy, rz_arr[c],
                                             s_preview_yaw, gs, gs, team_rgb, 0.15f, false, time_sec, is_active, false,
-                                            0.0f, gen_pulse, transparent, false, false, true);
+                                            0.0f, gen_pulse, transparent, false, false, true, nullptr, normal_only);
                         }
                     }
                 }
             };
 
             SDL_BindGPUGraphicsPipeline(pass, g_preview_model_pipeline);
-            draw_preview_pass(false);
+            draw_preview_pass(false, false);
             SDL_BindGPUGraphicsPipeline(pass, g_preview_model_blend_pipeline);
-            draw_preview_pass(true);
+            draw_preview_pass(true, false);
             SDL_EndGPURenderPass(pass);
+
+            // 1x Normal+Depth SSAO passes composited multiplicatively onto g_preview_gpu_tex
+            Mat4 inv_vp{};
+            if (g_ssao_normal_pipeline && g_ssao_pipeline && g_ssao_composite_pipeline && g_preview_normal_tex &&
+                g_preview_ssao_depth_tex && g_preview_ssao_tex && g_shadow_sampler && g_linear_clamp_sampler &&
+                Mat4Invert(vp, inv_vp)) {
+                SDL_GPUColorTargetInfo nct{};
+                nct.texture = g_preview_normal_tex;
+                nct.clear_color = SDL_FColor{0.5f, 0.5f, 1.0f, 0.0f};
+                nct.load_op = SDL_GPU_LOADOP_CLEAR;
+                nct.store_op = SDL_GPU_STOREOP_STORE;
+                SDL_GPUDepthStencilTargetInfo ndt{};
+                ndt.texture = g_preview_ssao_depth_tex;
+                ndt.clear_depth = 1.0f;
+                ndt.load_op = SDL_GPU_LOADOP_CLEAR;
+                ndt.store_op = SDL_GPU_STOREOP_STORE;
+                ndt.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+                ndt.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+                if (SDL_GPURenderPass* npass = SDL_BeginGPURenderPass(cmd, &nct, 1, &ndt)) {
+                    SDL_BindGPUGraphicsPipeline(npass, g_ssao_normal_pipeline);
+                    if (is_vehicle && g_preview_platform_ready) {
+                        const float neutral_rgb[3] = {0.5f, 0.5f, 0.5f};
+                        DrawSingleModel(cmd, npass, vp, light_vp, cam_pos, g_preview_platform, cfg.plat_x, cfg.plat_y,
+                                        cfg.plat_z, 0.0f, plat_scale, plat_scale, neutral_rgb, 0.0f, false, time_sec,
+                                        false, false, 0.0f, 1.0f, false, false, false, false, ldir, true);
+                    }
+                    const float model_wx = is_vehicle ? cfg.plat_x : 0.0f;
+                    const float model_wy = is_vehicle ? (cfg.plat_y + plat_h * 0.96f) : 0.0f;
+                    const float model_wz = is_vehicle ? cfg.plat_z : 0.0f;
+                    DrawSingleModel(cmd, npass, vp, light_vp, cam_pos, model, model_wx, model_wy, model_wz,
+                                    s_preview_yaw, scale, scale, team_rgb, 0.15f, false, time_sec, is_active,
+                                    false, 0.0f, emissive_scale, false, ut == RADAR, ut == AWAC, !is_vehicle, ldir,
+                                    true);
+                    if (ut == CNCT_4W && g_connector_arm_ready) {
+                        const float arm_scale = (0.24f * 0.65f) / std::max(0.01f, g_connector_arm.footprint_size);
+                        const float arm_h = (g_connector_arm.max_y - g_connector_arm.min_y) * arm_scale;
+                        const float arm_y = std::max(0.0f, model_h * 0.80f - arm_h * 0.5f);
+                        const float dist = 0.14f;
+                        const float cos_y = std::cos(s_preview_yaw);
+                        const float sin_y = std::sin(s_preview_yaw);
+                        const float dirs[4][3] = {{0.0f, -1.0f, 1.5707963f}, {1.0f, 0.0f, 0.0f},
+                                                  {0.0f, 1.0f, -1.5707963f}, {-1.0f, 0.0f, 3.14159265f}};
+                        for (int k = 0; k < 4; ++k) {
+                            const float rx = dirs[k][0] * cos_y + dirs[k][1] * sin_y;
+                            const float rz = -dirs[k][0] * sin_y + dirs[k][1] * cos_y;
+                            DrawSingleModel(cmd, npass, vp, light_vp, cam_pos, g_connector_arm, rx * dist, arm_y,
+                                            rz * dist, dirs[k][2] + s_preview_yaw, arm_scale, arm_scale, team_rgb,
+                                            0.15f, false, time_sec, is_active, false, 0.0f, 1.0f, false, false, false,
+                                            false, nullptr, true);
+                        }
+                    }
+                    if (ut == POWERSTN) {
+                        auto gen_it = g_unit_models.find(static_cast<int32_t>(POWGEN));
+                        if (gen_it != g_unit_models.end()) {
+                            const LoadedModel& gm = gen_it->second;
+                            const float gs = (0.78f / 1.85f) * (1.30f / std::max(0.01f, gm.footprint_size));
+                            const float gy = model_h * 0.13f;
+                            const float off = 0.56f * (1.30f / 1.85f);
+                            const float cos_y = std::cos(s_preview_yaw);
+                            const float sin_y = std::sin(s_preview_yaw);
+                            const float pts[4][2] = {{0.0f, -off}, {off, 0.0f}, {0.0f, off}, {-off, 0.0f}};
+                            for (int c = 0; c < 4; ++c) {
+                                const float rx = pts[c][0] * cos_y + pts[c][1] * sin_y;
+                                const float rz = -pts[c][0] * sin_y + pts[c][1] * cos_y;
+                                DrawSingleModel(cmd, npass, vp, light_vp, cam_pos, gm, rx, gy, rz, s_preview_yaw, gs,
+                                                gs, team_rgb, 0.15f, false, time_sec, is_active, false, 0.0f,
+                                                gen_pulse, false, false, false, true, nullptr, true);
+                            }
+                        }
+                    }
+                    SDL_EndGPURenderPass(npass);
+                }
+
+                SDL_GPUColorTargetInfo sct{};
+                sct.texture = g_preview_ssao_tex;
+                sct.clear_color = SDL_FColor{1.0f, 1.0f, 1.0f, 1.0f};
+                sct.load_op = SDL_GPU_LOADOP_CLEAR;
+                sct.store_op = SDL_GPU_STOREOP_STORE;
+                if (SDL_GPURenderPass* sp = SDL_BeginGPURenderPass(cmd, &sct, 1, nullptr)) {
+                    SDL_BindGPUGraphicsPipeline(sp, g_ssao_pipeline);
+                    SDL_GPUTextureSamplerBinding sb[2] = {
+                        {g_preview_ssao_depth_tex, g_shadow_sampler},
+                        {g_preview_normal_tex, g_shadow_sampler},
+                    };
+                    SDL_BindGPUFragmentSamplers(sp, 0, sb, 2);
+                    struct {
+                        Mat4 inv_vp;
+                        Mat4 vp;
+                        float params[4];
+                    } su{inv_vp, vp, {0.28f, 0.0025f, 1.45f, 0.0f}};
+                    SDL_PushGPUFragmentUniformData(cmd, 0, &su, sizeof(su));
+                    SDL_DrawGPUPrimitives(sp, 3, 1, 0, 0);
+                    SDL_EndGPURenderPass(sp);
+                }
+
+                SDL_GPUColorTargetInfo cct{};
+                cct.texture = g_preview_gpu_tex;
+                cct.load_op = SDL_GPU_LOADOP_LOAD;
+                cct.store_op = SDL_GPU_STOREOP_STORE;
+                if (SDL_GPURenderPass* cp = SDL_BeginGPURenderPass(cmd, &cct, 1, nullptr)) {
+                    SDL_BindGPUGraphicsPipeline(cp, g_ssao_composite_pipeline);
+                    SDL_GPUTextureSamplerBinding cb[2] = {
+                        {g_preview_ssao_tex, g_linear_clamp_sampler},
+                        {g_preview_normal_tex, g_shadow_sampler},
+                    };
+                    SDL_BindGPUFragmentSamplers(cp, 0, cb, 2);
+                    const float cu[4] = {1.0f / static_cast<float>(view_w), 1.0f / static_cast<float>(view_h),
+                                         0.32f, 0.0f};
+                    SDL_PushGPUFragmentUniformData(cmd, 0, cu, sizeof(cu));
+                    SDL_DrawGPUPrimitives(cp, 3, 1, 0, 0);
+                    SDL_EndGPURenderPass(cp);
+                }
+            }
         }
         SDL_SubmitGPUCommandBuffer(cmd);
     }
@@ -4177,46 +5104,337 @@ bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int
     const SDL_Rect clip = {ulx, uly, w, h};
     const SDL_FRect dst = {static_cast<float>(ulx), static_cast<float>(uly), static_cast<float>(w),
                            static_cast<float>(h)};
+    const SDL_FRect view_dst = {static_cast<float>(ulx), static_cast<float>(uly + hdr_h), static_cast<float>(view_w),
+                                static_cast<float>(view_h)};
     SDL_SetRenderClipRect(renderer, &clip);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderFillRect(renderer, &dst);
 
-    auto project_prev = [&](float wx, float wy, float wz, float& sx, float& sy) -> bool {
-        const float* m = vp.m;
-        const float cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
-        const float cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
-        const float cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
-        if (cw <= 0.05f) {
-            return false;
-        }
-        sx = static_cast<float>(ulx) + ((cx / cw) * 0.5f + 0.5f) * static_cast<float>(w);
-        sy = static_cast<float>(uly) + (0.5f - (cy / cw) * 0.5f) * static_cast<float>(h);
-        return true;
-    };
-
-    SDL_SetRenderDrawColor(renderer, 46, 76, 175, 225);
-    constexpr float kCos45 = 0.70710678f;
-    const float grid_half = is_turret ? 2.4f : 3.2f;
-    const int grid_steps = is_turret ? 10 : 22;
-    for (int i = -grid_steps; i <= grid_steps; ++i) {
-        const float u = static_cast<float>(i) * (grid_half / static_cast<float>(grid_steps));
-        // Line along +v and line along +u, rotated 45 deg into a diamond grid
-        auto draw_diag = [&](float u0, float v0, float u1, float v1) {
-            const float x0 = (u0 - v0) * kCos45;
-            const float z0 = (u0 + v0) * kCos45 - 0.35f;
-            const float x1 = (u1 - v1) * kCos45;
-            const float z1 = (u1 + v1) * kCos45 - 0.35f;
-            float sx0, sy0, sx1, sy1;
-            if (project_prev(x0, 0.0f, z0, sx0, sy0) && project_prev(x1, 0.0f, z1, sx1, sy1)) {
-                SDL_RenderLine(renderer, sx0, sy0, sx1, sy1);
+    if (is_vehicle) {
+        if (!g_preview_bg_tex && g_preview_bg_ready && g_preview_bg_cpu.w > 0 && g_preview_bg_cpu.h > 0) {
+            g_preview_bg_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                                 g_preview_bg_cpu.w, g_preview_bg_cpu.h);
+            if (g_preview_bg_tex) {
+                SDL_UpdateTexture(g_preview_bg_tex, nullptr, g_preview_bg_cpu.rgba.data(), g_preview_bg_cpu.w * 4);
+                SDL_SetTextureScaleMode(g_preview_bg_tex, SDL_SCALEMODE_LINEAR);
             }
+        }
+        if (g_preview_bg_tex) {
+            const float bg_w = static_cast<float>(g_preview_bg_cpu.w);
+            const float bg_h = static_cast<float>(g_preview_bg_cpu.h);
+            const float view_aspect = static_cast<float>(view_w) / static_cast<float>(view_h);
+            float base_w = bg_w;
+            float base_h = bg_w / view_aspect;
+            if (base_h > bg_h) {
+                base_h = bg_h;
+                base_w = bg_h * view_aspect;
+            }
+            const float bg_scale = std::clamp(cfg.bg_scale, 1.0f, 4.0f);
+            const float src_w = base_w / bg_scale;
+            const float src_h = base_h / bg_scale;
+            const float max_x = std::max(0.0f, bg_w - src_w);
+            const float max_y = std::max(0.0f, bg_h - src_h);
+            const float src_x = std::clamp(cfg.bg_pan_x, 0.0f, 1.0f) * max_x;
+            const float src_y = std::clamp(cfg.bg_pan_y, 0.0f, 1.0f) * max_y;
+            const SDL_FRect bg_src = {src_x, src_y, src_w, src_h};
+            SDL_RenderTexture(renderer, g_preview_bg_tex, &bg_src, &view_dst);
+        }
+    } else {
+        auto project_prev = [&](float wx, float wy, float wz, float& sx, float& sy) -> bool {
+            const float* m = vp.m;
+            const float cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
+            const float cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
+            const float cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+            if (cw <= 0.05f) {
+                return false;
+            }
+            sx = static_cast<float>(ulx) + ((cx / cw) * 0.5f + 0.5f) * static_cast<float>(w);
+            sy = static_cast<float>(uly) + (0.5f - (cy / cw) * 0.5f) * static_cast<float>(h);
+            return true;
         };
-        draw_diag(u, -grid_half, u, 1.8f);
-        draw_diag(-grid_half, u, 1.8f, u);
+
+        SDL_SetRenderDrawColor(renderer, 46, 76, 175, 225);
+        constexpr float kCos45 = 0.70710678f;
+        const float grid_half = is_turret ? 2.4f : 3.2f;
+        const int grid_steps = is_turret ? 10 : 22;
+        for (int i = -grid_steps; i <= grid_steps; ++i) {
+            const float u = static_cast<float>(i) * (grid_half / static_cast<float>(grid_steps));
+            // Line along +v and line along +u, rotated 45 deg into a diamond grid
+            auto draw_diag = [&](float u0, float v0, float u1, float v1) {
+                const float x0 = (u0 - v0) * kCos45;
+                const float z0 = (u0 + v0) * kCos45 - 0.35f;
+                const float x1 = (u1 - v1) * kCos45;
+                const float z1 = (u1 + v1) * kCos45 - 0.35f;
+                float sx0, sy0, sx1, sy1;
+                if (project_prev(x0, 0.0f, z0, sx0, sy0) && project_prev(x1, 0.0f, z1, sx1, sy1)) {
+                    SDL_RenderLine(renderer, sx0, sy0, sx1, sy1);
+                }
+            };
+            draw_diag(u, -grid_half, u, 1.8f);
+            draw_diag(-grid_half, u, 1.8f, u);
+        }
     }
 
-    SDL_RenderTexture(renderer, g_preview_sdl_tex, nullptr, &dst);
+    SDL_RenderTexture(renderer, g_preview_sdl_tex, nullptr, &view_dst);
+    if (is_vehicle) {
+        const SDL_FRect hdr_bar = {static_cast<float>(ulx), static_cast<float>(uly),
+                                   static_cast<float>(w), static_cast<float>(h) * 0.22f};
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 135);
+        SDL_RenderFillRect(renderer, &hdr_bar);
+    }
     SDL_SetRenderClipRect(renderer, nullptr);
     return true;
+}
+
+namespace {
+struct TunerParamDesc {
+    const char* label;
+    float PreviewLayoutConfig::* member;
+    float min_v;
+    float max_v;
+    float step;
+    const char* fmt;
+};
+
+constexpr TunerParamDesc kTunerParams[] = {
+    {"BG Scale",   &PreviewLayoutConfig::bg_scale,   1.00f, 4.00f, 0.02f, "%.2f"},
+    {"BG Pan X",   &PreviewLayoutConfig::bg_pan_x,   0.00f, 1.00f, 0.01f, "%.2f"},
+    {"BG Pan Y",   &PreviewLayoutConfig::bg_pan_y,   0.00f, 1.00f, 0.01f, "%.2f"},
+    {"Plat X",     &PreviewLayoutConfig::plat_x,    -1.50f, 1.50f, 0.02f, "%.2f"},
+    {"Plat Y",     &PreviewLayoutConfig::plat_y,    -1.50f, 1.50f, 0.02f, "%.2f"},
+    {"Plat Z",     &PreviewLayoutConfig::plat_z,    -2.00f, 2.00f, 0.02f, "%.2f"},
+    {"Plat Scale", &PreviewLayoutConfig::plat_scale, 0.30f, 3.00f, 0.02f, "%.2f"},
+    {"Plat Tilt",  &PreviewLayoutConfig::plat_tilt, -15.0f, 45.0f, 0.50f, "%.1f"},
+};
+constexpr int kNumTunerParams = static_cast<int>(sizeof(kTunerParams) / sizeof(kTunerParams[0]));
+
+constexpr float kTunerX = 260.0f;
+constexpr float kTunerY = 70.0f;
+constexpr float kTunerW = 400.0f;
+constexpr float kTunerHdrH = 28.0f;
+constexpr float kTunerRowH = 38.0f;
+constexpr float kTunerPad = 12.0f;
+constexpr float kTunerBtnH = 26.0f;
+constexpr float kTunerH = kTunerHdrH + 8.0f + kNumTunerParams * kTunerRowH + 54.0f;
+
+bool SavePreviewLayout() {
+    const std::filesystem::path p = GetPreviewLayoutPath();
+    std::error_code ec;
+    std::filesystem::create_directories(p.parent_path(), ec);
+    std::ofstream out(p, std::ios::trunc);
+    if (!out.is_open()) {
+        g_tuner_status = "Failed to save!";
+        return false;
+    }
+    out << "bg_scale=" << g_preview_layout.bg_scale << "\n"
+        << "bg_pan_x=" << g_preview_layout.bg_pan_x << "\n"
+        << "bg_pan_y=" << g_preview_layout.bg_pan_y << "\n"
+        << "plat_x=" << g_preview_layout.plat_x << "\n"
+        << "plat_y=" << g_preview_layout.plat_y << "\n"
+        << "plat_z=" << g_preview_layout.plat_z << "\n"
+        << "plat_scale=" << g_preview_layout.plat_scale << "\n"
+        << "plat_tilt=" << g_preview_layout.plat_tilt << "\n";
+    SDL_Log("PreviewLayout saved: bg_scale=%.2f bg_pan_x=%.2f bg_pan_y=%.2f plat_x=%.2f plat_y=%.2f plat_z=%.2f plat_scale=%.2f plat_tilt=%.1f",
+            g_preview_layout.bg_scale, g_preview_layout.bg_pan_x, g_preview_layout.bg_pan_y,
+            g_preview_layout.plat_x, g_preview_layout.plat_y, g_preview_layout.plat_z,
+            g_preview_layout.plat_scale, g_preview_layout.plat_tilt);
+    g_tuner_status = "Saved to preview_layout.cfg";
+    return true;
+}
+
+void GetRowGeometry(int row, SDL_FRect& minus_r, SDL_FRect& track_r, SDL_FRect& plus_r) {
+    const float ry = kTunerY + kTunerHdrH + 8.0f + row * kTunerRowH + 16.0f;
+    const float btn_w = 22.0f;
+    const float btn_h = 16.0f;
+    minus_r = {kTunerX + kTunerPad, ry, btn_w, btn_h};
+    plus_r = {kTunerX + kTunerW - kTunerPad - btn_w, ry, btn_w, btn_h};
+    const float tx = minus_r.x + btn_w + 8.0f;
+    const float tw = plus_r.x - 8.0f - tx;
+    track_r = {tx, ry + 4.0f, tw, 8.0f};
+}
+
+bool PointInRect(float x, float y, const SDL_FRect& r) {
+    return x >= r.x && x <= (r.x + r.w) && y >= r.y && y <= (r.y + r.h);
+}
+} // namespace
+
+void Renderer3D_TogglePreviewTuner() {
+    LoadPreviewLayout();
+    g_preview_tuner_open = !g_preview_tuner_open;
+    g_tuner_drag_row = -1;
+    g_tuner_status.clear();
+}
+
+void Renderer3D_SetPreviewTunerOpen(bool open) {
+    if (open) {
+        LoadPreviewLayout();
+    }
+    g_preview_tuner_open = open;
+    g_tuner_drag_row = -1;
+}
+
+bool Renderer3D_IsPreviewTunerOpen() {
+    return g_preview_tuner_open;
+}
+
+bool Renderer3D_HandlePreviewTunerMouse(uint32_t sdl_event_type, float win_x, float win_y, uint8_t button) {
+    if (!g_preview_tuner_open) {
+        return false;
+    }
+    float lx = win_x;
+    float ly = win_y;
+    if (g_renderer) {
+        SDL_RenderCoordinatesFromWindow(g_renderer, win_x, win_y, &lx, &ly);
+    }
+
+    const SDL_FRect panel = {kTunerX, kTunerY, kTunerW, kTunerH};
+
+    if (sdl_event_type == SDL_EVENT_MOUSE_BUTTON_UP && button == SDL_BUTTON_LEFT) {
+        const bool was_dragging = (g_tuner_drag_row >= 0);
+        g_tuner_drag_row = -1;
+        return was_dragging || PointInRect(lx, ly, panel);
+    }
+
+    if (sdl_event_type == SDL_EVENT_MOUSE_MOTION) {
+        if (g_tuner_drag_row >= 0 && g_tuner_drag_row < kNumTunerParams) {
+            SDL_FRect minus_r, track_r, plus_r;
+            GetRowGeometry(g_tuner_drag_row, minus_r, track_r, plus_r);
+            const auto& p = kTunerParams[g_tuner_drag_row];
+            const float t = std::clamp((lx - track_r.x) / std::max(1.0f, track_r.w), 0.0f, 1.0f);
+            g_preview_layout.*(p.member) = p.min_v + t * (p.max_v - p.min_v);
+            return true;
+        }
+        return false;
+    }
+
+    if (sdl_event_type == SDL_EVENT_MOUSE_BUTTON_DOWN && button == SDL_BUTTON_LEFT) {
+        if (!PointInRect(lx, ly, panel)) {
+            return false;
+        }
+        g_tuner_status.clear();
+        for (int i = 0; i < kNumTunerParams; ++i) {
+            SDL_FRect minus_r, track_r, plus_r;
+            GetRowGeometry(i, minus_r, track_r, plus_r);
+            const auto& p = kTunerParams[i];
+            if (PointInRect(lx, ly, minus_r)) {
+                g_preview_layout.*(p.member) = std::clamp(g_preview_layout.*(p.member) - p.step, p.min_v, p.max_v);
+                return true;
+            }
+            if (PointInRect(lx, ly, plus_r)) {
+                g_preview_layout.*(p.member) = std::clamp(g_preview_layout.*(p.member) + p.step, p.min_v, p.max_v);
+                return true;
+            }
+            SDL_FRect hit_track = {track_r.x - 4.0f, track_r.y - 6.0f, track_r.w + 8.0f, track_r.h + 12.0f};
+            if (PointInRect(lx, ly, hit_track)) {
+                g_tuner_drag_row = i;
+                const float t = std::clamp((lx - track_r.x) / std::max(1.0f, track_r.w), 0.0f, 1.0f);
+                g_preview_layout.*(p.member) = p.min_v + t * (p.max_v - p.min_v);
+                return true;
+            }
+        }
+        const float by = kTunerY + kTunerH - kTunerBtnH - 22.0f;
+        const float bw = (kTunerW - kTunerPad * 4.0f) / 3.0f;
+        const SDL_FRect save_r = {kTunerX + kTunerPad, by, bw, kTunerBtnH};
+        const SDL_FRect reset_r = {kTunerX + kTunerPad * 2.0f + bw, by, bw, kTunerBtnH};
+        const SDL_FRect close_r = {kTunerX + kTunerPad * 3.0f + bw * 2.0f, by, bw, kTunerBtnH};
+        if (PointInRect(lx, ly, save_r)) {
+            SavePreviewLayout();
+            return true;
+        }
+        if (PointInRect(lx, ly, reset_r)) {
+            g_preview_layout = PreviewLayoutConfig{};
+            g_tuner_status = "Reset to defaults";
+            return true;
+        }
+        if (PointInRect(lx, ly, close_r)) {
+            g_preview_tuner_open = false;
+            return true;
+        }
+        return true;
+    }
+
+    return false;
+}
+
+void Renderer3D_DrawPreviewTuner(SDL_Renderer* renderer) {
+    if (!g_preview_tuner_open || !renderer) {
+        return;
+    }
+    LoadPreviewLayout();
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+
+    const SDL_FRect panel = {kTunerX, kTunerY, kTunerW, kTunerH};
+    SDL_SetRenderDrawColor(renderer, 18, 22, 28, 235);
+    SDL_RenderFillRect(renderer, &panel);
+    SDL_SetRenderDrawColor(renderer, 110, 130, 155, 255);
+    SDL_RenderRect(renderer, &panel);
+
+    const SDL_FRect hdr = {kTunerX, kTunerY, kTunerW, kTunerHdrH};
+    SDL_SetRenderDrawColor(renderer, 34, 42, 54, 255);
+    SDL_RenderFillRect(renderer, &hdr);
+    SDL_SetRenderDrawColor(renderer, 220, 235, 255, 255);
+    SDL_RenderDebugText(renderer, kTunerX + kTunerPad, kTunerY + 10.0f, "3D Vehicle Preview Layout Tuner (F11)");
+
+    char val_buf[32];
+    for (int i = 0; i < kNumTunerParams; ++i) {
+        const auto& p = kTunerParams[i];
+        const float val = g_preview_layout.*(p.member);
+        const float label_y = kTunerY + kTunerHdrH + 8.0f + i * kTunerRowH + 2.0f;
+        SDL_SetRenderDrawColor(renderer, 200, 210, 225, 255);
+        SDL_RenderDebugText(renderer, kTunerX + kTunerPad, label_y, p.label);
+
+        std::snprintf(val_buf, sizeof(val_buf), p.fmt, val);
+        SDL_SetRenderDrawColor(renderer, 120, 230, 150, 255);
+        SDL_RenderDebugText(renderer, kTunerX + kTunerW - kTunerPad - 56.0f, label_y, val_buf);
+
+        SDL_FRect minus_r, track_r, plus_r;
+        GetRowGeometry(i, minus_r, track_r, plus_r);
+
+        SDL_SetRenderDrawColor(renderer, 50, 58, 70, 255);
+        SDL_RenderFillRect(renderer, &minus_r);
+        SDL_RenderFillRect(renderer, &plus_r);
+        SDL_SetRenderDrawColor(renderer, 130, 145, 165, 255);
+        SDL_RenderRect(renderer, &minus_r);
+        SDL_RenderRect(renderer, &plus_r);
+        SDL_SetRenderDrawColor(renderer, 240, 240, 240, 255);
+        SDL_RenderDebugText(renderer, minus_r.x + 7.0f, minus_r.y + 4.0f, "-");
+        SDL_RenderDebugText(renderer, plus_r.x + 7.0f, plus_r.y + 4.0f, "+");
+
+        SDL_SetRenderDrawColor(renderer, 40, 46, 56, 255);
+        SDL_RenderFillRect(renderer, &track_r);
+        SDL_SetRenderDrawColor(renderer, 90, 105, 125, 255);
+        SDL_RenderRect(renderer, &track_r);
+
+        const float t = std::clamp((val - p.min_v) / std::max(1e-4f, p.max_v - p.min_v), 0.0f, 1.0f);
+        const SDL_FRect fill_r = {track_r.x, track_r.y, track_r.w * t, track_r.h};
+        SDL_SetRenderDrawColor(renderer, 65, 145, 220, 255);
+        SDL_RenderFillRect(renderer, &fill_r);
+
+        const SDL_FRect thumb_r = {track_r.x + track_r.w * t - 4.0f, track_r.y - 3.0f, 8.0f, track_r.h + 6.0f};
+        SDL_SetRenderDrawColor(renderer, 225, 235, 245, 255);
+        SDL_RenderFillRect(renderer, &thumb_r);
+    }
+
+    const float by = kTunerY + kTunerH - kTunerBtnH - 22.0f;
+    const float bw = (kTunerW - kTunerPad * 4.0f) / 3.0f;
+    const SDL_FRect btns[3] = {
+        {kTunerX + kTunerPad, by, bw, kTunerBtnH},
+        {kTunerX + kTunerPad * 2.0f + bw, by, bw, kTunerBtnH},
+        {kTunerX + kTunerPad * 3.0f + bw * 2.0f, by, bw, kTunerBtnH},
+    };
+    const char* btn_labels[3] = {"Save", "Reset", "Close"};
+    for (int b = 0; b < 3; ++b) {
+        SDL_SetRenderDrawColor(renderer, b == 0 ? 40 : 52, b == 0 ? 95 : 60, b == 0 ? 60 : 74, 255);
+        SDL_RenderFillRect(renderer, &btns[b]);
+        SDL_SetRenderDrawColor(renderer, 140, 160, 185, 255);
+        SDL_RenderRect(renderer, &btns[b]);
+        SDL_SetRenderDrawColor(renderer, 240, 245, 255, 255);
+        SDL_RenderDebugText(renderer, btns[b].x + 28.0f, btns[b].y + 9.0f, btn_labels[b]);
+    }
+
+    if (!g_tuner_status.empty()) {
+        SDL_SetRenderDrawColor(renderer, 130, 235, 160, 255);
+        SDL_RenderDebugText(renderer, kTunerX + kTunerPad, kTunerY + kTunerH - 16.0f, g_tuner_status.c_str());
+    }
 }

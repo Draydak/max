@@ -47,6 +47,8 @@ void Renderer3D_SetEnabled(bool enabled);
 void Renderer3D_Toggle();
 bool Renderer3D_IsTopDown();
 void Renderer3D_SetTopDown(bool top_down);
+bool Renderer3D_IsOrtho();
+void Renderer3D_ToggleOrtho();
 int32_t Renderer3D_CycleDebugMode();
 const char* Renderer3D_GetDebugModeName();
 const char* Renderer3D_GetLastError();
@@ -68,6 +70,11 @@ SDL_Texture* Renderer3D_RenderMainMap(int32_t width, int32_t height);
  */
 void Renderer3D_RenderOverlays2D(SDL_Renderer* renderer);
 bool Renderer3D_DrawCornerTurretPreview(SDL_Renderer* renderer, int32_t ulx, int32_t uly, int32_t w, int32_t h);
+void Renderer3D_TogglePreviewTuner();
+void Renderer3D_SetPreviewTunerOpen(bool open);
+bool Renderer3D_IsPreviewTunerOpen();
+bool Renderer3D_HandlePreviewTunerMouse(uint32_t sdl_event_type, float win_x, float win_y, uint8_t button);
+void Renderer3D_DrawPreviewTuner(SDL_Renderer* renderer);
 
 /**
  * \brief Convert a logical screen coordinate inside WINDOW_MAIN_MAP into world map pixels via y=0 ray-plane intersection.

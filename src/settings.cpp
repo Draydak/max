@@ -173,6 +173,8 @@ static const std::vector<std::pair<std::string, Settings::SettingDefinition>> se
     {"native_font_5_bold", {0, "GRAPHICS_SETTINGS"}},
     {"main_map_fog_alpha", {110, "GRAPHICS_SETTINGS"}},
     {"widescreen_sidebars", {1, "GRAPHICS_SETTINGS"}},
+    {"3d_preview", {1, "GRAPHICS_SETTINGS"}},
+    {"top_ortho", {1, "GRAPHICS_SETTINGS"}},
     {"transport", {std::string("udp_default"), "NETWORK_SETTINGS"}},
     {"host_address", {std::string("127.0.0.1"), "NETWORK_SETTINGS"}},
     {"host_port", {31554, "NETWORK_SETTINGS"}},

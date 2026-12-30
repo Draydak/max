@@ -30,6 +30,7 @@
 #include "cursor.hpp"
 #include "gnw.h"
 #include "remote.hpp"
+#include "renderer_3d.hpp"
 #include "resource_manager.hpp"
 #include "screendump.h"
 #include "svga.h"
@@ -255,6 +256,11 @@ void GNW_process_message(void) {
         switch (ev.type) {
             case SDL_EVENT_KEY_UP:
             case SDL_EVENT_KEY_DOWN: {
+                if (ev.type == SDL_EVENT_KEY_DOWN && Renderer3D_IsPreviewTunerOpen() &&
+                    (ev.key.key == SDLK_ESCAPE || ev.key.key == SDLK_F11)) {
+                    Renderer3D_SetPreviewTunerOpen(false);
+                    break;
+                }
                 GNW_process_key(&(ev.key));
             } break;
             case SDL_EVENT_TEXT_INPUT: {
@@ -271,10 +277,23 @@ void GNW_process_message(void) {
                     }
                 }
             } break;
+            case SDL_EVENT_MOUSE_MOTION: {
+                if (Renderer3D_IsPreviewTunerOpen()) {
+                    Renderer3D_HandlePreviewTunerMouse(ev.type, ev.motion.x, ev.motion.y, 0);
+                }
+            } break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
+                if (Renderer3D_IsPreviewTunerOpen() &&
+                    Renderer3D_HandlePreviewTunerMouse(ev.type, ev.button.x, ev.button.y, ev.button.button)) {
+                    break;
+                }
                 mouse_add_button_event(ev.button.button, true, ev.button.x, ev.button.y);
             } break;
             case SDL_EVENT_MOUSE_BUTTON_UP: {
+                if (Renderer3D_IsPreviewTunerOpen() &&
+                    Renderer3D_HandlePreviewTunerMouse(ev.type, ev.button.x, ev.button.y, ev.button.button)) {
+                    break;
+                }
                 mouse_add_button_event(ev.button.button, false, ev.button.x, ev.button.y);
             } break;
             case SDL_EVENT_MOUSE_WHEEL: {

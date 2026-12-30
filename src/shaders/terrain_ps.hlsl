@@ -8,6 +8,9 @@ SamplerState depthSamp : register(s2, space2);
 cbuffer TerrainPsUniforms : register(b0, space3) {
     float4 light_dir;
     float4 shore_color; // rgb = derived coast seabed tint
+    float4 point_light_count;
+    float4 pl_pos_rad[8];
+    float4 pl_col_int[8];
 };
 
 struct PSInput {
@@ -67,6 +70,21 @@ float4 main(PSInput input) : SV_Target {
     if (depth > 0.01f) {
         float3 deep_tint = seabed * float3(0.28f, 0.38f, 0.48f);
         rgb = lerp(rgb, deep_tint, smoothstep(0.05f, 0.95f, depth) * 0.82f);
+    }
+
+    // Dynamic combat point lights (muzzle flashes, explosions, projectiles)
+    int pl_count = min(int(point_light_count.x + 0.5f), 8);
+    for (int li = 0; li < pl_count; ++li) {
+        float3 to_l = pl_pos_rad[li].xyz - input.world_pos;
+        float dist = length(to_l);
+        float rad = max(pl_pos_rad[li].w, 0.01f);
+        if (dist < rad) {
+            float3 ldir = to_l / max(dist, 1e-4f);
+            float atten = 1.0f - saturate(dist / rad);
+            atten = atten * atten;
+            float ndl = saturate(dot(n, ldir));
+            rgb += surface_col * pl_col_int[li].rgb * (pl_col_int[li].w * atten * ndl);
+        }
     }
 
     // Optional tile grid overlay (shore_color.w > 0.5)

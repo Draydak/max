@@ -5644,6 +5644,21 @@ void GameManager_ProcessKey() {
             }
         } break;
 
+        case GNW_KB_KEY_F11: {
+            if (Renderer3D_IsEnabled() && GameManager_GameState >= GAME_STATE_8_IN_GAME) {
+                Renderer3D_TogglePreviewTuner();
+            }
+        } break;
+
+        case GNW_KB_KEY_F12: {
+            if (Renderer3D_IsEnabled() && GameManager_GameState >= GAME_STATE_8_IN_GAME) {
+                Renderer3D_ToggleOrtho();
+                MessageManager_DrawMessage(
+                    Renderer3D_IsOrtho() ? "Projection: Orthographic (Isometric)" : "Projection: Perspective",
+                    MESSAGE_BOX_INFO, MESSAGE_BOX_MODELESS);
+            }
+        } break;
+
         case GNW_KB_KEY_KP_PLUS:
         case GNW_KB_KEY_EQUALS: {
             if (GameManager_IsMainMenuEnabled) {

@@ -104,6 +104,7 @@ struct LoadedModel {
 };
 
 bool ModelLoader3D_DecodeGlb(const std::filesystem::path& path, CpuLoadedModel& out_cpu);
+bool ModelLoader3D_DecodeImage(const std::filesystem::path& path, CpuTexture& out_tex, int max_dim = 512);
 bool ModelLoader3D_UploadCpuModel(SDL_GPUDevice* device, const CpuLoadedModel& cpu, LoadedModel& out_model);
 bool ModelLoader3D_LoadGlb(SDL_GPUDevice* device, const std::filesystem::path& path, LoadedModel& out_model);
 bool ModelLoader3D_CreateBox(SDL_GPUDevice* device, LoadedModel& out_model);

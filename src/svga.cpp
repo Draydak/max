@@ -1895,11 +1895,14 @@ void Svga_BackgroundProcess(void) {
                     }
                 }
             }
+        }
+        if (!use_zoom && GameManager_GameState >= GAME_STATE_8_IN_GAME) {
             if (WindowInfo* fw = WindowManager_GetWindow(WINDOW_CORNER_FLIC)) {
                 const int32_t fw_w = fw->window.lrx - fw->window.ulx + 1;
                 const int32_t fw_h = fw->window.lry - fw->window.uly + 1;
                 Renderer3D_DrawCornerTurretPreview(sdlRenderer, fw->window.ulx, fw->window.uly, fw_w, fw_h);
             }
+            Renderer3D_DrawPreviewTuner(sdlRenderer);
         }
 
         if (!use_zoom) {

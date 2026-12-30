@@ -608,6 +608,30 @@ bool ModelLoader3D_UploadCpuModel(SDL_GPUDevice* device, const CpuLoadedModel& c
     return true;
 }
 
+bool ModelLoader3D_DecodeImage(const std::filesystem::path& path, CpuTexture& out_tex, int max_dim) {
+    size_t data_size = 0;
+    void* data = SDL_LoadFile(path.string().c_str(), &data_size);
+    if (!data || data_size == 0) {
+        if (data) {
+            SDL_free(data);
+        }
+        return false;
+    }
+    int comp = 0;
+    uint8_t* pixels = stbi_load_from_memory(static_cast<const stbi_uc*>(data), static_cast<int>(data_size),
+                                            &out_tex.w, &out_tex.h, &comp, 4);
+    SDL_free(data);
+    if (!pixels) {
+        return false;
+    }
+    out_tex.rgba.assign(pixels, pixels + static_cast<size_t>(out_tex.w) * static_cast<size_t>(out_tex.h) * 4u);
+    stbi_image_free(pixels);
+    while (max_dim > 0 && (out_tex.w > max_dim || out_tex.h > max_dim)) {
+        DownscaleHalf(out_tex);
+    }
+    return true;
+}
+
 bool ModelLoader3D_LoadGlb(SDL_GPUDevice* device, const std::filesystem::path& path, LoadedModel& out_model) {
     CpuLoadedModel cpu;
     if (!ModelLoader3D_DecodeGlb(path, cpu)) {
